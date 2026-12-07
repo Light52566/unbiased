@@ -8,6 +8,10 @@ import ScoreScreen from '@/app/(tabs)/score';
 import RootLayout from '@/app/_layout';
 import { resources } from '@/i18n';
 
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
+}));
+
 const routes = {
   _layout: RootLayout,
   '(tabs)/_layout': TabsLayout,

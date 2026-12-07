@@ -1,10 +1,13 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useTranslation } from 'react-i18next';
 
+import '@/i18n';
 import { useTheme } from '@/theme/useTheme';
 
 export default function RootLayout() {
   const theme = useTheme();
+  const { t } = useTranslation();
   const base = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navTheme = {
     ...base,
@@ -20,7 +23,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider value={navTheme}>
-      <Stack screenOptions={{ headerShown: false }} />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="settings" options={{ headerShown: true, title: t('settings.title') }} />
+      </Stack>
       <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
     </ThemeProvider>
   );
