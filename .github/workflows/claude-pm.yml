@@ -40,7 +40,7 @@ jobs:
       PROJECT_OWNER: ${{ github.repository_owner }}
       PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
