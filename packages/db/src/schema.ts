@@ -1,0 +1,159 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  char,
+  check,
+  index,
+  jsonb,
+  pgTable,
+  primaryKey,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  vector,
+} from 'drizzle-orm/pg-core';
+import type { AxisId, EvidenceSpan, LocalizedText } from '@unbiased/shared';
+
+/** Dimension of article embeddings (BGE-M3 dense vectors). */
+export const EMBEDDING_DIMENSIONS = 1024;
+
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
+
+/** A news outlet (or one language edition of it). */
+export const sources = pgTable(
+  'sources',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull(),
+    url: text('url').notNull(),
+    /** ISO 3166-1 alpha-2, upper case. */
+    country: char('country', { length: 2 }).notNull(),
+    /** BCP 47 language tag of the main publishing language. */
+    language: text('language').notNull(),
+    ownership: text('ownership'),
+    isCurated: boolean('is_curated').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('sources_url_key').on(t.url),
+    index('sources_country_language_idx').on(t.country, t.language),
+    check('sources_country_check', sql`${t.country} ~ '^[A-Z]{2}$'`),
+  ],
+);
+
+export const articles = pgTable(
+  'articles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => sources.id, { onDelete: 'cascade' }),
+    url: text('url').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary'),
+    /** Language the article is written in (may differ from its source's main language). */
+    language: text('language').notNull(),
+    /** ISO 3166-1 alpha-2 country the article is published for. */
+    country: char('country', { length: 2 }).notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Multilingual embedding; null until the worker has embedded the article. */
+    embedding: vector('embedding', { dimensions: EMBEDDING_DIMENSIONS }),
+  },
+  (t) => [
+    uniqueIndex('articles_url_key').on(t.url),
+    index('articles_source_published_idx').on(t.sourceId, t.publishedAt),
+    index('articles_published_idx').on(t.publishedAt),
+    index('articles_embedding_hnsw_idx').using('hnsw', t.embedding.op('vector_cosine_ops')),
+    check('articles_country_check', sql`${t.country} ~ '^[A-Z]{2}$'`),
+  ],
+);
+
+/** The bias axes readers can pick. Rows are seeded; ids match `AXIS_IDS` in @unbiased/shared. */
+export const biasAxes = pgTable('bias_axes', {
+  id: text('id').$type<AxisId>().primaryKey(),
+  name: jsonb('name').$type<LocalizedText>().notNull(),
+  description: jsonb('description').$type<LocalizedText>().notNull(),
+  negativePole: jsonb('negative_pole').$type<LocalizedText>().notNull(),
+  positivePole: jsonb('positive_pole').$type<LocalizedText>().notNull(),
+});
+
+/**
+ * One scorer's score for one article on one axis.
+ * `scorer_version` is part of the primary key, so a new scorer version adds rows
+ * instead of overwriting old scores.
+ */
+export const articleScores = pgTable(
+  'article_scores',
+  {
+    articleId: uuid('article_id')
+      .notNull()
+      .references(() => articles.id, { onDelete: 'cascade' }),
+    axisId: text('axis_id')
+      .$type<AxisId>()
+      .notNull()
+      .references(() => biasAxes.id),
+    scorerVersion: text('scorer_version').notNull(),
+    /** Position on the axis, -1 to 1. */
+    value: real('value').notNull(),
+    /** Scorer confidence, 0 to 1. */
+    confidence: real('confidence').notNull(),
+    evidence: jsonb('evidence').$type<EvidenceSpan[]>().notNull().default([]),
+    /** False when no labelled evaluation set exists yet for this country/language. */
+    calibrated: boolean('calibrated').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({
+      name: 'article_scores_pkey',
+      columns: [t.articleId, t.axisId, t.scorerVersion],
+    }),
+    index('article_scores_axis_version_idx').on(t.axisId, t.scorerVersion),
+    check('article_scores_value_check', sql`${t.value} BETWEEN -1 AND 1`),
+    check('article_scores_confidence_check', sql`${t.confidence} BETWEEN 0 AND 1`),
+  ],
+);
+
+/** A group of articles (in any language) covering the same real-world event. */
+export const events = pgTable(
+  'events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    title: text('title'),
+    /** Publication time of the earliest and latest member article. */
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('events_last_seen_idx').on(t.lastSeenAt)],
+);
+
+export const eventArticles = pgTable(
+  'event_articles',
+  {
+    eventId: uuid('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    articleId: uuid('article_id')
+      .notNull()
+      .references(() => articles.id, { onDelete: 'cascade' }),
+    /** Similarity to the event when the article was attached, if known. */
+    similarity: real('similarity'),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'event_articles_pkey', columns: [t.eventId, t.articleId] }),
+    index('event_articles_article_idx').on(t.articleId),
+  ],
+);
+
+/** Text pasted by a reader for scoring (POST /score). */
+export const snippets = pgTable('snippets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  text: text('text').notNull(),
+  /** Detected BCP 47 language tag. */
+  language: text('language').notNull(),
+  createdAt: createdAt(),
+});
