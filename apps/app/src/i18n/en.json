@@ -1,4 +1,7 @@
 {
+  "language": {
+    "name": "English"
+  },
   "tabs": {
     "feed": "Feed",
     "events": "Events",
@@ -10,5 +13,9 @@
     "events": "Coverage of the same event, side by side, will appear here.",
     "score": "Score any article's bias here.",
     "saved": "Stories you save will appear here."
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language"
   }
 }

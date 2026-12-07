@@ -1,4 +1,7 @@
 {
+  "language": {
+    "name": "Türkçe"
+  },
   "tabs": {
     "feed": "Akış",
     "events": "Olaylar",
@@ -10,5 +13,9 @@
     "events": "Aynı olayın farklı kaynaklardaki haberleri burada yan yana görünecek.",
     "score": "Herhangi bir haberin yanlılığını burada puanlayın.",
     "saved": "Kaydettiğiniz haberler burada görünecek."
+  },
+  "settings": {
+    "title": "Ayarlar",
+    "language": "Dil"
   }
 }

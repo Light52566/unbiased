@@ -26,6 +26,28 @@ src/app/           routes (Expo Router); (tabs)/ holds Feed (/), Events, Score, 
 src/components/    shared app components
 src/theme/         light and dark design tokens, useTheme()
 src/i18n/          UI strings (en, tr); never hard-code text in components
+eslint-rules/      local ESLint rules (no-raw-jsx-text)
 ```
+
+## Languages
+
+UI text lives in `src/i18n/<code>.json`, one file per language, read with
+`react-i18next` (`const { t } = useTranslation(); t('tabs.feed')`).
+
+- On start the app uses the first device language (from `expo-localization`) that has a
+  resource file, and falls back to English.
+- Readers can change the language in **Settings** (the link in the tab header).
+- ESLint (`unbiased/no-raw-jsx-text`) fails on text written directly in JSX, such as
+  `<Text>Hello</Text>` or `<Text>{'Hello'}</Text>`. Text with no letters (numbers, `·`) is allowed.
+
+### Adding a language
+
+1. Copy `src/i18n/en.json` to `src/i18n/<code>.json`, where `<code>` is the ISO 639-1
+   language code (for example `de.json`), and translate every value. Set `language.name`
+   to the language's own name (`Deutsch`), as it is shown in the language picker.
+2. Import it and add it to `resources` in `src/i18n/index.ts`.
+
+`tsc` fails if the new file misses a key, and the tests fail if a file in `src/i18n/` is
+not registered.
 
 Typed routes (`experiments.typedRoutes`) are generated into `.expo/types` by `expo start`.
