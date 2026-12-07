@@ -113,6 +113,9 @@ jobs:
     # A GitHub Actions runner on the home PC picks this up, so nothing on the PC is
     # reachable from the internet except through the tunnel.
     runs-on: [self-hosted, unbiased-beta]
+    timeout-minutes: 60   # the PC may be off; don't block later deploys forever
+    # Only push-to-main and manual runs may use the PC's runner. Never give this
+    # label to a job that pull requests can trigger.
     environment:
       name: beta
       url: ${{ vars.PUBLIC_URL }}

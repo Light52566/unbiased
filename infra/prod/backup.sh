@@ -10,6 +10,7 @@ BACKUP_REMOTE=$(grep -E '^BACKUP_REMOTE=' .env | cut -d= -f2- || true)
 
 mkdir -p backups
 file="backups/unbiased-$(date +%F).sql.gz"
+trap 'rm -f "$file.tmp"' EXIT
 docker compose exec -T postgres pg_dump -U unbiased --no-owner unbiased | gzip > "$file.tmp"
 mv "$file.tmp" "$file"
 ls -1t backups/unbiased-*.sql.gz | tail -n +15 | xargs -r rm --

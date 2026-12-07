@@ -16,20 +16,62 @@ After the beta, the plan is to move the web app to Expo's own hosting (EAS Hosti
 
 ## What the PC needs
 
-- Linux, macOS, or Windows 11 with **WSL 2** (run every command below inside the
-  Ubuntu WSL shell on Windows).
-- Docker: Docker Engine on Linux, Docker Desktop on macOS/Windows (with WSL
-  integration turned on for your Ubuntu distro on Windows).
+- Windows 11 with **Ubuntu on WSL 2** (the beta PC), or Linux or macOS. On Windows, run
+  every command below in the Ubuntu shell unless it says PowerShell.
+- Docker Engine inside Ubuntu on WSL and on Linux, or Docker Desktop on macOS.
 - 8 GB RAM free for the stack and 50 GB disk. Multilingual embeddings and Postgres are the heavy parts.
 - It has to stay on: turn off sleep and hibernation while plugged in.
 - Upload speed is what beta users feel; 20 Mbit/s or more is comfortable for a small beta.
 
 ## 1. Start Docker at boot
 
+### Windows 11 + Ubuntu on WSL 2 (the beta PC)
+
+Run Docker Engine *inside* Ubuntu rather than Docker Desktop. Docker Desktop only
+starts after you sign in to Windows, and the steps below bring everything up at
+boot without anyone signing in.
+
+1. **systemd on** (the default for Ubuntu installed with `wsl --install`): check that
+   `/etc/wsl.conf` contains
+
+   ```ini
+   [boot]
+   systemd=true
+   ```
+
+   If you had to add it, run `wsl --shutdown` in PowerShell and reopen Ubuntu.
+2. **Docker Engine in Ubuntu:**
+
+   ```bash
+   curl -fsSL https://get.docker.com | sudo sh
+   sudo usermod -aG docker $USER      # then close and reopen the Ubuntu window
+   sudo systemctl enable --now docker
+   ```
+
+   If Docker Desktop is installed, turn off its WSL integration for Ubuntu
+   (Settings › Resources › WSL integration), or quit Docker Desktop, so the two don't clash.
+3. **Keep WSL running from boot.** systemd services alone do not keep WSL alive. WSL
+   stops shortly after the last Windows process using it exits
+   ([Microsoft docs](https://learn.microsoft.com/en-us/windows/wsl/systemd)). Create a
+   Task Scheduler task that holds it open. In PowerShell **as Administrator**, using
+   your Windows password:
+
+   ```powershell
+   $a = New-ScheduledTaskAction -Execute "wsl.exe" -Argument "-d Ubuntu --exec sleep infinity"
+   $t = New-ScheduledTaskTrigger -AtStartup
+   $s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+   Register-ScheduledTask -TaskName "Unbiased beta (WSL keep-alive)" -Action $a -Trigger $t -Settings $s -User "$env:USERNAME" -Password (Read-Host "Windows password") -RunLevel Highest
+   ```
+
+   After a reboot, run `wsl -l -v` in PowerShell. It should list Ubuntu as Running before you sign in to Ubuntu.
+4. **No sleep:** Settings › System › Power › set *Sleep* to *Never* when plugged in.
+   Windows Update restarts are fine, because everything above comes back on its own.
+
+### Linux or macOS
+
 - **Linux:** `sudo systemctl enable --now docker`
-- **Docker Desktop:** Settings › General › *Start Docker Desktop when you sign in*.
-  On Windows also set your account to sign in automatically, or the stack waits
-  until you log in.
+- **macOS (Docker Desktop):** Settings › General › *Start Docker Desktop when you sign in*,
+  and sign in automatically.
 
 All services use `restart: unless-stopped`, so they come back by themselves once Docker is up.
 
@@ -55,16 +97,21 @@ The `cloudflared` container in the stack runs the tunnel.
 
 **B. Tailscale Funnel** (no domain)
 
-1. Install Tailscale on the PC and sign in. In the admin console, enable HTTPS and Funnel for the device.
+1. Install Tailscale on the PC and sign in. On Windows, install the normal Windows app: it runs
+   as a service at boot and reaches the stack through WSL's `localhost` forwarding. In the
+   admin console, enable HTTPS and Funnel for the device.
 2. In `.env`, set `COMPOSE_PROFILES=` and `TUNNEL_TOKEN=` (both empty).
-3. Run `tailscale funnel --bg 8080`. The command prints the public `https://<pc-name>.<tailnet>.ts.net` URL.
+3. Run `tailscale funnel --bg 8080` (in PowerShell on Windows). The command prints the public
+   `https://<pc-name>.<tailnet>.ts.net` URL.
+
+On WSL, Cloudflare Tunnel is the simpler choice, because it runs inside the stack and needs nothing on the Windows side.
 
 Either way, the URL you get is `PUBLIC_URL` below.
 
 ## 4. GitHub Actions runner on the PC
 
-1. Repo › Settings › Actions › Runners › **New self-hosted runner**. Pick the OS
-   (Linux on Windows/WSL) and run the download and `config.sh` commands it shows, inside `~/actions-runner`.
+1. Repo › Settings › Actions › Runners › **New self-hosted runner**. Pick **Linux** (also on
+   Windows, because the runner lives in Ubuntu) and run the download and `config.sh` commands it shows, inside `~/actions-runner`.
 2. When `config.sh` asks for labels, add **`unbiased-beta`**.
 3. Install it as a service so it starts at boot: `sudo ./svc.sh install && sudo ./svc.sh start`
    (macOS: `./svc.sh install && ./svc.sh start`).
@@ -100,8 +147,8 @@ rclone config             # create a remote, e.g. "gdrive"
 ( crontab -l 2>/dev/null; echo "30 3 * * * $HOME/unbiased-beta/backup.sh >> $HOME/unbiased-beta/backups/backup.log 2>&1" ) | crontab -
 ```
 
-On Windows/WSL, cron only runs while WSL is running. Either keep a WSL shell open
-or create a Task Scheduler task that runs `wsl -e bash -lc ~/unbiased-beta/backup.sh` daily.
+On WSL, cron runs as a systemd service (`sudo systemctl enable --now cron`), and the
+keep-alive task from step 1 keeps it running.
 
 Restore: `gunzip -c backups/unbiased-<date>.sql.gz | docker compose exec -T postgres psql -U unbiased unbiased`.
 
@@ -119,4 +166,4 @@ IMAGE_TAG=<older-sha> docker compose up -d                       # roll back to 
 uses the `:main` images, which are the latest merge.
 
 Redis and Postgres have no published ports. Caddy only listens on `127.0.0.1:8080`, so only the tunnel can reach it.
-If a deploy fails partway, the old containers keep running.
+If a deploy fails partway, the old containers keep running. While the PC is off, merges wait: the deploy job runs when the runner comes back online, or times out after an hour.
