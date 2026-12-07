@@ -1,0 +1,21 @@
+name: Task
+description: Engineering work that is not a user-facing feature (setup, refactor, data, research)
+labels: ["type:task", "status:needs-triage"]
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+    validations: { required: true }
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+    validations: { required: true }
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ]
+    validations: { required: true }

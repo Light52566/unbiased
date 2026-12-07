@@ -1,0 +1,21 @@
+# One-click board setup: Actions > "Set up project board" > Run workflow.
+# Needs the PROJECT_TOKEN secret (classic PAT with `repo` + `project` scopes).
+name: Set up project board
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      PROJECT_OWNER: ${{ github.repository_owner }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: '[ -n "$GH_TOKEN" ] || { echo "::error::Add the PROJECT_TOKEN secret first"; exit 1; }'
+      - run: ./scripts/setup-project-board.sh | tee -a "$GITHUB_STEP_SUMMARY"

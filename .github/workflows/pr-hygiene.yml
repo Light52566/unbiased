@@ -1,0 +1,29 @@
+# Cheap, deterministic PR checks (no LLM): conventional-commit title and a linked issue.
+name: PR hygiene
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Title is a conventional commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          echo "$TITLE" | grep -qE '^(feat|fix|chore|docs|refactor|test|ci|perf|build|style|revert)(\([a-z0-9-]+\))?!?: .+' \
+            || { echo "::error::PR title must look like 'feat(api): add /feed'"; exit 1; }
+      - name: Body links an issue
+        if: github.event.pull_request.user.login != 'dependabot[bot]'
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if echo "$TITLE" | grep -qE '^(docs|chore)'; then exit 0; fi
+          echo "$BODY" | grep -qiE '(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?) #[0-9]+' \
+            || { echo "::error::Link the issue this PR implements, e.g. 'Closes #12'"; exit 1; }

@@ -1,0 +1,56 @@
+# Preview of the Expo app on every pull request that touches the app.
+# Publishes an EAS Update to a per-PR branch and comments a QR code, so the
+# change can be opened on a phone (Expo Go / dev build) and on web.
+# Needs the EXPO_TOKEN secret; skips cleanly without it.
+name: App preview (EAS)
+
+on:
+  pull_request:
+    paths:
+      - 'apps/app/**'
+      - 'packages/ui/**'
+      - 'packages/shared/**'
+
+concurrency:
+  group: eas-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Skip when EXPO_TOKEN is not configured
+        id: gate
+        run: |
+          if [ -z "$EXPO_TOKEN" ] || [ ! -f apps/app/app.json ] && [ ! -f apps/app/app.config.ts ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN or apps/app missing; skipping preview"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+      - if: steps.gate.outputs.ready == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.gate.outputs.ready == 'true'
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - if: steps.gate.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.gate.outputs.ready == 'true'
+        uses: expo/expo-github-action/preview@v8
+        with:
+          working-directory: apps/app
+          command: eas update --auto --branch pr-${{ github.event.pull_request.number }}

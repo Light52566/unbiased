@@ -1,0 +1,175 @@
+# Continuous integration for the whole monorepo.
+#
+# Each language job turns itself on when its part of the repo exists, so this
+# file works on an empty repo and keeps working as Phase 0 code lands:
+#   - Node/TypeScript job runs when package.json + pnpm-lock.yaml exist
+#   - Python job runs when services/worker/pyproject.toml exists
+#   - Compose job runs when infra/docker-compose.yml exists
+# The final `ci-ok` job is the single required check for branch protection.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Detect workspaces
+    runs-on: ubuntu-latest
+    outputs:
+      node: ${{ steps.d.outputs.node }}
+      python: ${{ steps.d.outputs.python }}
+      compose: ${{ steps.d.outputs.compose }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: d
+        run: |
+          [ -f package.json ] && [ -f pnpm-lock.yaml ] && echo "node=true" >> "$GITHUB_OUTPUT" || echo "node=false" >> "$GITHUB_OUTPUT"
+          [ -f services/worker/pyproject.toml ] && echo "python=true" >> "$GITHUB_OUTPUT" || echo "python=false" >> "$GITHUB_OUTPUT"
+          [ -f infra/docker-compose.yml ] && echo "compose=true" >> "$GITHUB_OUTPUT" || echo "compose=false" >> "$GITHUB_OUTPUT"
+
+  repo-hygiene:
+    name: Workflows and repo hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint GitHub workflows (actionlint)
+        uses: raven-actions/actionlint@v2
+      - name: Validate YAML/JSON config files
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, sys
+          import yaml  # preinstalled on GitHub runners
+          bad = 0
+          for p in pathlib.Path('.').rglob('*'):
+              if any(part in {'node_modules', '.git', '.venv'} for part in p.parts) or not p.is_file():
+                  continue
+              try:
+                  if p.suffix in {'.yml', '.yaml'}:
+                      list(yaml.safe_load_all(p.read_text()))
+                  elif p.suffix == '.json' and p.name != 'tsconfig.json':
+                      json.loads(p.read_text())
+              except Exception as e:
+                  print(f'::error file={p}::{e}'); bad += 1
+          sys.exit(1 if bad else 0)
+          PY
+      - name: Scan for committed secrets (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  node:
+    name: TypeScript (lint, typecheck, test, build)
+    needs: detect
+    if: needs.detect.outputs.node == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: unbiased
+          POSTGRES_PASSWORD: unbiased
+          POSTGRES_DB: unbiased_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U unbiased" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://unbiased:unbiased@localhost:5432/unbiased_test
+      TURBO_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache Turborepo
+        uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: turbo-${{ runner.os }}-${{ github.sha }}
+          restore-keys: turbo-${{ runner.os }}-
+      - name: Lint
+        run: pnpm turbo run lint --cache-dir=.turbo
+      - name: Typecheck
+        run: pnpm turbo run typecheck --cache-dir=.turbo
+      - name: Migrate test database
+        run: if pnpm --filter @unbiased/db run 2>/dev/null | grep -q "migrate"; then pnpm --filter @unbiased/db migrate; else echo "no migrate script yet"; fi
+      - name: Test
+        run: pnpm turbo run test --cache-dir=.turbo
+      - name: Build
+        run: pnpm turbo run build --cache-dir=.turbo
+
+  python:
+    name: Python worker (ruff, mypy, pytest)
+    needs: detect
+    if: needs.detect.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/worker
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: unbiased
+          POSTGRES_PASSWORD: unbiased
+          POSTGRES_DB: unbiased_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U unbiased" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://unbiased:unbiased@localhost:5432/unbiased_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --all-extras --dev
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Ruff format check
+        run: uv run ruff format --check .
+      - name: Mypy
+        run: if uv run python -c "import mypy" 2>/dev/null; then uv run mypy .; else echo "mypy not installed yet"; fi
+      - name: Pytest
+        # Tests that call paid LLM APIs must be marked @pytest.mark.llm; they are skipped in CI.
+        run: uv run pytest -m "not llm" --maxfail=1 -q || [ $? -eq 5 ]
+
+  compose:
+    name: docker-compose config
+    needs: detect
+    if: needs.detect.outputs.compose == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f infra/docker-compose.yml config -q
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [detect, repo-hygiene, node, python, compose]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All required jobs passed or were skipped
+        run: |
+          echo '${{ toJSON(needs) }}' | python3 -c '
+          import json,sys
+          n=json.load(sys.stdin)
+          bad={k:v["result"] for k,v in n.items() if v["result"] not in ("success","skipped")}
+          print(bad or "all green"); sys.exit(1 if bad else 0)'

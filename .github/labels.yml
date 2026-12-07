@@ -1,0 +1,34 @@
+# Source of truth for repo labels; synced by .github/workflows/labels.yml.
+- {name: "type:feature",  color: "1d76db", description: "New capability"}
+- {name: "type:bug",      color: "d73a4a", description: "Something is broken"}
+- {name: "type:task",     color: "5319e7", description: "Engineering work, setup, refactor"}
+- {name: "type:chore",    color: "c5def5", description: "Dependencies, tooling"}
+- {name: "type:docs",     color: "0075ca", description: "Documentation"}
+- {name: "type:decision", color: "fbca04", description: "Needs a maintainer decision"}
+- {name: "type:epic",     color: "3e4b9e", description: "Parent of several issues"}
+- {name: "area:app",      color: "bfd4f2", description: "Expo app (iOS, Android, web)"}
+- {name: "area:api",      color: "bfd4f2", description: "Hono API"}
+- {name: "area:worker",   color: "bfd4f2", description: "Python worker"}
+- {name: "area:db",       color: "bfd4f2", description: "Schema, migrations"}
+- {name: "area:scoring",  color: "bfd4f2", description: "Bias scoring and evaluation"}
+- {name: "area:infra",    color: "bfd4f2", description: "Docker, hosting, monitoring"}
+- {name: "area:ci",       color: "bfd4f2", description: "CI/CD and agents"}
+- {name: "area:data",     color: "bfd4f2", description: "Source lists, labelled sets"}
+- {name: "size:XS",       color: "ededed", description: "Under an hour"}
+- {name: "size:S",        color: "d4c5f9", description: "About half a day"}
+- {name: "size:M",        color: "c2a8f5", description: "One to two days"}
+- {name: "size:L",        color: "8f6ae0", description: "Too big: split it"}
+- {name: "priority:p0",   color: "b60205", description: "Blocks other work"}
+- {name: "priority:p1",   color: "e99695", description: "Needed this milestone"}
+- {name: "priority:p2",   color: "f9d0c4", description: "Nice to have"}
+- {name: "region:us",     color: "0e8a16", description: "United States"}
+- {name: "region:eu",     color: "0e8a16", description: "European Union"}
+- {name: "region:tr",     color: "0e8a16", description: "Türkiye"}
+- {name: "region:global", color: "0e8a16", description: "Any country"}
+- {name: "status:needs-triage", color: "fef2c0", description: "PM agent has not triaged yet"}
+- {name: "status:ready",   color: "0e8a16", description: "Specified, unblocked, sized"}
+- {name: "status:blocked", color: "b60205", description: "Waiting on something; see comments"}
+- {name: "agent:implement", color: "7057ff", description: "Implementer agent will build this"}
+- {name: "agent:triage",    color: "7057ff", description: "Re-run PM agent triage"}
+- {name: "review:approved-by-agent",  color: "0e8a16", description: "Review agent found no blockers"}
+- {name: "review:changes-requested",  color: "d93f0b", description: "Review agent found blockers"}
