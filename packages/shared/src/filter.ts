@@ -31,18 +31,36 @@ export const AxisRangeSchema = z
   });
 export type AxisRange = z.infer<typeof AxisRangeSchema>;
 
+const EMPTY_LIST_MESSAGE = 'List must not be empty; omit the field to apply no constraint';
+
+/**
+ * A list field of a Filter. If present it must hold at least one item.
+ * `countries: []` could mean "match nothing" (an empty IN-list) or "match everything"
+ * (no constraint), so it is rejected instead of guessed. Omit the field for "no constraint".
+ */
+const nonEmptyList = <T extends z.ZodType>(item: T) =>
+  z.array(item).min(1, { message: EMPTY_LIST_MESSAGE });
+
 /**
  * The one filter shape shared by feed, search and saved feeds.
- * Every field is optional; an empty object matches everything.
- * Unknown keys are rejected so typos fail loudly instead of silently matching everything.
+ *
+ * Semantics (the Filter-to-SQL builder must follow these):
+ * - Every field is optional. An omitted field applies no constraint, so `{}` matches everything.
+ * - Fields combine with AND.
+ * - `sourceIds`, `countries` and `languages` are each an OR over their values
+ *   (the article's value must be one of the list).
+ * - `axisRanges` combine with AND (the article must fall inside every listed range).
+ * - Lists are never empty: an empty list is rejected rather than read as "nothing" or
+ *   "everything". Clients that end up with no selected values must omit the field.
+ *   The builder may therefore assume every list it sees has at least one item.
+ * - Unknown keys are rejected so typos fail loudly instead of silently matching everything.
  */
 export const FilterSchema = z.strictObject({
-  sourceIds: z.array(z.uuid()).optional(),
-  countries: z.array(CountryCodeSchema).optional(),
-  languages: z.array(LanguageTagSchema).optional(),
+  sourceIds: nonEmptyList(z.uuid()).optional(),
+  countries: nonEmptyList(CountryCodeSchema).optional(),
+  languages: nonEmptyList(LanguageTagSchema).optional(),
   dateRange: DateRangeSchema.optional(),
-  axisRanges: z
-    .array(AxisRangeSchema)
+  axisRanges: nonEmptyList(AxisRangeSchema)
     .refine((ranges) => new Set(ranges.map((r) => r.axis)).size === ranges.length, {
       message: 'Each axis may appear at most once',
     })
