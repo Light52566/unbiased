@@ -46,13 +46,13 @@ jobs:
     env:
       DATABASE_URL: postgres://unbiased:unbiased@localhost:5432/unbiased_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', inputs.pr) }}
       - uses: pnpm/action-setup@v4
         if: hashFiles('pnpm-lock.yaml') != ''
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
       - uses: astral-sh/setup-uv@v6

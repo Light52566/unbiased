@@ -16,6 +16,6 @@ jobs:
       PROJECT_OWNER: ${{ github.repository_owner }}
       REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: '[ -n "$GH_TOKEN" ] || { echo "::error::Add the PROJECT_TOKEN secret first"; exit 1; }'
       - run: ./scripts/setup-project-board.sh | tee -a "$GITHUB_STEP_SUMMARY"
