@@ -1,0 +1,29 @@
+{
+  "name": "@unbiased/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Unbiased REST API (Hono), OpenAPI spec generated from zod",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node dist/generate-openapi.js",
+    "start": "node dist/server.js",
+    "lint": "eslint . && prettier --check .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@hono/zod-openapi": "^1.6.4",
+    "hono": "^4.13.23",
+    "postgres": "^4.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@unbiased/config": "workspace:*",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

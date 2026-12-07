@@ -1,0 +1,9 @@
+{
+  "extends": "@unbiased/config/tsconfig/node.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["src", "test", "*.ts"]
+}
