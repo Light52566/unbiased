@@ -1,0 +1,86 @@
+# Local stack for API and worker development.
+#
+#   docker compose -f infra/docker-compose.yml up -d          # Postgres + Redis
+#   docker compose -f infra/docker-compose.yml --profile app up -d   # + api and worker
+#
+# Defaults are for local development only. Override them with a .env file next
+# to this compose file or with environment variables (see .env.example).
+
+name: unbiased
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-unbiased}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-unbiased}
+      POSTGRES_DB: ${POSTGRES_DB:-unbiased}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Healthy only once the vector extension is installed in the app database.
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" &&
+          psql -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -tAc
+          "SELECT 1 FROM pg_extension WHERE extname = 'vector'" | grep -q 1
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Optional app services. Start them with `--profile app` once
+  # apps/api and services/worker have Dockerfiles.
+  api:
+    profiles: ["app"]
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-unbiased}:${POSTGRES_PASSWORD:-unbiased}@db:5432/${POSTGRES_DB:-unbiased}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "${API_PORT:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    profiles: ["app"]
+    build:
+      context: ../services/worker
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-unbiased}:${POSTGRES_PASSWORD:-unbiased}@db:5432/${POSTGRES_DB:-unbiased}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "${WORKER_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
