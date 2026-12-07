@@ -78,8 +78,9 @@ say "Adding open issues and filling fields from labels"
 # fields are looked up once, the board's items are listed once, and a field is
 # only written when its value differs. Re-running after a partial run is cheap.
 export PROJECT_OWNER="$OWNER" PROJECT_NUMBER="$NUMBER"
-export BOARD_PROJECT_ID="$PID"
-BOARD_FIELDS_JSON=$(gh project field-list "$NUMBER" --owner "$OWNER" --format json); export BOARD_FIELDS_JSON
+# One board lookup, taken after the custom fields exist, shared by every setid below.
+BOARD_CACHE=$(mktemp); export BOARD_CACHE
+./scripts/board.sh board >/dev/null
 ITEMS=$(gh project item-list "$NUMBER" --owner "$OWNER" --format json --limit 1000)
 gh api "repos/$REPO/issues?state=open&per_page=100&page=1" > /tmp/issues1.json
 gh api "repos/$REPO/issues?state=open&per_page=100&page=2" > /tmp/issues2.json

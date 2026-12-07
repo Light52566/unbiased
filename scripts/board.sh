@@ -5,12 +5,13 @@
 #   scripts/board.sh add <issue-or-pr-url>             add to the board (Status unchanged)
 #   scripts/board.sh set <issue-or-pr-url> <Status>    add if needed, then set Status
 #   scripts/board.sh field <issue-or-pr-url> <Field> <Option>   set any single-select field
-#   scripts/board.sh setid <item-id> <Field> <Option>  set a field on a known item, no lookups
+#   scripts/board.sh setid <item-id> <Field> <Option>  set a field on a known item, no item lookup
+#   scripts/board.sh board                             print the project id and fields (fills BOARD_CACHE)
 #
 # Env: PROJECT_OWNER (default: repo owner), PROJECT_NUMBER (required),
 #      GH_TOKEN with `project` scope (classic PAT) when run in Actions,
 #      BOARD_CACHE (optional): file to keep the board lookup in, so several calls
-#      in one job share a single GraphQL query.
+#      in one job share a single GraphQL query. Needs bash 4.4+ (inherit_errexit).
 #
 # GraphQL is rate limited per user (5,000 points an hour for a PAT), and every
 # issue or PR event runs this. So it asks only for the project id and its
@@ -24,10 +25,18 @@ NUMBER="${PROJECT_NUMBER:?set PROJECT_NUMBER to the board number from its URL}"
 
 die() { echo "board.sh: $*" >&2; exit 1; }
 
+gh_or_die() { # <what failed> <gh args...>: stdout only on success; stderr only in the error
+  local what="$1" errf out; shift
+  errf=$(mktemp)
+  if out=$(gh "$@" 2>"$errf"); then rm -f "$errf"; printf '%s' "$out"; return; fi
+  out=$(cat "$errf"); rm -f "$errf"
+  die "$what: $out"
+}
+
 board_json() { # {"id": ..., "fields": [{"id","name","options":[{"id","name"}]}]}
   if [ -n "${BOARD_CACHE:-}" ] && [ -s "$BOARD_CACHE" ]; then cat "$BOARD_CACHE"; return; fi
   local out
-  out=$(gh api graphql -F number="$NUMBER" -f owner="$OWNER" -f query='
+  out=$(gh_or_die "could not read project $OWNER/$NUMBER" api graphql -F number="$NUMBER" -f owner="$OWNER" -f query='
     query($owner: String!, $number: Int!) {
       repositoryOwner(login: $owner) {
         ... on User         { projectV2(number: $number) { ...board } }
@@ -37,8 +46,7 @@ board_json() { # {"id": ..., "fields": [{"id","name","options":[{"id","name"}]}]
     fragment board on ProjectV2 {
       id
       fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } }
-    }' --jq '.data.repositoryOwner.projectV2 | {id, fields: [.fields.nodes[] | select(.id != null)]}' 2>&1) \
-    || die "could not read project $OWNER/$NUMBER: $out"
+    }' --jq '.data.repositoryOwner.projectV2 | {id, fields: [.fields.nodes[] | select(.id != null)]}')
   [ -n "$out" ] && [ "$out" != null ] || die "project $OWNER/$NUMBER not found or token lacks the project scope"
   [ -n "${BOARD_CACHE:-}" ] && printf '%s' "$out" >"$BOARD_CACHE"
   printf '%s' "$out"
@@ -50,38 +58,39 @@ content_id() { # <issue-or-pr-url> -> GraphQL node id, via REST (no GraphQL poin
   read -r repo kind num <<<"$path"
   [ -n "${num:-}" ] || die "not an issue or PR URL: $1"
   [ "$kind" = pull ] && kind=pulls
-  gh api "repos/$repo/$kind/$num" --jq .node_id || die "could not look up $1"
+  gh_or_die "could not look up $1" api "repos/$repo/$kind/$num" --jq .node_id
 }
 
 item_id() { # add is idempotent and returns the existing item's id
   local project cid out
   project=$(board_json | jq -r .id)
   cid=$(content_id "$1")
-  out=$(gh api graphql -f project="$project" -f content="$cid" -f query='
+  out=$(gh_or_die "could not add $1 to the board" api graphql -f project="$project" -f content="$cid" -f query='
     mutation($project: ID!, $content: ID!) {
       addProjectV2ItemById(input: {projectId: $project, contentId: $content}) { item { id } }
-    }' --jq .data.addProjectV2ItemById.item.id 2>&1) || die "could not add $1 to the board: $out"
+    }' --jq .data.addProjectV2ItemById.item.id)
   printf '%s' "$out"
 }
 
 set_field() { # <item-id> <field-name> <option-name>
-  local board field_id option_id out
+  local board field_id option_id
   board=$(board_json)
   field_id=$(jq -r --arg f "$2" '.fields[] | select(.name==$f) | .id' <<<"$board")
   option_id=$(jq -r --arg f "$2" --arg o "$3" '.fields[] | select(.name==$f) | .options[] | select(.name==$o) | .id' <<<"$board")
   [ -n "$field_id" ] && [ -n "$option_id" ] || die "the board has no field '$2' with option '$3'"
-  out=$(gh api graphql -f project="$(jq -r .id <<<"$board")" -f item="$1" -f field="$field_id" -f option="$option_id" -f query='
+  gh_or_die "could not set $2 = $3" api graphql -f project="$(jq -r .id <<<"$board")" -f item="$1" -f field="$field_id" -f option="$option_id" -f query='
     mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) {
       updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field,
         value: {singleSelectOptionId: $option}}) { projectV2Item { id } }
-    }' 2>&1) || die "could not set $2 = $3: $out"
+    }' >/dev/null
 }
 
 cmd="${1:-}"; shift || true
 case "$cmd" in
   add)   item_id "$1" >/dev/null ;;
   set)   item=$(item_id "$1"); set_field "$item" Status "$2" ;;
-  setid) set_field "$1" "$2" "$3" ;;
+  setid) set_field "$1" "$2" "$3" ;;   # <item-id> <Field> <Option>: no item lookup
+  board) board_json ;;                 # print (and cache) the project id and fields
   field) item=$(item_id "$1"); set_field "$item" "$2" "$3" ;;
-  *) sed -n '3,14p' "$0"; exit 1 ;;
+  *) sed -n '3,16p' "$0"; exit 1 ;;
 esac
