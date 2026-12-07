@@ -1,0 +1,90 @@
+# Production stack for the self-hosted closed beta. Deployed to /opt/unbiased by
+# .github/workflows/deploy.yml; secrets live in /opt/unbiased/.env on the server
+# (template: infra/prod/.env.example). See docs/self-hosting.md.
+name: unbiased
+
+x-image: &image_defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api, web]
+
+  web:
+    <<: *image_defaults
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-web:${IMAGE_TAG:-main}
+
+  api:
+    <<: *image_defaults
+    env_file: .env
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-api:${IMAGE_TAG:-main}
+    environment:
+      DATABASE_URL: postgres://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
+      REDIS_URL: redis://redis:6379
+      WORKER_URL: http://worker:8000
+      PORT: "3000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    <<: *image_defaults
+    env_file: .env
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-worker:${IMAGE_TAG:-main}
+    environment:
+      DATABASE_URL: postgresql://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  # One-off: `docker compose --profile migrate run --rm migrate`. Runs on deploy when
+  # the beta environment variable RUN_MIGRATIONS=true (turn it on once the API image ships migrations).
+  migrate:
+    <<: *image_defaults
+    env_file: .env
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-api:${IMAGE_TAG:-main}
+    profiles: [migrate]
+    restart: "no"
+    command: ["pnpm", "--filter", "@unbiased/db", "migrate"]
+    environment:
+      DATABASE_URL: postgres://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: unbiased
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: unbiased
+    volumes: [pgdata:/var/lib/postgresql/data, ./backups:/backups]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unbiased"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:

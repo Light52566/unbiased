@@ -1,0 +1,20 @@
+# Caddy gets and renews the TLS certificate for $DOMAIN automatically.
+{$DOMAIN} {
+	encode zstd gzip
+
+	# API under /api (the prefix is stripped before it reaches Hono).
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+
+	# Everything else is the Expo web app.
+	handle {
+		reverse_proxy web:80
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}
