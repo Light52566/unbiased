@@ -1,0 +1,9 @@
+# Test fixture: made-up outlet on an example domain.
+sources:
+  - name: Example Daily
+    homepage: https://daily.example.com/
+    feed_url: https://daily.example.com/feed.xml
+    kind: newspaper
+    country: US
+    language: en-US
+    owner: Example Holdings

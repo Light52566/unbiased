@@ -3,12 +3,15 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { and, eq, sql } from 'drizzle-orm';
+import { fileURLToPath } from 'node:url';
+
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { createDb } from './client.ts';
 import { runMigrations } from './migrate.ts';
 import { articles, articleScores, EMBEDDING_DIMENSIONS, sources } from './schema.ts';
 import { seed } from './seed.ts';
+import { loadSourceLists } from './source-list.ts';
 
 const url = process.env.DATABASE_URL;
 
@@ -107,5 +110,24 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
         confidence: 0.5,
       }),
     );
+  });
+
+  it('seeds curated sources from YAML idempotently', async () => {
+    const sourcesDir = fileURLToPath(new URL('./fixtures/sources/valid/', import.meta.url));
+    const urls = loadSourceLists(sourcesDir).map((s) => s.homepage);
+    try {
+      await seed(url, { sourcesDir });
+      await seed(url, { sourcesDir });
+      const rows = await conn.db.select().from(sources).where(inArray(sources.url, urls));
+      assert.equal(rows.length, urls.length);
+      const tr = rows.find((r) => r.url === 'https://ornek-gazete.example.com.tr/');
+      assert.equal(tr?.language, 'tr');
+      assert.equal(tr?.ownership, 'Örnek Medya Grubu');
+      assert.equal(tr?.kind, 'newspaper');
+      assert.equal(tr?.isCurated, true);
+      assert.equal(tr?.priorRatings[0]?.rater, 'Örnek Medya Gözlemevi');
+    } finally {
+      await conn.db.delete(sources).where(inArray(sources.url, urls));
+    }
   });
 });

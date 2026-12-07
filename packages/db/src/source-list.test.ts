@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, it } from 'node:test';
+
+import { sourceRow } from './seed.ts';
+import {
+  loadSourceLists,
+  parseSourceList,
+  SourceListError,
+  sourceListJsonSchema,
+  sourcesDir,
+} from './source-list.ts';
+import { schemaPath, validateSources } from './validate-sources.ts';
+
+const fixtures = (name: string) =>
+  fileURLToPath(new URL(`./fixtures/sources/${name}/`, import.meta.url));
+
+describe('source lists', () => {
+  it('loads valid lists, including a Turkish one', () => {
+    const all = loadSourceLists(fixtures('valid'));
+    assert.deepEqual(
+      all.map((s) => s.name),
+      ['Örnek Gazete', 'Örnek Gazete English', 'Example Daily'],
+    );
+    const tr = all[0]!;
+    assert.equal(tr.language, 'tr');
+    assert.equal(tr.prior_ratings[0]?.rater, 'Örnek Medya Gözlemevi');
+    assert.equal(tr.prior_ratings[0]?.retrieved, '2026-12-01');
+    // prior_ratings defaults to an empty list
+    assert.deepEqual(all[2]!.prior_ratings, []);
+  });
+
+  it('maps entries to curated sources rows', () => {
+    const row = sourceRow(loadSourceLists(fixtures('valid'))[0]!);
+    assert.equal(row.url, 'https://ornek-gazete.example.com.tr/');
+    assert.equal(row.feedUrl, 'https://ornek-gazete.example.com.tr/rss');
+    assert.equal(row.ownership, 'Örnek Medya Grubu');
+    assert.equal(row.kind, 'newspaper');
+    assert.equal(row.isCurated, true);
+  });
+
+  it('reports every problem with file and path', () => {
+    const problems = validateSources(fixtures('invalid'));
+    const expected = [
+      /^de\.yaml: \.sources\[0\]\.homepage: /,
+      /^de\.yaml: \.sources\[0\]\.kind: /,
+      /^de\.yaml: \.sources\[0\]\.language: Expected a BCP 47 language tag/,
+      /^de\.yaml: \.sources\[1\]\.prior_ratings\[0\]\.retrieved: /,
+    ];
+    for (const re of expected) {
+      assert.ok(
+        problems.some((p) => re.test(p)),
+        `no problem matching ${re}:\n${problems.join('\n')}`,
+      );
+    }
+    assert.throws(() => loadSourceLists(fixtures('invalid')), SourceListError);
+  });
+
+  it('rejects a country that does not match the file name', () => {
+    const text = readFileSync(new URL('./fixtures/sources/valid/us.yaml', import.meta.url), 'utf8');
+    const { problems } = parseSourceList('ca.yaml', text);
+    assert.deepEqual(problems, [
+      'ca.yaml: .sources[0].country: "US" does not match file name (expected "CA")',
+    ]);
+  });
+
+  it('rejects broken YAML, unknown keys and missing fields', () => {
+    assert.match(
+      parseSourceList('us.yaml', 'sources: [').problems[0]!,
+      /^us\.yaml: not valid YAML: /,
+    );
+    const entry = {
+      name: 'X',
+      homepage: 'https://x.example.com/',
+      feed_url: null,
+      kind: 'digital',
+      country: 'US',
+      language: 'en',
+      owner: null,
+    };
+    const unknown = JSON.stringify({ sources: [{ ...entry, bias: 'left' }] });
+    assert.match(parseSourceList('us.yaml', unknown).problems[0]!, /^us\.yaml: \.sources\[0\]: /);
+    const { language: _drop, ...missing } = entry;
+    assert.match(
+      parseSourceList('us.yaml', JSON.stringify({ sources: [missing] })).problems[0]!,
+      /^us\.yaml: \.sources\[0\]\.language: /,
+    );
+  });
+
+  it('rejects the same homepage listed twice', () => {
+    const problems = validateSources(fixtures('duplicate'));
+    assert.equal(problems.length, 1);
+    assert.match(problems[0]!, /us\.yaml: \.sources\[1\]\.homepage: duplicate of us\.yaml/);
+  });
+});
+
+describe('data/sources', () => {
+  it('every checked-in list is valid', () => {
+    assert.deepEqual(validateSources(sourcesDir), []);
+  });
+
+  it('schema.json matches the zod schema (run `pnpm --filter @unbiased/db sources:schema`)', () => {
+    assert.deepEqual(JSON.parse(readFileSync(schemaPath, 'utf8')), sourceListJsonSchema());
+  });
+});

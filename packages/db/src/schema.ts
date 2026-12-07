@@ -19,6 +19,15 @@ import type { AxisId, EvidenceSpan, LocalizedText } from '@unbiased/shared';
 /** Dimension of article embeddings (BGE-M3 dense vectors). */
 export const EMBEDDING_DIMENSIONS = 1024;
 
+/** Shape of one entry in sources.prior_ratings (validated by PriorRatingSchema). */
+export interface SourcePriorRating {
+  rater: string;
+  label: string;
+  axis?: AxisId;
+  url: string;
+  retrieved: string;
+}
+
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
 /** A news outlet (or one language edition of it). */
@@ -33,6 +42,12 @@ export const sources = pgTable(
     /** BCP 47 language tag of the main publishing language. */
     language: text('language').notNull(),
     ownership: text('ownership'),
+    /** RSS or Atom feed URL, when the outlet has one. */
+    feedUrl: text('feed_url'),
+    /** newspaper, broadcaster, news_agency, … (see SOURCE_KINDS in source-list.ts). */
+    kind: text('kind'),
+    /** Third-party ratings from the curated lists, each with its rater and URL. */
+    priorRatings: jsonb('prior_ratings').$type<SourcePriorRating[]>().notNull().default([]),
     isCurated: boolean('is_curated').notNull().default(false),
     createdAt: createdAt(),
   },
