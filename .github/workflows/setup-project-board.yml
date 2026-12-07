@@ -1,5 +1,5 @@
 # One-click board setup: Actions > "Set up project board" > Run workflow.
-# Needs the PROJECT_TOKEN secret (classic PAT with `repo` + `project` scopes).
+# Needs the PROJECT_TOKEN secret (classic PAT with `repo`, `project` and `read:org` scopes).
 name: Set up project board
 
 on:
