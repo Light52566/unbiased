@@ -3,9 +3,11 @@ import type { AxisId } from '@unbiased/shared';
 
 import { createDb } from './client.ts';
 import { isMain } from './is-main.ts';
-import { biasAxes } from './schema.ts';
+import { biasAxes, sources } from './schema.ts';
+import { loadSourceLists, sourcesDir, type SourceEntry } from './source-list.ts';
 
 type AxisRow = typeof biasAxes.$inferInsert;
+type SourceRow = typeof sources.$inferInsert;
 
 /** The launch bias axes, with English and Turkish labels. Keyed by id so every AxisId is covered. */
 const AXES: Record<AxisId, Omit<AxisRow, 'id'>> = {
@@ -43,8 +45,32 @@ export const axisSeed: AxisRow[] = Object.entries(AXES).map(([id, axis]) => ({
   ...axis,
 }));
 
-/** Inserts or updates the bias axes. Safe to run repeatedly. */
-export async function seed(url?: string): Promise<void> {
+/** Maps one entry of data/sources/<country>.yaml to a sources row. */
+export function sourceRow(entry: SourceEntry): SourceRow {
+  return {
+    name: entry.name,
+    url: entry.homepage,
+    country: entry.country,
+    language: entry.language,
+    ownership: entry.owner,
+    feedUrl: entry.feed_url,
+    kind: entry.kind,
+    priorRatings: entry.prior_ratings,
+    isCurated: true,
+  };
+}
+
+export interface SeedOptions {
+  /** Folder with the curated <country>.yaml lists. Defaults to data/sources/. */
+  sourcesDir?: string;
+}
+
+/**
+ * Inserts or updates the bias axes and the curated sources (matched on homepage URL).
+ * Safe to run repeatedly. Throws before touching the database if a source list is invalid.
+ */
+export async function seed(url?: string, options: SeedOptions = {}): Promise<{ sources: number }> {
+  const rows = loadSourceLists(options.sourcesDir ?? sourcesDir).map(sourceRow);
   const { db, close } = createDb(url, { max: 1 });
   try {
     await db
@@ -59,12 +85,31 @@ export async function seed(url?: string): Promise<void> {
           positivePole: sql`excluded.positive_pole`,
         },
       });
+    if (rows.length) {
+      await db
+        .insert(sources)
+        .values(rows)
+        .onConflictDoUpdate({
+          target: sources.url,
+          set: {
+            name: sql`excluded.name`,
+            country: sql`excluded.country`,
+            language: sql`excluded.language`,
+            ownership: sql`excluded.ownership`,
+            feedUrl: sql`excluded.feed_url`,
+            kind: sql`excluded.kind`,
+            priorRatings: sql`excluded.prior_ratings`,
+            isCurated: sql`excluded.is_curated`,
+          },
+        });
+    }
+    return { sources: rows.length };
   } finally {
     await close();
   }
 }
 
 if (isMain(import.meta.url)) {
-  await seed();
-  process.stdout.write(`seeded ${axisSeed.length} bias axes\n`);
+  const result = await seed();
+  process.stdout.write(`seeded ${axisSeed.length} bias axes and ${result.sources} sources\n`);
 }

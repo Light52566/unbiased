@@ -1,0 +1,21 @@
+# Test fixture: every entry is wrong in a different way.
+sources:
+  - name: Beispiel Zeitung
+    homepage: not-a-url
+    feed_url: https://zeitung.example.de/rss
+    kind: tabloid
+    country: DE
+    language: German
+    owner: Beispiel Verlag
+  - name: Beispiel Rundfunk
+    homepage: https://rundfunk.example.de/
+    feed_url: null
+    kind: public_broadcaster
+    country: AT
+    language: de
+    owner: null
+    prior_ratings:
+      - rater: Beispiel
+        label: Mitte
+        url: https://rating.example.org/
+        retrieved: yesterday

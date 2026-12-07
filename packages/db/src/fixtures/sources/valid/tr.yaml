@@ -1,0 +1,22 @@
+# Test fixture: made-up outlets on example domains. Turkish on purpose (never assume English).
+sources:
+  - name: Örnek Gazete
+    homepage: https://ornek-gazete.example.com.tr/
+    feed_url: https://ornek-gazete.example.com.tr/rss
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: Örnek Medya Grubu
+    prior_ratings:
+      - rater: Örnek Medya Gözlemevi
+        label: Hükümet yanlısı
+        axis: government_alignment
+        url: https://gozlem.example.org/ornek-gazete
+        retrieved: 2026-12-01
+  - name: Örnek Gazete English
+    homepage: https://en.ornek-gazete.example.com.tr/
+    feed_url: null
+    kind: digital
+    country: TR
+    language: en
+    owner: null

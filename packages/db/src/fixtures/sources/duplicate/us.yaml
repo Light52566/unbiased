@@ -1,0 +1,16 @@
+# Test fixture: the same homepage listed twice.
+sources:
+  - name: Example Daily
+    homepage: https://daily.example.com/
+    feed_url: null
+    kind: newspaper
+    country: US
+    language: en
+    owner: null
+  - name: Example Daily (again)
+    homepage: https://daily.example.com/
+    feed_url: null
+    kind: newspaper
+    country: US
+    language: en
+    owner: null
