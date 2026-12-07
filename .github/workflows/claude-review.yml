@@ -66,6 +66,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           track_progress: ${{ github.event_name == 'pull_request' }}
           use_sticky_comment: true
+          # PRs from the implementer agent are opened by claude[bot]; without this the action refuses to run.
+          allowed_bots: claude[bot]
           additional_permissions: |
             actions: read
           prompt: |
