@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Example Daily News</title>
+    <link>https://news.example.com/</link>
+    <description>Top stories</description>
+    <language>en-us</language>
+    <item>
+      <title>Senate passes budget bill after overnight session</title>
+      <link>https://news.example.com/politics/budget-bill</link>
+      <guid isPermaLink="false">example-1001</guid>
+      <description>The bill now heads to the House.</description>
+      <pubDate>Mon, 07 Dec 2026 18:30:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>Central bank holds rates steady</title>
+      <link>https://news.example.com/economy/rates</link>
+      <guid isPermaLink="false">example-1002</guid>
+      <description>Policymakers cited cooling inflation.</description>
+      <pubDate>Mon, 07 Dec 2026 15:00:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

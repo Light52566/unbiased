@@ -1,0 +1,251 @@
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+import pytest
+
+from worker.fetch import (
+    MAX_BACKOFF,
+    FeedFetcher,
+    FetchState,
+    FetchStatus,
+    MemoryFetchStore,
+    Source,
+    backoff,
+)
+
+FEEDS = Path(__file__).parent / "fixtures" / "feeds"
+NOW = datetime(2026, 12, 7, 20, 0, tzinfo=UTC)
+
+EN = Source(id="en", feed_url="https://news.example.com/rss.xml", country="US", language="en")
+TR = Source(id="tr", feed_url="https://haber.example.com.tr/atom.xml", country="TR", language="tr")
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+class Server:
+    """Replays recorded responses by URL and records every request."""
+
+    def __init__(self, routes: dict[str, Handler]) -> None:
+        self.routes = routes
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        handler = self.routes.get(str(request.url))
+        if handler is None:
+            return httpx.Response(404)
+        return handler(request)
+
+    def feed_requests(self) -> list[httpx.Request]:
+        return [r for r in self.requests if not r.url.path.endswith("/robots.txt")]
+
+
+def feed(name: str, etag: str = '"v1"') -> Handler:
+    body = (FEEDS / name).read_bytes()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.headers.get("if-none-match") == etag:
+            return httpx.Response(304)
+        return httpx.Response(
+            200,
+            content=body,
+            headers={"ETag": etag, "Last-Modified": "Mon, 07 Dec 2026 19:00:00 GMT"},
+        )
+
+    return handle
+
+
+def status(code: int) -> Handler:
+    return lambda request: httpx.Response(code)
+
+
+def timeout(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("timed out", request=request)
+
+
+def make_fetcher(server: Server, store: MemoryFetchStore, clock: list[datetime]) -> FeedFetcher:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(server))
+    return FeedFetcher(client, store, clock=lambda: clock[0])
+
+
+async def test_new_items_from_english_rss() -> None:
+    server, store = Server({EN.feed_url: feed("en_rss.xml")}), MemoryFetchStore()
+    result = await make_fetcher(server, store, [NOW]).fetch_source(EN)
+
+    assert result.status is FetchStatus.OK
+    assert result.new_items == 2
+    item = store.items[("en", "example-1001")]
+    assert item.title == "Senate passes budget bill after overnight session"
+    assert item.url == "https://news.example.com/politics/budget-bill"
+    assert (item.language, item.country) == ("en-us", "US")
+    assert item.published_at == datetime(2026, 12, 7, 18, 30, tzinfo=UTC)
+    assert result.state.etag == '"v1"'
+    assert result.state.next_fetch_at == NOW + timedelta(minutes=30)
+    assert server.feed_requests()[0].headers["user-agent"].startswith("UnbiasedBot/")
+
+
+async def test_new_items_from_turkish_atom() -> None:
+    server, store = Server({TR.feed_url: feed("tr_atom.xml")}), MemoryFetchStore()
+    result = await make_fetcher(server, store, [NOW]).fetch_source(TR)
+
+    assert result.status is FetchStatus.OK
+    assert result.new_items == 2
+    item = store.items[("tr", "urn:example:haber:2001")]
+    assert item.title == "Meclis'te bütçe görüşmeleri başladı"
+    assert item.summary == "Genel Kurul'da görüşmeler gece yarısına kadar sürecek."
+    assert (item.language, item.country) == ("tr", "TR")
+    assert item.published_at == datetime(2026, 12, 7, 16, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(("source", "name"), [(EN, "en_rss.xml"), (TR, "tr_atom.xml")])
+async def test_unchanged_feed_uses_conditional_get(source: Source, name: str) -> None:
+    server, store, clock = Server({source.feed_url: feed(name)}), MemoryFetchStore(), [NOW]
+    fetcher = make_fetcher(server, store, clock)
+    await fetcher.fetch_source(source)
+
+    clock[0] = NOW + timedelta(hours=1)
+    result = await fetcher.fetch_source(source)
+
+    second = server.feed_requests()[1]
+    assert second.headers["if-none-match"] == '"v1"'
+    assert second.headers["if-modified-since"] == "Mon, 07 Dec 2026 19:00:00 GMT"
+    assert result.status is FetchStatus.NOT_MODIFIED
+    assert result.new_items == 0
+    assert result.state.etag == '"v1"'
+    assert len(store.items) == 2
+
+
+async def test_same_items_are_not_stored_twice() -> None:
+    # A server without ETag support re-sends the full feed every time.
+    body = (FEEDS / "en_rss.xml").read_bytes()
+    server = Server({EN.feed_url: lambda r: httpx.Response(200, content=body)})
+    store = MemoryFetchStore()
+    fetcher = make_fetcher(server, store, [NOW])
+    await fetcher.fetch_source(EN)
+    result = await fetcher.fetch_source(EN)
+
+    assert result.status is FetchStatus.OK
+    assert result.new_items == 0
+    assert len(store.items) == 2
+
+
+@pytest.mark.parametrize("source", [EN, TR])
+async def test_404_records_error_and_backs_off(source: Source) -> None:
+    server, store = Server({source.feed_url: status(404)}), MemoryFetchStore()
+    store.states[source.id] = FetchState(etag='"old"')
+    result = await make_fetcher(server, store, [NOW]).fetch_source(source)
+
+    assert result.status is FetchStatus.HTTP_ERROR
+    assert result.state.last_http_status == 404
+    assert result.state.last_error == "HTTP 404"
+    assert result.state.consecutive_failures == 1
+    assert result.state.next_fetch_at == NOW + timedelta(minutes=60)
+    assert result.state.etag == '"old"'
+    assert store.states[source.id] == result.state
+    assert store.items == {}
+
+
+@pytest.mark.parametrize("source", [EN, TR])
+async def test_timeout_records_error_and_backs_off(source: Source) -> None:
+    server, store, clock = Server({source.feed_url: timeout}), MemoryFetchStore(), [NOW]
+    fetcher = make_fetcher(server, store, clock)
+    await fetcher.fetch_source(source)
+    clock[0] = NOW + timedelta(hours=1)
+    result = await fetcher.fetch_source(source)
+
+    assert result.status is FetchStatus.TIMEOUT
+    assert result.state.last_http_status is None
+    assert "ReadTimeout" in (result.state.last_error or "")
+    assert result.state.consecutive_failures == 2
+    assert result.state.next_fetch_at == clock[0] + timedelta(minutes=120)
+
+
+async def test_success_after_failures_resets_backoff() -> None:
+    server, store = Server({EN.feed_url: feed("en_rss.xml")}), MemoryFetchStore()
+    store.states["en"] = FetchState(consecutive_failures=5, last_status=FetchStatus.TIMEOUT)
+    result = await make_fetcher(server, store, [NOW]).fetch_source(EN)
+
+    assert result.state.consecutive_failures == 0
+    assert result.state.last_error is None
+    assert result.state.next_fetch_at == NOW + timedelta(minutes=30)
+
+
+async def test_robots_disallow_blocks_the_feed_request() -> None:
+    server = Server(
+        {
+            "https://news.example.com/robots.txt": lambda r: httpx.Response(
+                200, text="User-agent: UnbiasedBot\nDisallow: /rss.xml\n"
+            ),
+            EN.feed_url: feed("en_rss.xml"),
+        }
+    )
+    store = MemoryFetchStore()
+    result = await make_fetcher(server, store, [NOW]).fetch_source(EN)
+
+    assert result.status is FetchStatus.BLOCKED_BY_ROBOTS
+    assert server.feed_requests() == []
+    assert store.items == {}
+
+
+async def test_robots_disallow_for_other_bots_does_not_block() -> None:
+    server = Server(
+        {
+            "https://news.example.com/robots.txt": lambda r: httpx.Response(
+                200, text="User-agent: OtherBot\nDisallow: /\n"
+            ),
+            EN.feed_url: feed("en_rss.xml"),
+        }
+    )
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(EN)
+    assert result.status is FetchStatus.OK
+
+
+async def test_robots_server_error_blocks_and_backs_off() -> None:
+    server = Server(
+        {"https://news.example.com/robots.txt": status(503), EN.feed_url: feed("en_rss.xml")}
+    )
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(EN)
+
+    assert result.status is FetchStatus.ROBOTS_UNAVAILABLE
+    assert result.state.consecutive_failures == 1
+    assert server.feed_requests() == []
+
+
+async def test_robots_is_cached_per_origin() -> None:
+    server = Server({EN.feed_url: feed("en_rss.xml")})
+    fetcher = make_fetcher(server, MemoryFetchStore(), [NOW])
+    await fetcher.fetch_source(EN)
+    await fetcher.fetch_source(EN)
+    robots = [r for r in server.requests if r.url.path == "/robots.txt"]
+    assert len(robots) == 1
+
+
+async def test_non_feed_body_is_a_parse_error() -> None:
+    server = Server({EN.feed_url: lambda r: httpx.Response(200, text="<html>oops")})
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(EN)
+    assert result.status is FetchStatus.PARSE_ERROR
+    assert result.state.consecutive_failures == 1
+
+
+async def test_fetch_due_skips_sources_not_yet_due() -> None:
+    server = Server({EN.feed_url: feed("en_rss.xml"), TR.feed_url: feed("tr_atom.xml")})
+    store = MemoryFetchStore()
+    store.states["tr"] = FetchState(next_fetch_at=NOW + timedelta(minutes=5))
+    results = await make_fetcher(server, store, [NOW]).fetch_due([EN, TR])
+    assert [r.source_id for r in results] == ["en"]
+
+
+@pytest.mark.parametrize(("minutes", "expected"), [(5, 15), (30, 30), (240, 60)])
+def test_interval_is_clamped_to_15_to_60_minutes(minutes: int, expected: int) -> None:
+    source = replace(EN, interval_minutes=minutes)
+    assert source.interval == timedelta(minutes=expected)
+
+
+def test_backoff_doubles_and_is_capped() -> None:
+    interval = timedelta(minutes=30)
+    assert backoff(interval, 1) == timedelta(minutes=60)
+    assert backoff(interval, 3) == timedelta(minutes=240)
+    assert backoff(interval, 50) == MAX_BACKOFF
