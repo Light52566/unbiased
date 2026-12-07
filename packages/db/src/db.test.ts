@@ -1,0 +1,111 @@
+// Integration tests against a real Postgres + pgvector (CI service, or the compose database).
+// Skipped when DATABASE_URL is not set.
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+import { and, eq, sql } from 'drizzle-orm';
+
+import { createDb } from './client.ts';
+import { runMigrations } from './migrate.ts';
+import { articles, articleScores, EMBEDDING_DIMENSIONS, sources } from './schema.ts';
+import { seed } from './seed.ts';
+
+const url = process.env.DATABASE_URL;
+
+describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
+  let conn: ReturnType<typeof createDb>;
+  let sourceId: string;
+  let articleId: string;
+  const run = `${process.pid}-${Date.now()}`;
+
+  before(async () => {
+    // Running twice proves migrate and seed are idempotent.
+    await runMigrations(url);
+    await runMigrations(url);
+    await seed(url);
+    await seed(url);
+    conn = createDb(url);
+
+    // Turkish fixture: the schema must not assume English.
+    const [source] = await conn.db
+      .insert(sources)
+      .values({
+        name: 'Örnek Gazete',
+        url: `https://ornek.example/${run}`,
+        country: 'TR',
+        language: 'tr',
+        ownership: 'Örnek Medya A.Ş.',
+        isCurated: true,
+      })
+      .returning();
+    sourceId = source!.id;
+
+    const [article] = await conn.db
+      .insert(articles)
+      .values({
+        sourceId,
+        url: `https://ornek.example/${run}/haber`,
+        title: 'Merkez Bankası faiz kararını açıkladı',
+        language: 'tr',
+        country: 'TR',
+        publishedAt: new Date('2026-12-01T09:00:00+03:00'),
+        embedding: Array.from({ length: EMBEDDING_DIMENSIONS }, (_, i) => (i % 7) / 7),
+      })
+      .returning();
+    articleId = article!.id;
+  });
+
+  after(async () => {
+    if (!conn) return;
+    if (sourceId) await conn.db.delete(sources).where(eq(sources.id, sourceId));
+    await conn.close();
+  });
+
+  it('has the vector extension and the HNSW index', async () => {
+    const ext = await conn.db.execute(sql`SELECT 1 FROM pg_extension WHERE extname = 'vector'`);
+    assert.equal(ext.length, 1);
+    const idx = await conn.db.execute(
+      sql`SELECT indexdef FROM pg_indexes WHERE indexname = 'articles_embedding_hnsw_idx'`,
+    );
+    assert.match(String(idx[0]?.indexdef), /USING hnsw .*vector_cosine_ops/);
+  });
+
+  it('keeps old scores when a new scorer version scores the same article and axis', async () => {
+    const base = { articleId, axisId: 'economic' as const, confidence: 0.8, evidence: [] };
+    await conn.db.insert(articleScores).values({ ...base, scorerVersion: 'test@1', value: -0.5 });
+    await conn.db.insert(articleScores).values({ ...base, scorerVersion: 'test@2', value: 0.25 });
+
+    const rows = await conn.db
+      .select()
+      .from(articleScores)
+      .where(and(eq(articleScores.articleId, articleId), eq(articleScores.axisId, 'economic')));
+    assert.deepEqual(rows.map((r) => [r.scorerVersion, r.value]).sort(), [
+      ['test@1', -0.5],
+      ['test@2', 0.25],
+    ]);
+  });
+
+  it('rejects a second score with the same scorer version', async () => {
+    const row = {
+      articleId,
+      axisId: 'social' as const,
+      scorerVersion: 'test@1',
+      value: 0,
+      confidence: 0.5,
+    };
+    await conn.db.insert(articleScores).values(row);
+    await assert.rejects(conn.db.insert(articleScores).values({ ...row, value: 0.9 }));
+  });
+
+  it('rejects scores outside -1..1', async () => {
+    await assert.rejects(
+      conn.db.insert(articleScores).values({
+        articleId,
+        axisId: 'government_alignment',
+        scorerVersion: 'test@1',
+        value: 1.5,
+        confidence: 0.5,
+      }),
+    );
+  });
+});
