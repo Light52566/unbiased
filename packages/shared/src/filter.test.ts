@@ -12,9 +12,26 @@ describe('Filter: empty', () => {
     assert.deepEqual(parseFilter({}), {});
   });
 
-  test('empty lists are allowed', () => {
-    const input = { sourceIds: [], countries: [], languages: [], axisRanges: [] };
-    assert.deepEqual(parseFilter(input), input);
+  test('omitted lists apply no constraint and parse to nothing', () => {
+    const parsed = parseFilter({ dateRange: {} });
+    assert.equal(parsed.sourceIds, undefined);
+    assert.equal(parsed.countries, undefined);
+    assert.equal(parsed.languages, undefined);
+    assert.equal(parsed.axisRanges, undefined);
+  });
+
+  for (const field of ['sourceIds', 'countries', 'languages', 'axisRanges'] as const) {
+    test(`an empty "${field}" list is rejected with a message that says to omit it`, () => {
+      const result = FilterSchema.safeParse({ [field]: [] });
+      assert.equal(result.success, false);
+      const issue = result.error?.issues[0];
+      assert.deepEqual(issue?.path, [field]);
+      assert.match(issue?.message ?? '', /omit the field/);
+    });
+  }
+
+  test('an empty list is rejected even next to valid fields', () => {
+    rejects({ sourceIds: [SOURCE_ID], countries: [], languages: ['tr'] });
   });
 
   test('non-objects are rejected', () => {
@@ -121,6 +138,11 @@ describe('Filter: sources, countries and languages', () => {
       countries: ['TR', 'US', 'DE'],
       languages: ['tr', 'en-US', 'pt-BR', 'zh-Hant-TW', 'es-419'],
     };
+    assert.deepEqual(parseFilter(input), input);
+  });
+
+  test('a single value is the smallest list allowed', () => {
+    const input = { sourceIds: [SOURCE_ID], countries: ['TR'], languages: ['tr'] };
     assert.deepEqual(parseFilter(input), input);
   });
 
