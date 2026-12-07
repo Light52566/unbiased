@@ -32,7 +32,7 @@ jobs:
       python: ${{ steps.d.outputs.python }}
       compose: ${{ steps.d.outputs.compose }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: d
         run: |
           [ -f package.json ] && [ -f pnpm-lock.yaml ] && echo "node=true" >> "$GITHUB_OUTPUT" || echo "node=false" >> "$GITHUB_OUTPUT"
@@ -43,7 +43,7 @@ jobs:
     name: Workflows and repo hygiene
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0  # gitleaks scans the pushed commit range
       - name: Lint GitHub workflows (actionlint)
@@ -67,7 +67,7 @@ jobs:
           sys.exit(1 if bad else 0)
           PY
       - name: Scan for committed secrets (gitleaks)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -91,17 +91,17 @@ jobs:
       DATABASE_URL: postgres://unbiased:unbiased@localhost:5432/unbiased_test
       TURBO_TELEMETRY_DISABLED: 1
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Cache Turborepo
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .turbo
           key: turbo-${{ runner.os }}-${{ github.sha }}
@@ -139,8 +139,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://unbiased:unbiased@localhost:5432/unbiased_test
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - run: uv sync --all-extras --dev
@@ -160,7 +160,7 @@ jobs:
     if: needs.detect.outputs.compose == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: docker compose -f infra/docker-compose.yml config -q
 
   ci-ok:

@@ -1,0 +1,25 @@
+{
+  "name": "unbiased",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "prettier": "@unbiased/config/prettier",
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@unbiased/config": "workspace:*",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14",
+    "typescript": "~6.0.3"
+  }
+}

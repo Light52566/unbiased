@@ -16,7 +16,7 @@ jobs:
       PROJECT_OWNER: ${{ github.repository_owner }}
       REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Check PROJECT_TOKEN
         run: |
           [ -n "$GH_TOKEN" ] || { echo "::error::Add the PROJECT_TOKEN secret first"; exit 1; }

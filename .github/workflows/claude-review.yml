@@ -46,16 +46,16 @@ jobs:
     env:
       DATABASE_URL: postgres://unbiased:unbiased@localhost:5432/unbiased_test
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', inputs.pr) }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: hashFiles('pnpm-lock.yaml') != ''
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: Install dependencies when present
         run: |
           if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; fi
@@ -66,6 +66,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           track_progress: ${{ github.event_name == 'pull_request' }}
           use_sticky_comment: true
+          # PRs from the implementer agent are opened by claude[bot]; without this the action refuses to run.
+          allowed_bots: claude[bot]
           additional_permissions: |
             actions: read
           prompt: |
