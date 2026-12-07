@@ -1,6 +1,7 @@
-# Production stack for the self-hosted closed beta. Deployed to /opt/unbiased by
-# .github/workflows/deploy.yml; secrets live in /opt/unbiased/.env on the server
-# (template: infra/prod/.env.example). See docs/self-hosting.md.
+# Production stack for the closed beta, running on the maintainer's own PC.
+# The deploy workflow copies this folder to BETA_DIR (default ~/unbiased-beta) on the
+# PC; secrets live in BETA_DIR/.env (template: infra/prod/.env.example) and
+# BETA_DIR/.deploy.env records the deployed build. See docs/self-hosting.md.
 name: unbiased
 
 x-image: &image_defaults
@@ -10,17 +11,28 @@ x-image: &image_defaults
     options: { max-size: "10m", max-file: "5" }
 
 services:
+  # Caddy routes /api to the API and the rest to the web app. It only listens on
+  # 127.0.0.1:8080; the public HTTPS URL comes from the tunnel (Cloudflare or Tailscale).
   caddy:
     image: caddy:2
     restart: unless-stopped
-    ports: ["80:80", "443:443", "443:443/udp"]
-    environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports: ["127.0.0.1:8080:80"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [api, web]
+
+  # Cloudflare Tunnel: set COMPOSE_PROFILES=tunnel and TUNNEL_TOKEN in .env.
+  # (Using Tailscale Funnel instead? Leave the profile off; see docs/self-hosting.md.)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: [tunnel]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [caddy]
 
   web:
     <<: *image_defaults

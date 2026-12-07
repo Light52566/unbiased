@@ -1,12 +1,13 @@
-# Continuous delivery from main to the self-hosted beta server.
+# Continuous delivery from main to the closed beta, hosted on Ata's own PC.
 #
 #   1. CI must pass.
 #   2. Images for api, worker and web are built and pushed to GHCR
 #      (ghcr.io/<owner>/unbiased-<name>:<sha> and :main). Each image is skipped
 #      until its code exists.
-#   3. The server job copies infra/prod/ to the server over SSH, pulls the new
-#      images and restarts the stack with docker compose (Caddy in front, with
-#      automatic HTTPS). Skipped until the DEPLOY_* secrets exist.
+#   3. A GitHub Actions runner on the home PC (label `unbiased-beta`) copies
+#      infra/prod/ into place, pulls the new images and restarts the stack with
+#      docker compose. The public URL comes from a Cloudflare Tunnel or Tailscale
+#      Funnel, so the PC opens no ports. Skipped until the variable BETA_RUNNER=true.
 #   4. Phones get an over-the-air EAS Update on the `production` channel
 #      (JavaScript only; store builds come from release.yml). Skipped without EXPO_TOKEN.
 #
@@ -77,24 +78,18 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
-  server:
-    name: Deploy to beta server
+  gate:
+    name: Check beta deploy is possible
     needs: images
     runs-on: ubuntu-latest
-    environment:
-      name: beta
-      url: ${{ vars.PUBLIC_URL }}
+    environment: beta
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
     env:
-      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
-      RUN_MIGRATIONS: ${{ vars.RUN_MIGRATIONS }}
+      BETA_RUNNER: ${{ vars.BETA_RUNNER }}
     steps:
       - uses: actions/checkout@v5
-      - name: Check deploy configuration
-        id: gate
+      - id: gate
         run: |
           for f in apps/api/Dockerfile services/worker/Dockerfile apps/app/package.json; do
             if [ ! -f "$f" ]; then
@@ -102,50 +97,76 @@ jobs:
               echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
             fi
           done
-          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_USER" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
-            echo "::notice::DEPLOY_* secrets not set; images are in GHCR but nothing was deployed (see docs/self-hosting.md)"
+          # The deploy job runs on the runner installed on the home PC. Without this
+          # switch it would wait in the queue forever, so it stays off until the runner exists.
+          if [ "$BETA_RUNNER" != true ]; then
+            echo "::notice::BETA_RUNNER is not true; images are in GHCR but nothing was deployed (see docs/self-hosting.md)"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Set up SSH
-        if: steps.gate.outputs.ready == 'true'
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf 'Host beta\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n' "$DEPLOY_HOST" "$DEPLOY_USER" > ~/.ssh/config
+
+  server:
+    name: Deploy to the home beta PC
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    # A GitHub Actions runner on the home PC picks this up, so nothing on the PC is
+    # reachable from the internet except through the tunnel.
+    runs-on: [self-hosted, unbiased-beta]
+    timeout-minutes: 30   # a hung deploy on the PC must not block later ones
+    # Only push-to-main and manual runs may use the PC's runner. Never give this
+    # label to a job that pull requests can trigger.
+    environment:
+      name: beta
+      url: ${{ vars.PUBLIC_URL }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      BETA_DIR: ${{ vars.BETA_DIR || '~/unbiased-beta' }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+      RUN_MIGRATIONS: ${{ vars.RUN_MIGRATIONS }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: infra/prod
       - name: Copy stack files
-        if: steps.gate.outputs.ready == 'true'
         run: |
-          ssh beta 'mkdir -p /opt/unbiased'
-          scp infra/prod/compose.yml infra/prod/Caddyfile beta:/opt/unbiased/
+          dir="${BETA_DIR/#\~/$HOME}"
+          mkdir -p "$dir/backups"
+          cp infra/prod/compose.yml infra/prod/Caddyfile infra/prod/backup.sh "$dir/"
+          [ -f "$dir/.env" ] || { echo "::error::$dir/.env is missing; copy infra/prod/.env.example there and fill it in"; exit 1; }
+          echo "STACK_DIR=$dir" >> "$GITHUB_ENV"
       - name: Pull images and restart
-        if: steps.gate.outputs.ready == 'true'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Variables in the ssh commands are meant to expand here, on the runner (SC2029).
-          owner="${GITHUB_REPOSITORY_OWNER,,}"
-          # The job's GITHUB_TOKEN is sent over stdin, used only for this pull, and expires with the job.
-          # shellcheck disable=SC2029
-          printf '%s' "$GHCR_TOKEN" | ssh beta "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
-          # shellcheck disable=SC2029
-          ssh beta "cd /opt/unbiased && \
-            export IMAGE_OWNER=$owner IMAGE_TAG=$GITHUB_SHA && \
-            docker compose pull && \
-            if [ '$RUN_MIGRATIONS' = true ]; then docker compose --profile migrate run --rm migrate; fi && \
-            docker compose up -d --remove-orphans && \
-            docker image prune -f; \
-            status=\$?; docker logout ghcr.io; exit \$status"
-      - name: Health check
-        if: steps.gate.outputs.ready == 'true' && env.PUBLIC_URL != ''
+          cd "$STACK_DIR"
+          export IMAGE_OWNER="${GITHUB_REPOSITORY_OWNER,,}" IMAGE_TAG="$GITHUB_SHA"
+          # The job's GITHUB_TOKEN is only used for this pull and expires with the job.
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          docker compose pull
+          if [ "$RUN_MIGRATIONS" = true ]; then docker compose --profile migrate run --rm migrate; fi
+          docker compose up -d --remove-orphans   # COMPOSE_PROFILES in .env adds the tunnel
+          # Record what is running, so a plain `docker compose up -d` later keeps this build.
+          printf 'IMAGE_OWNER=%s\nIMAGE_TAG=%s\n' "$IMAGE_OWNER" "$IMAGE_TAG" > .deploy.env
+          docker image prune -f
+      - name: Health check (local)
         run: |
           for _ in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:8080/api/health && exit 0
+            sleep 6
+          done
+          echo "::error::the API did not answer on the PC after deploy"; exit 1
+      - name: Health check (public URL)
+        if: env.PUBLIC_URL != ''
+        run: |
+          for _ in $(seq 1 10); do
             curl -fsS "$PUBLIC_URL/api/health" && exit 0
             sleep 6
           done
-          echo "::error::$PUBLIC_URL/api/health did not answer after deploy"; exit 1
+          echo "::error::$PUBLIC_URL/api/health did not answer; check the tunnel"; exit 1
 
   ota:
     name: OTA update for phones

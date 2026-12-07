@@ -1,5 +1,5 @@
-# Caddy gets and renews the TLS certificate for $DOMAIN automatically.
-{$DOMAIN} {
+# Plain HTTP inside the PC; HTTPS is handled by the tunnel in front.
+:80 {
 	encode zstd gzip
 
 	# API under /api (the prefix is stripped before it reaches Hono).
@@ -13,7 +13,6 @@
 	}
 
 	header {
-		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 	}

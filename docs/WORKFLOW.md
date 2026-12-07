@@ -15,7 +15,7 @@
                                     ❌ changes needed ─► @claude fixes (max 3 rounds)
                                     ✅ ready ─► human merges ─► Done
                                                                   │
-                         Deploy: GHCR images → beta server (SSH), OTA update ◄───┘
+                         Deploy: GHCR images → home beta PC (runner), OTA update ◄───┘
                          PM agent: close issues, open follow-ups, promote next Ready
 ```
 
