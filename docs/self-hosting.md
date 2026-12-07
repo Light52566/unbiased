@@ -166,4 +166,4 @@ IMAGE_TAG=<older-sha> docker compose up -d                       # roll back to 
 uses the `:main` images, which are the latest merge.
 
 Redis and Postgres have no published ports. Caddy only listens on `127.0.0.1:8080`, so only the tunnel can reach it.
-If a deploy fails partway, the old containers keep running. While the PC is off, merges wait: the deploy job runs when the runner comes back online, or times out after an hour.
+If a deploy fails partway, the old containers keep running. While the PC is off, merges wait: the deploy job starts when the runner comes back online (GitHub cancels jobs that wait in the queue for more than 24 hours).
