@@ -28,6 +28,8 @@ jobs:
       PROJECT_OWNER: ${{ github.repository_owner }}
       PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
       REPO: ${{ github.repository }}
+      # One board lookup per job, shared by every board.sh call in it.
+      BOARD_CACHE: /tmp/board.json
     steps:
       - uses: actions/checkout@v7
       - name: Check configuration
