@@ -1,0 +1,4 @@
+# Labels of self-hosted runners, so actionlint accepts them in runs-on.
+self-hosted-runner:
+  labels:
+    - unbiased-beta
