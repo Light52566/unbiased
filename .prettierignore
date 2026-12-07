@@ -1,0 +1,15 @@
+pnpm-lock.yaml
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+.expo/
+.venv/
+
+# Pre-existing files not yet formatted with Prettier (follow-up: format them in their own PR)
+.claude/
+.github/
+docs/
+CLAUDE.md
+README.md
