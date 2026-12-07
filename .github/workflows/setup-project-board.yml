@@ -17,5 +17,13 @@ jobs:
       REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
-      - run: '[ -n "$GH_TOKEN" ] || { echo "::error::Add the PROJECT_TOKEN secret first"; exit 1; }'
-      - run: ./scripts/setup-project-board.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check PROJECT_TOKEN
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::Add the PROJECT_TOKEN secret first"; exit 1; }
+          case "$GH_TOKEN" in
+            github_pat_*) echo "::error::PROJECT_TOKEN is a fine-grained token. Projects owned by a user account need a classic token (Settings > Developer settings > Personal access tokens > Tokens (classic)) with the repo, project and read:org scopes."; exit 1 ;;
+          esac
+      - name: Set up board
+        run: |
+          set -o pipefail
+          ./scripts/setup-project-board.sh 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
