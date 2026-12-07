@@ -131,7 +131,7 @@
   title: "decision: choose hosting for API, worker and Postgres"
   ms: M0
   labels: [type:decision, area:infra, size:XS, priority:p1]
-  context: Roadmap open question, self-host (Fly.io, Railway) or managed (Supabase for Postgres and auth). Decided 2026-12-07: self-host the closed beta (docs/self-hosting.md).
+  context: "Roadmap open question, self-host (Fly.io, Railway) or managed (Supabase for Postgres and auth). Decided 2026-12-07: self-host the closed beta (docs/self-hosting.md)."
   scope:
     - Compare 2 to 3 options on cost at 50 to 200 sources, pgvector support, EU data residency, auth
     - Record the choice in docs/decisions/
