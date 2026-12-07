@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Unbiased",
+    "slug": "unbiased",
+    "scheme": "unbiased",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "app.unbiased",
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "app.unbiased"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static"
+    },
+    "plugins": ["expo-router", "expo-status-bar"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

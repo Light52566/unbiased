@@ -1,0 +1,14 @@
+{
+  "tabs": {
+    "feed": "Akış",
+    "events": "Olaylar",
+    "score": "Puan",
+    "saved": "Kaydedilenler"
+  },
+  "placeholder": {
+    "feed": "Dengeli haber akışınız burada görünecek.",
+    "events": "Aynı olayın farklı kaynaklardaki haberleri burada yan yana görünecek.",
+    "score": "Herhangi bir haberin yanlılığını burada puanlayın.",
+    "saved": "Kaydettiğiniz haberler burada görünecek."
+  }
+}

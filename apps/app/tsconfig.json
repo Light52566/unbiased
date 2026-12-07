@@ -1,0 +1,13 @@
+{
+  "extends": "@unbiased/config/tsconfig/react.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "sourceMap": false,
+    "types": ["jest", "react"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
+  "exclude": ["node_modules", "dist"]
+}

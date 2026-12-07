@@ -1,0 +1,14 @@
+{
+  "tabs": {
+    "feed": "Feed",
+    "events": "Events",
+    "score": "Score",
+    "saved": "Saved"
+  },
+  "placeholder": {
+    "feed": "Your balanced news feed will appear here.",
+    "events": "Coverage of the same event, side by side, will appear here.",
+    "score": "Score any article's bias here.",
+    "saved": "Stories you save will appear here."
+  }
+}
