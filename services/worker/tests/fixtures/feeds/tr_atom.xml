@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="tr">
+  <title>Örnek Haber</title>
+  <link href="https://haber.example.com.tr/"/>
+  <id>urn:example:haber</id>
+  <updated>2026-12-07T19:00:00+03:00</updated>
+  <entry>
+    <title>Meclis'te bütçe görüşmeleri başladı</title>
+    <link href="https://haber.example.com.tr/siyaset/butce-gorusmeleri"/>
+    <id>urn:example:haber:2001</id>
+    <updated>2026-12-07T19:00:00+03:00</updated>
+    <summary>Genel Kurul'da görüşmeler gece yarısına kadar sürecek.</summary>
+  </entry>
+  <entry>
+    <title>Merkez Bankası faiz kararını açıkladı</title>
+    <link href="https://haber.example.com.tr/ekonomi/faiz-karari"/>
+    <id>urn:example:haber:2002</id>
+    <updated>2026-12-07T14:00:00+03:00</updated>
+    <summary>Politika faizi sabit tutuldu.</summary>
+  </entry>
+</feed>

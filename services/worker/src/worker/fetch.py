@@ -1,0 +1,267 @@
+"""Fetch step: poll each source's RSS/Atom feed and keep the raw items.
+
+- Each source is polled every 15 to 60 minutes (its `interval_minutes`, clamped).
+- Requests are conditional (ETag / Last-Modified), so unchanged feeds cost a 304.
+- Errors back off exponentially, capped at `MAX_BACKOFF`.
+- robots.txt is checked before every feed request (cached per origin for a day).
+  Following RFC 9309, a 4xx robots.txt allows everything and an unreachable one
+  (5xx, timeout) blocks the fetch.
+
+Storage is behind the `FetchStore` protocol; `MemoryFetchStore` is used in tests.
+"""
+
+import calendar
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Any, Protocol
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
+
+import feedparser
+import httpx
+
+from worker import __version__
+
+USER_AGENT = f"UnbiasedBot/{__version__} (+https://github.com/Light52566/unbiased)"
+MIN_INTERVAL = timedelta(minutes=15)
+MAX_INTERVAL = timedelta(minutes=60)
+MAX_BACKOFF = timedelta(hours=6)
+ROBOTS_TTL = timedelta(hours=24)
+
+
+@dataclass(frozen=True)
+class Source:
+    id: str
+    feed_url: str
+    #: ISO 3166-1 alpha-2, upper case.
+    country: str
+    #: BCP 47 tag of the source's main language; used when the feed does not say.
+    language: str
+    interval_minutes: int = 30
+
+    @property
+    def interval(self) -> timedelta:
+        return min(max(timedelta(minutes=self.interval_minutes), MIN_INTERVAL), MAX_INTERVAL)
+
+
+@dataclass(frozen=True)
+class RawItem:
+    source_id: str
+    #: Feed-provided id (falls back to the link); unique per source.
+    guid: str
+    url: str
+    title: str
+    summary: str | None
+    language: str
+    country: str
+    published_at: datetime
+
+
+class FetchStatus(StrEnum):
+    OK = "ok"
+    NOT_MODIFIED = "not_modified"
+    HTTP_ERROR = "http_error"
+    TIMEOUT = "timeout"
+    NETWORK_ERROR = "network_error"
+    PARSE_ERROR = "parse_error"
+    BLOCKED_BY_ROBOTS = "blocked_by_robots"
+    ROBOTS_UNAVAILABLE = "robots_unavailable"
+
+
+@dataclass(frozen=True)
+class FetchState:
+    """Fetch status of one source, kept between runs."""
+
+    etag: str | None = None
+    last_modified: str | None = None
+    last_fetched_at: datetime | None = None
+    next_fetch_at: datetime | None = None
+    last_status: FetchStatus | None = None
+    last_http_status: int | None = None
+    last_error: str | None = None
+    consecutive_failures: int = 0
+
+
+@dataclass(frozen=True)
+class FetchResult:
+    source_id: str
+    status: FetchStatus
+    new_items: int
+    state: FetchState
+
+
+class FetchStore(Protocol):
+    async def get_state(self, source_id: str) -> FetchState | None: ...
+
+    async def save_state(self, source_id: str, state: FetchState) -> None: ...
+
+    async def add_items(self, items: Sequence[RawItem]) -> int:
+        """Store items not seen before (by source and guid); return how many were new."""
+        ...
+
+
+@dataclass
+class MemoryFetchStore:
+    states: dict[str, FetchState] = field(default_factory=dict)
+    items: dict[tuple[str, str], RawItem] = field(default_factory=dict)
+
+    async def get_state(self, source_id: str) -> FetchState | None:
+        return self.states.get(source_id)
+
+    async def save_state(self, source_id: str, state: FetchState) -> None:
+        self.states[source_id] = state
+
+    async def add_items(self, items: Sequence[RawItem]) -> int:
+        new = 0
+        for item in items:
+            key = (item.source_id, item.guid)
+            if key not in self.items:
+                self.items[key] = item
+                new += 1
+        return new
+
+
+def backoff(interval: timedelta, failures: int) -> timedelta:
+    """Delay before the next attempt after `failures` consecutive failures."""
+    return min(interval * (1 << min(failures, 16)), MAX_BACKOFF)
+
+
+def _timestamp(parsed: Any) -> datetime | None:
+    return datetime.fromtimestamp(calendar.timegm(parsed), UTC) if parsed else None
+
+
+def parse_feed(body: bytes, source: Source, now: datetime) -> list[RawItem]:
+    """Turn an RSS or Atom document into raw items. Raises ValueError if it is not a feed."""
+    parsed = feedparser.parse(body)
+    if parsed.bozo and not parsed.entries:
+        raise ValueError(f"not a feed: {parsed.get('bozo_exception')}")
+    feed_language = parsed.feed.get("language") or source.language
+    items = []
+    for entry in parsed.entries:
+        url = entry.get("link")
+        title = entry.get("title")
+        if not url or not title:
+            continue
+        published = _timestamp(entry.get("published_parsed") or entry.get("updated_parsed"))
+        items.append(
+            RawItem(
+                source_id=source.id,
+                guid=entry.get("id") or url,
+                url=url,
+                title=title,
+                summary=entry.get("summary"),
+                language=entry.get("language") or feed_language,
+                country=source.country,
+                published_at=published or now,
+            )
+        )
+    return items
+
+
+class _RobotsUnavailable(Exception):
+    pass
+
+
+class FeedFetcher:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        store: FetchStore,
+        *,
+        user_agent: str = USER_AGENT,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self.client = client
+        self.store = store
+        self.user_agent = user_agent
+        self.clock = clock
+        self._robots: dict[str, tuple[datetime, RobotFileParser]] = {}
+
+    async def fetch_due(self, sources: Iterable[Source]) -> list[FetchResult]:
+        """Fetch every source whose next fetch time has come."""
+        results = []
+        for source in sources:
+            state = await self.store.get_state(source.id)
+            if state and state.next_fetch_at and state.next_fetch_at > self.clock():
+                continue
+            results.append(await self.fetch_source(source, state))
+        return results
+
+    async def fetch_source(self, source: Source, state: FetchState | None = None) -> FetchResult:
+        state = state or await self.store.get_state(source.id) or FetchState()
+        now = self.clock()
+        status, http_status, error, new_items = FetchStatus.OK, None, None, 0
+        try:
+            if not await self._allowed(source.feed_url, now):
+                status = FetchStatus.BLOCKED_BY_ROBOTS
+            else:
+                response = await self.client.get(source.feed_url, headers=self._headers(state))
+                http_status = response.status_code
+                if response.status_code == 304:
+                    status = FetchStatus.NOT_MODIFIED
+                elif response.is_success:
+                    items = parse_feed(response.content, source, now)
+                    new_items = await self.store.add_items(items)
+                    state = replace(
+                        state,
+                        etag=response.headers.get("etag"),
+                        last_modified=response.headers.get("last-modified"),
+                    )
+                else:
+                    status, error = FetchStatus.HTTP_ERROR, f"HTTP {response.status_code}"
+        except _RobotsUnavailable as e:
+            status, error = FetchStatus.ROBOTS_UNAVAILABLE, str(e)
+        except httpx.TimeoutException as e:
+            status, error = FetchStatus.TIMEOUT, repr(e)
+        except httpx.HTTPError as e:
+            status, error = FetchStatus.NETWORK_ERROR, repr(e)
+        except ValueError as e:
+            status, error = FetchStatus.PARSE_ERROR, str(e)
+
+        succeeded = status in (FetchStatus.OK, FetchStatus.NOT_MODIFIED)
+        failures = 0 if succeeded else state.consecutive_failures + 1
+        delay = source.interval if succeeded else backoff(source.interval, failures)
+        state = replace(
+            state,
+            last_fetched_at=now,
+            next_fetch_at=now + delay,
+            last_status=status,
+            last_http_status=http_status,
+            last_error=error,
+            consecutive_failures=failures,
+        )
+        await self.store.save_state(source.id, state)
+        return FetchResult(source.id, status, new_items, state)
+
+    def _headers(self, state: FetchState) -> dict[str, str]:
+        headers = {"User-Agent": self.user_agent}
+        if state.etag:
+            headers["If-None-Match"] = state.etag
+        if state.last_modified:
+            headers["If-Modified-Since"] = state.last_modified
+        return headers
+
+    async def _allowed(self, url: str, now: datetime) -> bool:
+        parts = urlsplit(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        cached = self._robots.get(origin)
+        if cached is None or cached[0] <= now:
+            cached = (now + ROBOTS_TTL, await self._load_robots(origin))
+            self._robots[origin] = cached
+        return cached[1].can_fetch(self.user_agent, url)
+
+    async def _load_robots(self, origin: str) -> RobotFileParser:
+        parser = RobotFileParser()
+        try:
+            response = await self.client.get(
+                f"{origin}/robots.txt", headers={"User-Agent": self.user_agent}
+            )
+        except httpx.HTTPError as e:
+            raise _RobotsUnavailable(f"robots.txt: {e!r}") from e
+        if response.status_code >= 500:
+            raise _RobotsUnavailable(f"robots.txt: HTTP {response.status_code}")
+        # RFC 9309: a 4xx robots.txt (usually 404) means no restrictions.
+        parser.parse(response.text.splitlines() if response.is_success else [])
+        return parser
