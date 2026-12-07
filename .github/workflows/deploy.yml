@@ -129,11 +129,12 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # Variables below are meant to expand here, on the runner, before the command is sent.
-          # shellcheck disable=SC2029
+          # Variables in the ssh commands are meant to expand here, on the runner (SC2029).
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           # The job's GITHUB_TOKEN is sent over stdin, used only for this pull, and expires with the job.
+          # shellcheck disable=SC2029
           printf '%s' "$GHCR_TOKEN" | ssh beta "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
+          # shellcheck disable=SC2029
           ssh beta "cd /opt/unbiased && \
             export IMAGE_OWNER=$owner IMAGE_TAG=$GITHUB_SHA && \
             docker compose pull --ignore-pull-failures && \
