@@ -18,7 +18,7 @@ builds still come from `release.yml`.
 curl -fsSL https://get.docker.com | sh
 adduser --disabled-password --gecos "" deploy
 usermod -aG docker deploy
-mkdir -p /opt/unbiased && chown deploy:deploy /opt/unbiased
+mkdir -p /opt/unbiased/backups && chown -R deploy:deploy /opt/unbiased
 ufw allow OpenSSH && ufw allow 80,443/tcp && ufw allow 443/udp && ufw enable
 ```
 
@@ -64,11 +64,14 @@ cd /opt/unbiased
 docker compose ps                     # what is running
 docker compose logs -f api worker     # logs
 IMAGE_TAG=<older-sha> docker compose up -d   # roll back to an earlier build
+# without IMAGE_TAG, compose uses the :main images (the latest merge)
 ```
 
 Backups: see the "database backups and a restore drill" issue; until then, run
 `docker compose exec postgres pg_dump -U unbiased unbiased | gzip > backups/$(date +%F).sql.gz`
 from a daily cron.
+
+Redis has no password: it is only reachable inside the compose network (no published ports).
 
 ## Later
 

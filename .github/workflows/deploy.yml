@@ -50,8 +50,6 @@ jobs:
             context: .
             dockerfile: infra/prod/web.Dockerfile
             needs_file: apps/app/package.json
-    outputs:
-      built: ${{ steps.gate.outputs.ready }}
     steps:
       - uses: actions/checkout@v5
       - id: gate
@@ -73,8 +71,6 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           push: true
-          build-args: |
-            EXPO_PUBLIC_API_URL=${{ vars.PUBLIC_URL }}/api
           tags: |
             ghcr.io/${{ steps.owner.outputs.lc }}/unbiased-${{ matrix.name }}:${{ github.sha }}
             ghcr.io/${{ steps.owner.outputs.lc }}/unbiased-${{ matrix.name }}:main
@@ -137,7 +133,7 @@ jobs:
           # shellcheck disable=SC2029
           ssh beta "cd /opt/unbiased && \
             export IMAGE_OWNER=$owner IMAGE_TAG=$GITHUB_SHA && \
-            docker compose pull --ignore-pull-failures && \
+            docker compose pull && \
             if [ '$RUN_MIGRATIONS' = true ]; then docker compose --profile migrate run --rm migrate; fi && \
             docker compose up -d --remove-orphans && \
             docker image prune -f; \

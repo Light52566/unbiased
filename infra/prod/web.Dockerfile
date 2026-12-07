@@ -3,7 +3,8 @@
 FROM node:22-slim AS build
 WORKDIR /repo
 RUN corepack enable
-ARG EXPO_PUBLIC_API_URL
+# Relative on purpose: Caddy serves the web app and /api from the same origin.
+ARG EXPO_PUBLIC_API_URL=/api
 ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL
 COPY . .
 RUN pnpm install --frozen-lockfile

@@ -5,7 +5,6 @@ name: unbiased
 
 x-image: &image_defaults
   restart: unless-stopped
-  env_file: .env
   logging:
     driver: json-file
     options: { max-size: "10m", max-file: "5" }
@@ -29,6 +28,7 @@ services:
 
   api:
     <<: *image_defaults
+    env_file: .env
     image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-api:${IMAGE_TAG:-main}
     environment:
       DATABASE_URL: postgres://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
@@ -41,6 +41,7 @@ services:
 
   worker:
     <<: *image_defaults
+    env_file: .env
     image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-worker:${IMAGE_TAG:-main}
     environment:
       DATABASE_URL: postgresql://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
@@ -50,9 +51,10 @@ services:
       redis: { condition: service_started }
 
   # One-off: `docker compose --profile migrate run --rm migrate`. Runs on deploy when
-  # the repo variable RUN_MIGRATIONS=true (turn it on once the API image ships migrations).
+  # the beta environment variable RUN_MIGRATIONS=true (turn it on once the API image ships migrations).
   migrate:
     <<: *image_defaults
+    env_file: .env
     image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-api:${IMAGE_TAG:-main}
     profiles: [migrate]
     restart: "no"
