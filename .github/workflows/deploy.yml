@@ -20,6 +20,7 @@ concurrency:
 permissions:
   contents: read
   packages: write
+  pull-requests: read
 
 jobs:
   ci:
@@ -39,7 +40,7 @@ jobs:
             context: services/worker
             dockerfile: services/worker/Dockerfile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: gate
         run: '[ -f "${{ matrix.dockerfile }}" ] && echo "ready=true" >> "$GITHUB_OUTPUT" || echo "ready=false" >> "$GITHUB_OUTPUT"'
       - if: steps.gate.outputs.ready == 'true'
@@ -87,7 +88,7 @@ jobs:
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: gate
         run: |
           if [ -n "$EXPO_TOKEN" ] && { [ -f apps/app/app.json ] || [ -f apps/app/app.config.ts ]; }; then
@@ -98,7 +99,7 @@ jobs:
       - if: steps.gate.outputs.ready == 'true'
         uses: pnpm/action-setup@v4
       - if: steps.gate.outputs.ready == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: pnpm
