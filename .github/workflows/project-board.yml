@@ -1,0 +1,78 @@
+# Keeps the GitHub Projects kanban board in step with issues and PRs, without
+# spending any LLM tokens:
+#   issue opened            -> add to board, Status = Backlog
+#   issue labelled ready / milestone 0 -> Status = Ready
+#   issue assigned or labelled agent:implement -> In progress
+#   PR opened / ready       -> linked issues -> In review
+#   issue closed / PR merged -> Done
+# Needs the PROJECT_TOKEN secret (classic PAT with `repo` + `project` scopes) and
+# the PROJECT_NUMBER repository variable. Skips itself until both exist.
+name: Project board sync
+
+on:
+  issues:
+    types: [opened, reopened, closed, assigned, labeled, milestoned]
+  pull_request:
+    types: [opened, ready_for_review, reopened, closed]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      PROJECT_OWNER: ${{ github.repository_owner }}
+      PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check configuration
+        id: gate
+        run: |
+          if [ -z "$GH_TOKEN" ] || [ -z "$PROJECT_NUMBER" ]; then
+            echo "::notice::PROJECT_TOKEN secret or PROJECT_NUMBER variable missing; board sync skipped"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Issue events
+        if: steps.gate.outputs.ready == 'true' && github.event_name == 'issues'
+        env:
+          ACTION: ${{ github.event.action }}
+          URL: ${{ github.event.issue.html_url }}
+          LABEL: ${{ github.event.label.name }}
+        run: |
+          case "$ACTION" in
+            opened|reopened) ./scripts/board.sh set "$URL" Backlog ;;
+            closed)          ./scripts/board.sh set "$URL" Done ;;
+            assigned)        ./scripts/board.sh set "$URL" "In progress" ;;
+            labeled)
+              case "$LABEL" in
+                status:ready)      ./scripts/board.sh set "$URL" Ready ;;
+                agent:implement)   ./scripts/board.sh set "$URL" "In progress" ;;
+                status:blocked)    ./scripts/board.sh set "$URL" Blocked ;;
+              esac ;;
+            milestoned)      ./scripts/board.sh add "$URL" ;;
+          esac
+      - name: PR events
+        if: steps.gate.outputs.ready == 'true' && github.event_name == 'pull_request'
+        env:
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          URL: ${{ github.event.pull_request.html_url }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$ACTION" = closed ]; then
+            [ "$MERGED" = true ] && status=Done || exit 0
+          else
+            status="In review"
+          fi
+          ./scripts/board.sh set "$URL" "$status"
+          # Move the issues this PR closes.
+          gh api "repos/$REPO/pulls/$NUMBER" --jq .body | grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' | grep -oE '[0-9]+' | sort -u | while read -r n; do
+            ./scripts/board.sh set "https://github.com/$REPO/issues/$n" "$status"
+          done

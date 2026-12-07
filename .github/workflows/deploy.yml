@@ -1,0 +1,121 @@
+# Continuous delivery from main.
+#   - api and worker: Docker images pushed to GHCR (ghcr.io/<owner>/unbiased-api|worker)
+#     tagged with the commit SHA and `main`. No extra secrets needed.
+#   - web app: exported with Expo and deployed to EAS Hosting (needs EXPO_TOKEN).
+#   - mobile: an over-the-air EAS Update on the `production` channel (needs EXPO_TOKEN).
+#   - staging server deploy: calls DEPLOY_WEBHOOK_URL if set (hosting is still an
+#     open decision; see the "Choose hosting" issue).
+# Each piece skips itself until the code or secret it needs exists.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    name: Build and push ${{ matrix.name }} image
+    needs: ci
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: api
+            context: .
+            dockerfile: apps/api/Dockerfile
+          - name: worker
+            context: services/worker
+            dockerfile: services/worker/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - id: gate
+        run: '[ -f "${{ matrix.dockerfile }}" ] && echo "ready=true" >> "$GITHUB_OUTPUT" || echo "ready=false" >> "$GITHUB_OUTPUT"'
+      - if: steps.gate.outputs.ready == 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: steps.gate.outputs.ready == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.gate.outputs.ready == 'true'
+        id: owner
+        run: echo "lc=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - if: steps.gate.outputs.ready == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ghcr.io/${{ steps.owner.outputs.lc }}/unbiased-${{ matrix.name }}:${{ github.sha }}
+            ghcr.io/${{ steps.owner.outputs.lc }}/unbiased-${{ matrix.name }}:main
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  server:
+    name: Deploy api + worker (staging)
+    needs: images
+    runs-on: ubuntu-latest
+    environment: staging
+    env:
+      DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+    steps:
+      - run: |
+          if [ -z "$DEPLOY_WEBHOOK_URL" ]; then
+            echo "::notice::DEPLOY_WEBHOOK_URL not set; images are in GHCR but nothing was deployed"; exit 0
+          fi
+          curl -fsS -X POST "$DEPLOY_WEBHOOK_URL" --data-urlencode "sha=${GITHUB_SHA}"
+
+  app:
+    name: Deploy web + OTA update
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: gate
+        run: |
+          if [ -n "$EXPO_TOKEN" ] && { [ -f apps/app/app.json ] || [ -f apps/app/app.config.ts ]; }; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN or apps/app missing; skipping app deploy"
+          fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.gate.outputs.ready == 'true'
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - if: steps.gate.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Export and deploy web to EAS Hosting
+        if: steps.gate.outputs.ready == 'true'
+        working-directory: apps/app
+        run: |
+          npx expo export --platform web
+          eas deploy --prod --non-interactive
+      - name: Publish OTA update to production channel
+        if: steps.gate.outputs.ready == 'true'
+        working-directory: apps/app
+        run: eas update --channel production --auto --non-interactive

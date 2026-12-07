@@ -1,0 +1,25 @@
+# Keeps repo labels in line with .github/labels.yml (adds and updates; never deletes).
+name: Sync labels
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/labels.yml']
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -c 'import yaml,json;print(json.dumps(yaml.safe_load(open(".github/labels.yml"))))' \
+          | jq -c '.[]' | while read -r l; do
+            name=$(jq -r .name <<<"$l"); color=$(jq -r .color <<<"$l"); desc=$(jq -r .description <<<"$l")
+            gh label create "$name" --color "$color" --description "$desc" --force
+          done

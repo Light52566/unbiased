@@ -1,0 +1,60 @@
+# Project-management agent.
+#   - New issue: triage it (type/area/size/priority labels, milestone, acceptance
+#     criteria, split if it is bigger than size M, flag duplicates).
+#   - Issue labelled `agent:triage`: re-triage on demand.
+#   - Every weekday morning: groom the board. Move ready work up, flag stale or
+#     blocked items, check milestone progress, and post a short status report on
+#     the pinned "Project status" issue.
+#   - PR merged: close linked issues if GitHub did not, note follow-ups as new issues.
+name: Claude project manager
+
+on:
+  issues:
+    types: [opened, labeled]
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: '0 6 * * 1-5'   # 06:00 UTC, Mon-Fri
+  workflow_dispatch:
+
+concurrency:
+  group: claude-pm-${{ github.event.issue.number || github.event.pull_request.number || 'groom' }}
+  cancel-in-progress: false
+
+jobs:
+  pm:
+    if: |
+      (github.event_name == 'issues' && (github.event.action == 'opened' || github.event.label.name == 'agent:triage')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true) ||
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      id-token: write
+    env:
+      # Board edits need a token with `project` scope (user-owned Projects v2).
+      GH_PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      PROJECT_OWNER: ${{ github.repository_owner }}
+      PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            EVENT: ${{ github.event_name }} / ${{ github.event.action }}
+            ISSUE: ${{ github.event.issue.number }}
+            PR: ${{ github.event.pull_request.number }}
+            You are the project-management agent. Follow .claude/agents/project-manager.md and CLAUDE.md exactly.
+            ${{ github.event_name == 'issues' && 'Task: triage the issue above.' || '' }}
+            ${{ github.event_name == 'pull_request' && 'Task: post-merge bookkeeping for the PR above.' || '' }}
+            ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'Task: daily board grooming and status report.' || '' }}
+          claude_args: |
+            --model claude-sonnet-5-5
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,LS,TodoWrite,Bash(gh issue:*),Bash(gh pr:*),Bash(gh label:*),Bash(gh api:*),Bash(gh search:*),Bash(gh project:*),Bash(./scripts/board.sh:*)"

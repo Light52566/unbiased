@@ -1,0 +1,78 @@
+# PR review agent.
+# On every non-draft PR (and each new push to it) the `pr-reviewer` agent:
+#   1. runs the same checks CI runs (lint, typecheck, tests),
+#   2. checks the diff stays inside the linked issue's scope,
+#   3. reviews quality, security and tests, and
+#   4. posts one review with a verdict: approve-ready or changes needed.
+# It labels the PR `review:approved-by-agent` or `review:changes-requested`.
+# A human still merges.
+name: Claude PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to review
+        required: true
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: unbiased
+          POSTGRES_PASSWORD: unbiased
+          POSTGRES_DB: unbiased_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U unbiased" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://unbiased:unbiased@localhost:5432/unbiased_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', inputs.pr) }}
+      - uses: pnpm/action-setup@v4
+        if: hashFiles('pnpm-lock.yaml') != ''
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: astral-sh/setup-uv@v6
+      - name: Install dependencies when present
+        run: |
+          if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; fi
+          if [ -f services/worker/pyproject.toml ]; then (cd services/worker && uv sync --all-extras --dev); fi
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          track_progress: ${{ github.event_name == 'pull_request' }}
+          use_sticky_comment: true
+          additional_permissions: |
+            actions: read
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+            You are the PR review agent. Follow .claude/agents/pr-reviewer.md and CLAUDE.md exactly.
+          claude_args: |
+            --model claude-sonnet-5-5
+            --max-turns 40
+            --allowedTools "Read,Glob,Grep,LS,TodoWrite,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr:*),Bash(gh issue view:*),Bash(gh api:*),Bash(pnpm:*),Bash(uv run:*),Bash(docker compose:*),mcp__github_inline_comment__create_inline_comment"

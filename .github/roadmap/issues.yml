@@ -1,0 +1,689 @@
+# Seed backlog generated from the roadmap and bias-research docs.
+# scripts/seed-issues.py creates any issue whose title does not exist yet.
+# Fields: key, title, ms (milestone prefix), labels, context, scope[], ac[], out, deps[keys]
+
+# ---------------- M0 Foundations ----------------
+- key: ws
+  title: "chore: set up pnpm + Turborepo workspace with shared config package"
+  ms: M0
+  labels: [type:task, area:infra, size:S, priority:p0, status:ready]
+  context: Everything else lives in this monorepo (roadmap, Repo layout).
+  scope:
+    - Root package.json with packageManager pnpm, pnpm-workspace.yaml, turbo.json with lint, typecheck, test, build tasks
+    - packages/config with shared eslint, tsconfig and prettier presets
+    - .nvmrc (Node 22), .editorconfig, .gitignore, .env.example
+  ac:
+    - "`pnpm install && pnpm turbo run lint typecheck test build` passes on a clean clone"
+    - CI node job runs (not skipped) and is green
+- key: app
+  title: "feat(app): scaffold Expo app with Expo Router and Feed, Events, Score, Saved tabs"
+  ms: M0
+  labels: [type:feature, area:app, size:M, priority:p0, status:ready]
+  context: One Expo codebase ships iOS, Android and web (roadmap, Client stack; Expo SDK 58).
+  scope:
+    - apps/app with Expo Router, four placeholder tabs, typed routes
+    - Web output configured (static or server), dark and light theme tokens
+    - Jest + React Native Testing Library with one smoke test
+  ac:
+    - "`pnpm --filter app start` opens on web, iOS simulator and Android emulator"
+    - Smoke test runs in CI
+  deps: [ws]
+- key: i18n
+  title: "feat(app): add i18n with English and Turkish and locale detection"
+  ms: M0
+  labels: [type:feature, area:app, size:S, priority:p1, region:tr, region:global]
+  context: Launch covers the US, the EU and Türkiye, so no UI string may be hard-coded.
+  scope:
+    - i18n library (e.g. i18next + expo-localization), en and tr resource files
+    - Language switch in settings; falls back to English
+    - Lint rule or test that flags raw strings in JSX
+  ac:
+    - Tabs and settings render in Turkish when the device locale is tr
+    - Adding a language is one new resource file (documented in the app README)
+  deps: [app]
+- key: api
+  title: "feat(api): scaffold Hono API with /health and generated OpenAPI spec"
+  ms: M0
+  labels: [type:feature, area:api, size:S, priority:p0, status:ready]
+  context: A thin TypeScript API serves the app from Postgres (roadmap, Backend architecture).
+  scope:
+    - apps/api with Hono, zod-openapi, /health and /openapi.json
+    - Vitest with a request test for /health
+    - Dockerfile for the API image (used by the Deploy workflow)
+  ac:
+    - "`GET /health` returns 200 with version and db status"
+    - OpenAPI spec is generated at build time
+  deps: [ws]
+- key: shared
+  title: "feat(shared): add zod types for Article, Source, Axis, Score and Filter"
+  ms: M0
+  labels: [type:feature, area:api, size:S, priority:p0]
+  context: One Filter shape is used by feed, search and saved feeds, so web, mobile and API cannot drift (roadmap, Data model).
+  scope:
+    - packages/shared with zod schemas and inferred types
+    - Source and Article carry country (ISO 3166-1) and language (BCP 47)
+    - Score has value -1..1, confidence, evidence spans, scorer_version, calibrated flag
+  ac:
+    - Types are imported by api and app
+    - Unit tests cover Filter parsing edge cases (empty, open date ranges, axis ranges)
+  deps: [ws]
+- key: db
+  title: "feat(db): Drizzle schema and first migration for core tables"
+  ms: M0
+  labels: [type:feature, area:db, size:M, priority:p0]
+  context: packages/db is the single source of truth for tables (roadmap, Data model).
+  scope:
+    - "Tables: sources (with country, language, ownership, is_curated), articles (with language, country, embedding vector(1024)), bias_axes, article_scores (versioned), events, event_articles, snippets"
+    - pgvector extension and HNSW index on articles.embedding
+    - migrate and seed scripts
+  ac:
+    - "`pnpm --filter @unbiased/db migrate` runs against the compose database and in CI"
+    - article_scores primary key includes scorer_version so scores are never overwritten
+  deps: [ws, compose]
+- key: compose
+  title: "chore(infra): docker-compose with Postgres 17 + pgvector and Redis"
+  ms: M0
+  labels: [type:task, area:infra, size:XS, priority:p0, status:ready]
+  context: Local stack for API and worker development.
+  scope:
+    - infra/docker-compose.yml with pgvector/pgvector:pg17 and redis, health checks and named volumes
+    - Optional api and worker services behind a profile
+  ac:
+    - "`docker compose -f infra/docker-compose.yml up -d` gives a healthy database with the vector extension available"
+- key: worker
+  title: "feat(worker): scaffold Python worker with uv, FastAPI health route and pytest"
+  ms: M0
+  labels: [type:feature, area:worker, size:S, priority:p0, status:ready]
+  context: Python does fetch, extract, embed, score and cluster (roadmap, Backend architecture).
+  scope:
+    - services/worker with uv, ruff, mypy, pytest (with an `llm` marker), FastAPI /health
+    - Job runner skeleton (e.g. arq or APScheduler on Redis)
+    - Dockerfile for the worker image
+  ac:
+    - CI python job runs and is green
+    - "`uv run pytest -m 'not llm'` passes"
+- key: ci-wire
+  title: "ci: confirm CI jobs run on real workspace and make ci-ok a required check"
+  ms: M0
+  labels: [type:task, area:ci, size:XS, priority:p1]
+  context: CI jobs switch on when their workspace exists; once M0 code lands they must run, not skip.
+  scope:
+    - Check node, python and compose jobs run on a PR after the scaffolds merge
+    - Add branch protection on main requiring `ci-ok` and one review
+  ac:
+    - A PR shows node, python and compose jobs as run and green
+    - main is protected
+  deps: [app, api, worker, compose]
+- key: eas
+  title: "ci: configure EAS (eas.json profiles) and turn on PR previews and web deploy"
+  ms: M0
+  labels: [type:task, area:ci, size:S, priority:p1]
+  context: The App preview (EAS) and Deploy workflows skip until the app has EAS config and EXPO_TOKEN exists.
+  scope:
+    - eas.json with development, preview and production profiles; update channels
+    - Link the Expo project (projectId in app config)
+    - EXPO_TOKEN secret added by the maintainer
+  ac:
+    - A PR touching apps/app gets a preview QR comment
+    - A merge to main deploys the web build to EAS Hosting
+  deps: [app]
+- key: d-hosting
+  title: "decision: choose hosting for API, worker and Postgres"
+  ms: M0
+  labels: [type:decision, area:infra, size:XS, priority:p1]
+  context: Roadmap open question, self-host (Fly.io, Railway) or managed (Supabase for Postgres and auth). Deploy workflow already pushes images to GHCR and calls DEPLOY_WEBHOOK_URL.
+  scope:
+    - Compare 2 to 3 options on cost at 50 to 200 sources, pgvector support, EU data residency, auth
+    - Record the choice in docs/decisions/
+  ac:
+    - Decision recorded; follow-up issue opened to wire the staging deploy
+
+# ---------------- M1 Ingest and read ----------------
+- key: src-schema
+  title: "feat(data): source list format per country with ownership metadata"
+  ms: M1
+  labels: [type:feature, area:data, size:S, priority:p0, region:global]
+  context: Adding a country should be mostly a source-list change (research, Launch regions).
+  scope:
+    - data/sources/<country>.yaml with name, homepage, feed_url, kind, country, language, owner/group, prior ratings with source of the rating
+    - JSON schema + validator run in CI; seed script loads YAML into sources
+  ac:
+    - Invalid YAML fails CI with a clear message
+    - Seed is idempotent
+  deps: [db]
+- key: src-us
+  title: "data: curated US starter sources (15 to 20 outlets across the spectrum)"
+  ms: M1
+  labels: [type:task, area:data, size:S, priority:p1, region:us]
+  context: Starter list for the predefined source picker; priors from MBFC/AllSides where licensing allows.
+  scope:
+    - data/sources/us.yaml with feeds checked live, spread left to right, wires included
+  ac:
+    - Every feed returns items; spread documented in the PR
+  deps: [src-schema]
+- key: src-eu
+  title: "data: curated EU starter sources (English-language EU outlets plus DE, FR, ES, IT, PL)"
+  ms: M1
+  labels: [type:task, area:data, size:M, priority:p1, region:eu]
+  context: EU launch covers English plus the five or six largest languages (research, Launch regions).
+  scope:
+    - data/sources/eu.yaml and per-country files, 4 to 6 outlets per country across the spectrum, ownership noted
+  ac:
+    - Every feed returns items; language and country set on each source
+  deps: [src-schema]
+- key: src-tr
+  title: "data: curated Türkiye starter sources (pro-government and opposition, Turkish and English editions)"
+  ms: M1
+  labels: [type:task, area:data, size:S, priority:p1, region:tr]
+  context: In Türkiye the main split is government-aligned vs opposition, tied to ownership (research, Launch regions).
+  scope:
+    - data/sources/tr.yaml with 10 to 15 outlets, ownership group recorded (e.g. Demirören, Turkuvaz, independent)
+  ac:
+    - Every feed returns items; both sides of the alignment split represented
+  deps: [src-schema]
+- key: fetch
+  title: "feat(worker): scheduled RSS/Atom fetch with per-source interval and robots.txt check"
+  ms: M1
+  labels: [type:feature, area:worker, size:M, priority:p0]
+  context: Fetch step of the pipeline (roadmap, Backend architecture).
+  scope:
+    - Poll each source every 15 to 60 minutes with ETag/Last-Modified, backoff on errors, robots.txt respected
+    - Store raw items; record fetch status per source
+  ac:
+    - Tests with recorded feeds (English and Turkish) cover new items, unchanged feed, 404 and timeout
+  out: Text extraction (separate issue).
+  deps: [worker, db]
+- key: extract
+  title: "feat(worker): text extraction with trafilatura and dedupe by canonical URL and content hash"
+  ms: M1
+  labels: [type:feature, area:worker, size:M, priority:p0]
+  context: Extract step; full text only where the publisher allows, else title + summary (roadmap, Risks).
+  scope:
+    - trafilatura extraction, language detection, canonical URL, content hash dedupe
+    - Per-source flag to store summary only
+  ac:
+    - Duplicate syndicated stories collapse to one article
+    - Language is detected correctly on en, de, tr fixtures
+  deps: [fetch]
+- key: embed
+  title: "feat(worker): multilingual BGE-M3 embeddings into pgvector"
+  ms: M1
+  labels: [type:feature, area:worker, size:M, priority:p1]
+  context: Multilingual embeddings put Turkish, German and English coverage of one event in one cluster (research, Launch regions).
+  scope:
+    - Embed title + lead with BGE-M3 (1024 dims), batch job, model version stored
+  ac:
+    - Similar-story query returns a translated pair above unrelated stories in a test
+  deps: [extract]
+- key: api-sources
+  title: "feat(api): GET /sources by country and POST a user-added source from RSS or site URL"
+  ms: M1
+  labels: [type:feature, area:api, size:M, priority:p1, region:global]
+  context: Users pick from a predefined list or add their own (requirement 1).
+  scope:
+    - GET /sources?country=&language=
+    - POST /sources discovers the feed from a site URL, validates it, marks is_curated=false
+    - SSRF protection on URL fetches (no private IPs, size and time limits)
+  ac:
+    - Tests cover feed discovery, invalid URL and private-IP rejection
+  deps: [api, db, shared]
+- key: api-feed
+  title: "feat(api): GET /feed with source, date, country and language filters and cursor paging"
+  ms: M1
+  labels: [type:feature, area:api, size:M, priority:p0]
+  context: Feed customizable by source and date (requirement 7).
+  scope:
+    - Filter from packages/shared turned into SQL; stable cursor paging by published_at, id
+  ac:
+    - Tests cover each filter, empty results and last page
+  deps: [api, db, shared]
+- key: app-feed
+  title: "feat(app): feed screen with story cards and infinite scroll"
+  ms: M1
+  labels: [type:feature, area:app, size:M, priority:p0]
+  context: First readable feed on web and phone.
+  scope:
+    - StoryCard in packages/ui; TanStack Query client from packages/shared; pull to refresh
+  ac:
+    - Works on web and one phone platform; empty and error states shown
+  deps: [app, api-feed]
+- key: app-story
+  title: "feat(app): story screen with title, summary, source and link out"
+  ms: M1
+  labels: [type:feature, area:app, size:S, priority:p1]
+  context: Story detail; full text only where allowed.
+  scope:
+    - Route /story/[id] with SSR on web for link previews; opens the original in browser
+  ac:
+    - Shared web link shows title and summary in a preview
+  deps: [app-feed]
+- key: app-sources
+  title: "feat(app): source picker grouped by country with add-custom-source"
+  ms: M1
+  labels: [type:feature, area:app, size:M, priority:p1, region:global]
+  context: Select/add news sources or use the predefined list (requirement 1).
+  scope:
+    - List by country with toggles; add by URL calling POST /sources; stored locally until accounts exist
+  ac:
+    - Choice persists across app restarts; feed respects it
+  deps: [app-feed, api-sources]
+- key: app-region
+  title: "feat(app): region selector (US, EU, Türkiye, any country) that sets default sources"
+  ms: M1
+  labels: [type:feature, area:app, size:S, priority:p1, region:global]
+  context: Launch regions with defaults; open to any country.
+  scope:
+    - First-run region choice from device locale; changes default sources and the scale anchor shown later
+  ac:
+    - Turkish locale defaults to Türkiye sources
+  deps: [app-sources]
+
+# ---------------- M2 Bias scoring ----------------
+- key: axes
+  title: "feat(api): seed bias axes (economic, social, government alignment) and GET /axes"
+  ms: M2
+  labels: [type:feature, area:api, size:S, priority:p0]
+  context: Three axes on -1..1; government alignment works in any country without an ideological anchor (research, Axes).
+  scope:
+    - Seed bias_axes with poles and descriptions in en and tr; GET /axes
+  ac:
+    - Axes and pole labels are localized
+  deps: [db, api]
+- key: anchors
+  title: "feat(scoring): per-country scale anchors from Chapel Hill and Manifesto party positions"
+  ms: M2
+  labels: [type:feature, area:scoring, size:M, priority:p1, region:global]
+  context: Centre differs by country; each country's scale is anchored on its own parties (research, Country anchors).
+  scope:
+    - data/anchors/<country>.yaml with main parties' economic and social positions and the data source
+    - US, launch EU countries and Türkiye; confirm Türkiye coverage, else mark for an expert panel
+  ac:
+    - Anchors load into the rubric prompt for a country
+  deps: [src-schema]
+- key: scorer-contract
+  title: "feat(worker): scorer contract (score, confidence, evidence spans, version)"
+  ms: M2
+  labels: [type:feature, area:scoring, size:S, priority:p0]
+  context: The scaffold fixes the contract, not the model (roadmap, Bias scoring).
+  scope:
+    - Scorer protocol taking text, language, country, axis; returns score -1..1, confidence, spans, scorer_version, calibrated flag
+    - Registry of enabled scorers per axis
+  ac:
+    - A dummy scorer passes the contract test suite
+  deps: [worker]
+- key: scorer-prior
+  title: "feat(worker): source-prior scorer (MBFC where rated, else in-house 90-day prior)"
+  ms: M2
+  labels: [type:feature, area:scoring, size:S, priority:p1]
+  context: Cheap stable prior; down-weighted for opinion, zero for wire copy (research, Global score).
+  scope:
+    - Prior from source YAML ratings; fallback to median of the outlet's calibrated scores over 90 days
+  ac:
+    - Wire copy gets no prior; tests cover each path
+  deps: [scorer-contract, src-schema]
+- key: scorer-llm
+  title: "feat(worker): LLM rubric scorer with per-axis rubrics, country anchors and evidence quotes"
+  ms: M2
+  labels: [type:feature, area:scoring, size:M, priority:p0]
+  context: Core scorer; covers any axis and language on day one and produces training labels (research, Recommendation).
+  scope:
+    - Rubric per axis in docs/rubrics/, country anchors injected, structured JSON output with quoted evidence
+    - Response cache by content hash + scorer_version; cost logged per call
+  ac:
+    - Tests with a mocked LLM; live tests marked llm
+    - Works on en, de and tr fixtures
+  deps: [scorer-contract, anchors, axes]
+- key: scorer-second
+  title: "feat(worker): average LLM scores across two model families and record disagreement"
+  ms: M2
+  labels: [type:feature, area:scoring, size:S, priority:p2]
+  context: LLM judges have their own lean; averaging two families reduces it (research, Methods compared).
+  scope:
+    - Optional second provider behind config; disagreement stored and lowers confidence
+  ac:
+    - Disagreement above a threshold widens the uncertainty band
+  deps: [scorer-llm]
+- key: flags
+  title: "feat(worker): loaded-language and framing flags as non-ideological indicators"
+  ms: M2
+  labels: [type:feature, area:scoring, size:M, priority:p2]
+  context: Framing and loaded language are separate flags, not axis scores (research, Axes).
+  scope:
+    - Sentence-level loaded-language highlights (LLM first); frame tag per article
+  ac:
+    - Highlights returned as spans usable by the app
+  deps: [scorer-llm]
+- key: pipeline
+  title: "feat(worker): scoring step that scores new articles on all enabled axes and blends signals"
+  ms: M2
+  labels: [type:feature, area:scoring, size:M, priority:p0]
+  context: Global score = confidence-weighted blend of prior, LLM and classifier (research, Global score).
+  scope:
+    - Queue job after extract; inverse-variance blend; store per article per axis per scorer_version with uncertainty band
+    - Mark scores uncalibrated for a country/language without a labelled set
+  ac:
+    - Re-running never overwrites old versions
+  deps: [scorer-prior, scorer-llm, extract]
+- key: relative
+  title: "feat(api): relative scores within event, within the user's sources and within the outlet"
+  ms: M2
+  labels: [type:feature, area:api, size:M, priority:p1]
+  context: Relative score is computed at read time from the stored global score (research, Relative score).
+  scope:
+    - Endpoint fields for relative score vs event median, feed median and outlet 90-day median, plus percentile label
+  ac:
+    - Tests on fixed fixtures produce the expected percentiles
+  deps: [pipeline, api-feed]
+- key: api-score
+  title: "feat(api): POST /score for text snippets with rate limit"
+  ms: M2
+  labels: [type:feature, area:api, size:M, priority:p1]
+  context: Score a pasted snippet with the same scorers, without the source prior (requirement 4).
+  scope:
+    - API proxies to worker FastAPI; language detected; wider band for short text; per-IP rate limit
+  ac:
+    - Returns per-axis scores with spans in under 10 s for 1,000 words
+  deps: [scorer-llm, api]
+- key: biasmeter
+  title: "feat(ui): BiasMeter component with global/relative toggle, band and accessible label"
+  ms: M2
+  labels: [type:feature, area:app, size:M, priority:p0]
+  context: The core visual of the app; every meter needs screen-reader text (roadmap, Phase 5).
+  scope:
+    - packages/ui BiasMeter showing score, uncertainty band, uncalibrated state, localized pole labels
+  ac:
+    - Snapshot and accessibility tests; reads correctly in tr and en
+  deps: [app, shared]
+- key: app-axes
+  title: "feat(app): axis picker in settings"
+  ms: M2
+  labels: [type:feature, area:app, size:S, priority:p1]
+  context: Users choose which bias axes they see (requirement 2).
+  scope:
+    - AxisPicker in packages/ui; preferences stored locally until accounts exist
+  ac:
+    - Story cards show only selected axes
+  deps: [axes, biasmeter]
+- key: app-cards-scores
+  title: "feat(app): show global and relative scores on story cards and story screen"
+  ms: M2
+  labels: [type:feature, area:app, size:S, priority:p0]
+  context: Global or relative bias score (requirement 3).
+  scope:
+    - BiasMeter per selected axis; toggle global/relative; evidence list on story screen
+  ac:
+    - Works on web and phone; uncalibrated scores clearly labelled
+  deps: [biasmeter, relative, app-story]
+- key: app-score
+  title: "feat(app): Score screen to paste a snippet and see per-axis scores with highlighted evidence"
+  ms: M2
+  labels: [type:feature, area:app, size:M, priority:p1]
+  context: Enter text snippets for bias scoring (requirement 4).
+  scope:
+    - Text input, submit, loading state, per-axis meters, evidence highlighted in the text
+  ac:
+    - Turkish and English snippets work; rate-limit error shown politely
+  deps: [api-score, biasmeter]
+- key: filter-sql
+  title: "feat(api): axis-range, topic and event filters in the shared Filter-to-SQL builder"
+  ms: M2
+  labels: [type:feature, area:api, size:M, priority:p1]
+  context: Filter by source, date, axis range, topic, event (requirement 6).
+  scope:
+    - Extend Filter and SQL builder; indexes for axis-range queries
+  ac:
+    - Property tests that parsed filters always produce valid SQL
+  deps: [api-feed, pipeline]
+- key: app-filters
+  title: "feat(app): filter sheet for source, date, axis range, country and language"
+  ms: M2
+  labels: [type:feature, area:app, size:M, priority:p1]
+  context: Filter the news on different criteria (requirement 6).
+  scope:
+    - Bottom sheet (phone) / side panel (web) building a Filter; active filter chips
+  ac:
+    - Filter state is in the URL on web so it can be shared
+  deps: [filter-sql, app-feed]
+- key: eval-harness
+  title: "feat(scoring): evaluation harness and score report job in CI"
+  ms: M2
+  labels: [type:feature, area:scoring, size:S, priority:p1]
+  context: Every scorer change must show its effect on labelled data (roadmap, Phase 2).
+  scope:
+    - Metrics per axis, per language, per country; tests on outlets unseen in training to avoid source leakage
+    - Manual workflow that posts the report on a PR (uses LLM secrets, not run on every push)
+  ac:
+    - Report is a markdown table attached to the workflow summary
+  deps: [scorer-contract]
+- key: eval-us
+  title: "data: labelled US evaluation set (300+ articles per axis)"
+  ms: M2
+  labels: [type:task, area:data, size:M, priority:p1, region:us]
+  context: Calibration set before US scores count as calibrated (research, Launch regions table).
+  scope:
+    - Annotation guide, balanced sampling across outlets and topics, two annotators on a subset for agreement
+  ac:
+    - Set stored with annotator agreement reported
+  deps: [eval-harness, src-us]
+- key: eval-eu
+  title: "data: labelled EU evaluation set (about 150 articles per language per axis)"
+  ms: M2
+  labels: [type:task, area:data, size:M, priority:p2, region:eu]
+  context: Per-language calibration for EU languages.
+  scope:
+    - Same guide as US, per language; start with English, German, French
+  ac:
+    - Set stored; remaining languages listed as follow-up issues
+  deps: [eval-harness, src-eu]
+- key: eval-tr
+  title: "data: labelled Türkiye evaluation set (about 300 articles per axis, incl. government alignment)"
+  ms: M2
+  labels: [type:task, area:data, size:M, priority:p1, region:tr]
+  context: English-trained models fall to near chance on Turkish news, so Türkiye needs its own labels (research, Language).
+  scope:
+    - Turkish annotation guide; government-alignment axis labelled
+  ac:
+    - Set stored with annotator agreement reported
+  deps: [eval-harness, src-tr]
+
+# ---------------- M3 Events and balance ----------------
+- key: cluster
+  title: "feat(worker): incremental event clustering in a 10-day window with nightly merge on named entities"
+  ms: M3
+  labels: [type:feature, area:worker, size:M, priority:p0]
+  context: Group stories on the same event (requirement 8); setup from the real-time story identification study (research, Grouping).
+  scope:
+    - Attach to nearest open event above a similarity threshold, else open one; nightly merge using shared entities
+  ac:
+    - Clustering quality (AMI) reported on a labelled multilingual sample
+  deps: [embed]
+- key: api-events
+  title: "feat(api): GET /events and /events/:id with per-outlet scores and coverage spread"
+  ms: M3
+  labels: [type:feature, area:api, size:S, priority:p1]
+  context: Event view data.
+  scope:
+    - Event with member articles, per-axis spread (share in each fifth) and blindspot flag
+  ac:
+    - Blindspot set when one side has under 10% of coverage
+  deps: [cluster, relative]
+- key: app-events
+  title: "feat(app): Events tab and event compare screen"
+  ms: M3
+  labels: [type:feature, area:app, size:M, priority:p1]
+  context: See the same story from several outlets placed on each axis.
+  scope:
+    - Event list; compare screen with outlets placed on each axis, languages and countries marked
+  ac:
+    - Works on web and phone; blindspot badge shown
+  deps: [api-events, biasmeter]
+- key: ranker
+  title: "feat(api): feed ranker with a bias-balance target per axis"
+  ms: M3
+  labels: [type:feature, area:api, size:M, priority:p1]
+  context: Feed tuned for bias balance (requirement 7).
+  scope:
+    - Re-rank candidates so the feed's distribution approaches the target spread per axis
+  ac:
+    - Tests show balance improves without dropping recency below a threshold
+  deps: [relative, filter-sql]
+- key: app-feed-controls
+  title: "feat(app): feed controls for sort, date range and balance target"
+  ms: M3
+  labels: [type:feature, area:app, size:S, priority:p2]
+  context: Customize the feed by source, date, bias balance (requirement 7).
+  scope:
+    - Controls bound to Filter and balance target
+  ac:
+    - Changing balance visibly changes the mix on a seeded dataset
+  deps: [ranker, app-filters]
+- key: saved-feeds
+  title: "feat: saved feed definitions (filter + balance + sort) API and UI"
+  ms: M3
+  labels: [type:feature, area:api, area:app, size:M, priority:p2]
+  context: A custom feed is a stored filter plus a balance goal (roadmap, Data model).
+  scope:
+    - /saved-feeds CRUD; app lets users name and switch feeds (local until accounts)
+  ac:
+    - A saved feed reproduces the same results
+  deps: [ranker]
+
+# ---------------- M4 Accounts and lists ----------------
+- key: d-auth
+  title: "decision: choose auth provider (email link, Apple, Google)"
+  ms: M4
+  labels: [type:decision, area:infra, size:XS, priority:p1]
+  context: Depends on the hosting decision (Supabase Auth vs Clerk vs self-hosted).
+  scope:
+    - Compare on cost, Expo support, EU data residency
+  ac:
+    - Decision recorded in docs/decisions/
+  deps: [d-hosting]
+- key: auth
+  title: "feat: sign-in with email link, Apple and Google, and API auth middleware"
+  ms: M4
+  labels: [type:feature, area:api, area:app, size:M, priority:p0]
+  context: Accounts unlock bookmarks, lists and sync (roadmap, Phase 4).
+  scope:
+    - users table; API middleware verifying tokens; sign-in screens; anonymous use still possible
+  ac:
+    - Sign-in works on web, iOS and Android
+  deps: [d-auth]
+- key: lists-api
+  title: "feat(api): lists and bookmarks with a default Saved list"
+  ms: M4
+  labels: [type:feature, area:api, size:M, priority:p1]
+  context: Save/bookmark news and create lists (requirement 5).
+  scope:
+    - lists and list_items tables and CRUD; Saved list created on sign-up
+  ac:
+    - Users cannot read or edit others' private lists (tests)
+  deps: [auth]
+- key: lists-app
+  title: "feat(app): save button, Saved tab, create and rename lists"
+  ms: M4
+  labels: [type:feature, area:app, size:M, priority:p1]
+  context: Save/bookmark news and create lists (requirement 5).
+  scope:
+    - Save from card and story; Saved tab shows lists; add a note to an item
+  ac:
+    - Works offline-first with sync on reconnect
+  deps: [lists-api]
+- key: share-list
+  title: "feat: share a list by link"
+  ms: M4
+  labels: [type:feature, area:api, area:app, size:S, priority:p2]
+  context: Lists can be shared (roadmap, Phase 4).
+  scope:
+    - Public read-only link; web page renders with SSR
+  ac:
+    - Revoking the link stops access
+  deps: [lists-app]
+- key: sync
+  title: "feat: sync user sources, axes, region and saved feeds across devices"
+  ms: M4
+  labels: [type:feature, area:api, area:app, size:M, priority:p1]
+  context: Preferences stored locally in M1 to M3 move to the account.
+  scope:
+    - user_sources, user_axis_prefs, saved_feeds tied to user; migrate local prefs on first sign-in
+  ac:
+    - Changing a setting on web shows on phone after refresh
+  deps: [auth]
+
+# ---------------- M5 Harden and release ----------------
+- key: clf-tr
+  title: "feat(scoring): BERTurk classifier scorer for Turkish trained on LLM and human labels"
+  ms: M5
+  labels: [type:feature, area:scoring, size:M, priority:p1, region:tr]
+  context: Classifiers do not carry across languages; BERTurk reached 71% macro F1 on Turkish (research, Language).
+  scope:
+    - Train, evaluate on unseen outlets, serve in the worker as a new scorer version
+  ac:
+    - Eval report beats the source-prior baseline on the Türkiye set
+  deps: [eval-tr, pipeline]
+- key: clf-xlmr
+  title: "feat(scoring): XLM-R classifier scorer for English and EU languages"
+  ms: M5
+  labels: [type:feature, area:scoring, size:M, priority:p1, region:eu, region:us]
+  context: Cheap classifier handles volume and checks the LLM (research, Recommendation).
+  scope:
+    - Train on LLM-scored + human-labelled articles; per-language eval
+  ac:
+    - Eval report per language; blend weights updated from calibration error
+  deps: [eval-us, eval-eu, pipeline]
+- key: monitoring
+  title: "chore(infra): error tracking and metrics for app, API and worker"
+  ms: M5
+  labels: [type:task, area:infra, size:S, priority:p1]
+  context: Monitoring before public launch (roadmap, Phase 5).
+  scope:
+    - Sentry (or similar) in app, API and worker; fetch success rate and LLM cost dashboards
+  ac:
+    - An induced error shows up with release and commit tags
+- key: ratelimit
+  title: "chore(api): rate limits and abuse protection"
+  ms: M5
+  labels: [type:task, area:api, size:S, priority:p1]
+  context: Snippet scoring costs money per call.
+  scope:
+    - Per-user and per-IP limits in Redis; limits configurable
+  ac:
+    - Tests cover limit reached and reset
+- key: backups
+  title: "chore(infra): database backups and a restore drill"
+  ms: M5
+  labels: [type:task, area:infra, size:S, priority:p1]
+  context: Protect scores and user data.
+  scope:
+    - Daily backups with retention; documented restore tested once
+  ac:
+    - Restore drill recorded in docs/runbooks/
+- key: a11y
+  title: "chore(app): accessibility pass on all screens"
+  ms: M5
+  labels: [type:task, area:app, size:M, priority:p1]
+  context: Screen reader text for every bias meter (roadmap, Phase 5).
+  scope:
+    - VoiceOver, TalkBack and web axe checks; contrast; dynamic type
+  ac:
+    - No critical axe findings; manual checklist completed
+- key: privacy
+  title: "chore: privacy policy, GDPR and KVKK compliance for EU and Türkiye users"
+  ms: M5
+  labels: [type:task, area:infra, size:S, priority:p1, region:eu, region:tr]
+  context: EU (GDPR) and Türkiye (KVKK) launch needs data export, deletion and a policy.
+  scope:
+    - Account deletion and export endpoints; consent for analytics; policy pages in en and tr
+  ac:
+    - Delete removes all personal data (test)
+  deps: [auth]
+- key: store
+  title: "chore: store listings, internal test builds and web on a custom domain"
+  ms: M5
+  labels: [type:task, area:ci, size:M, priority:p1]
+  context: Ship web first, then stores (roadmap, Risks).
+  scope:
+    - App Store and Play listings in en and tr; TestFlight and internal testing via the Release workflow; custom domain for web
+  ac:
+    - A v1.0.0 tag produces store builds; web is live on the domain
+  deps: [eas]

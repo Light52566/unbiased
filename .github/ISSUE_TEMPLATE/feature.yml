@@ -1,0 +1,41 @@
+name: Feature
+description: A new capability or a change to an existing one
+title: "feat: "
+labels: ["type:feature", "status:needs-triage"]
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Why this matters, and which roadmap requirement it serves.
+    validations: { required: true }
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What to build. Keep it to one PR (size M or smaller).
+    validations: { required: true }
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: A checklist a reviewer can verify.
+      value: |
+        - [ ]
+    validations: { required: true }
+  - type: textarea
+    id: out
+    attributes:
+      label: Out of scope
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options: [app, api, worker, db, scoring, infra, ci, data]
+  - type: dropdown
+    id: region
+    attributes:
+      label: Region
+      multiple: true
+      options: [global, us, eu, tr]
