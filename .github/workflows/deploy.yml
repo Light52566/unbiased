@@ -154,15 +154,17 @@ jobs:
     environment: beta
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
       EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_URL }}/api
     steps:
       - uses: actions/checkout@v5
       - id: gate
         run: |
-          if [ -n "$EXPO_TOKEN" ] && { [ -f apps/app/app.json ] || [ -f apps/app/app.config.ts ]; }; then
+          if [ -n "$EXPO_TOKEN" ] && [ -n "$PUBLIC_URL" ] && { [ -f apps/app/app.json ] || [ -f apps/app/app.config.ts ]; }; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
-            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN or apps/app missing; skipping OTA update"
+            # Phones need an absolute API URL, so never publish without PUBLIC_URL.
+            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN, PUBLIC_URL or apps/app missing; skipping OTA update"
           fi
       - if: steps.gate.outputs.ready == 'true'
         uses: pnpm/action-setup@v4
