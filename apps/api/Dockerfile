@@ -4,10 +4,12 @@ FROM node:22-slim AS build
 WORKDIR /repo
 RUN corepack enable
 COPY . .
-RUN pnpm install --frozen-lockfile --filter @unbiased/api...
-RUN pnpm --filter @unbiased/api build
-# Self-contained folder with dist/ and production dependencies only.
+RUN pnpm install --frozen-lockfile --filter @unbiased/api... --filter @unbiased/db...
+RUN pnpm --filter @unbiased/api --filter "@unbiased/db..." build
+# Self-contained folders with dist/ and production dependencies only.
 RUN pnpm --filter @unbiased/api deploy --prod --legacy /out
+# The db package ships dist/ plus the SQL migrations in drizzle/ (see its "files").
+RUN pnpm --filter @unbiased/db deploy --prod --legacy /db
 
 FROM node:22-slim
 WORKDIR /app
@@ -18,6 +20,8 @@ ENV APP_VERSION=${APP_VERSION}
 COPY --from=build /out/package.json ./package.json
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /repo/apps/api/dist ./dist
+# Migrations: `node db/dist/migrate.js` (the `migrate` service in infra/prod/compose.yml).
+COPY --from=build /db ./db
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \

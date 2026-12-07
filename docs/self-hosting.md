@@ -126,7 +126,15 @@ Repo › Settings › Environments › **beta** › add variables:
 | `BETA_RUNNER` | `true`, which turns the deploy on (leave it unset until step 4 is done) |
 | `PUBLIC_URL` | the tunnel URL, e.g. `https://beta.yourdomain.com` |
 | `BETA_DIR` | optional, defaults to `~/unbiased-beta` |
-| `RUN_MIGRATIONS` | `true` once the API image ships migrations (#78) |
+| `RUN_MIGRATIONS` | `true` to apply database migrations on every deploy (see below) |
+
+**When to set `RUN_MIGRATIONS=true`:** set it before the first deploy that should
+create the tables, and leave it on. Before restarting the stack, each deploy then runs
+`docker compose --profile migrate run --rm migrate`, which runs `node db/dist/migrate.js`
+inside the new API image and applies only the migrations Postgres doesn't have yet.
+The migrations are idempotent, so running them when nothing changed is harmless.
+If a migration fails, the deploy stops and the old containers keep running.
+Turn it off only if you want to apply migrations by hand (run the same command in `BETA_DIR`).
 
 No deploy secrets are needed: the runner already lives on the PC, and the image pull
 uses the job's own short-lived GitHub token.
