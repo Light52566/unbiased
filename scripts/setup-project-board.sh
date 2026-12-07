@@ -37,6 +37,9 @@ FIELDS=$(gh project field-list "$NUMBER" --owner "$OWNER" --format json)
 STATUS_ID=$(jq -r '.fields[] | select(.name=="Status") | .id' <<<"$FIELDS")
 
 say "Setting Status columns"
+if jq -e '.fields[] | select(.name=="Status") | .options[]? | select(.name=="Backlog")' <<<"$FIELDS" >/dev/null; then
+  echo "Status columns already set"   # rewriting them would clear every card's Status
+else
 gh api graphql -f query='
 mutation($field: ID!) {
   updateProjectV2Field(input: {
@@ -51,6 +54,7 @@ mutation($field: ID!) {
     ]
   }) { projectV2Field { ... on ProjectV2SingleSelectField { id } } }
 }' -f field="$STATUS_ID" >/dev/null
+fi
 
 add_select_field() { # name, options...
   local name="$1"; shift
@@ -70,7 +74,13 @@ add_select_field Priority P0 P1 P2
 add_select_field Region global us eu tr
 
 say "Adding open issues and filling fields from labels"
+# Keeps GraphQL use low (the hourly limit is 5,000 points): the project and its
+# fields are looked up once, the board's items are listed once, and a field is
+# only written when its value differs. Re-running after a partial run is cheap.
 export PROJECT_OWNER="$OWNER" PROJECT_NUMBER="$NUMBER"
+export BOARD_PROJECT_ID="$PID"
+BOARD_FIELDS_JSON=$(gh project field-list "$NUMBER" --owner "$OWNER" --format json); export BOARD_FIELDS_JSON
+ITEMS=$(gh project item-list "$NUMBER" --owner "$OWNER" --format json --limit 1000)
 gh api "repos/$REPO/issues?state=open&per_page=100&page=1" > /tmp/issues1.json
 gh api "repos/$REPO/issues?state=open&per_page=100&page=2" > /tmp/issues2.json
 jq -s 'add | .[] | select(.pull_request|not) | {url: .html_url, labels: [.labels[].name], milestone: (.milestone.title // "")}' -c \
@@ -78,18 +88,29 @@ jq -s 'add | .[] | select(.pull_request|not) | {url: .html_url, labels: [.labels
   url=$(jq -r .url <<<"$row")
   labels=$(jq -r '.labels | join(" ")' <<<"$row")
   ms=$(jq -r .milestone <<<"$row")
-  echo "  $url"
+  item=$(jq -c --arg u "$url" '[.items[] | select(.content.url==$u)][0] // {}' <<<"$ITEMS")
+  id=$(jq -r '.id // empty' <<<"$item")
+  if [ -z "$id" ]; then
+    id=$(gh project item-add "$NUMBER" --owner "$OWNER" --url "$url" --format json --jq .id)
+    echo "  added $url"
+  fi
   status=Backlog
   [[ " $labels " == *" status:ready "* || "$ms" == M0* ]] && status=Ready
   [[ " $labels " == *" status:blocked "* ]] && status=Blocked
-  ./scripts/board.sh set "$url" "$status"
+  want=("Status=$status")
   for l in $labels; do
     case "$l" in
-      size:*)     ./scripts/board.sh field "$url" Size "${l#size:}" ;;
-      area:*)     ./scripts/board.sh field "$url" Area "${l#area:}" ;;
-      priority:*) ./scripts/board.sh field "$url" Priority "$(tr '[:lower:]' '[:upper:]' <<<"${l#priority:}")" ;;
-      region:*)   ./scripts/board.sh field "$url" Region "${l#region:}" ;;
+      size:*)     want+=("Size=${l#size:}") ;;
+      area:*)     want+=("Area=${l#area:}") ;;
+      priority:*) want+=("Priority=$(tr '[:lower:]' '[:upper:]' <<<"${l#priority:}")") ;;
+      region:*)   want+=("Region=${l#region:}") ;;
     esac
+  done
+  for kv in "${want[@]}"; do
+    f=${kv%%=*}; v=${kv#*=}
+    have=$(jq -r --arg k "$(tr '[:upper:]' '[:lower:]' <<<"$f")" '.[$k] // empty' <<<"$item")
+    [ "$have" = "$v" ] && continue
+    ./scripts/board.sh setid "$id" "$f" "$v"
   done
 done
 

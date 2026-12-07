@@ -125,13 +125,13 @@
     - EXPO_TOKEN secret added by the maintainer
   ac:
     - A PR touching apps/app gets a preview QR comment
-    - A merge to main deploys the web build to EAS Hosting
+    - A merge to main publishes an OTA update on the production channel
   deps: [app]
 - key: d-hosting
   title: "decision: choose hosting for API, worker and Postgres"
   ms: M0
   labels: [type:decision, area:infra, size:XS, priority:p1]
-  context: Roadmap open question, self-host (Fly.io, Railway) or managed (Supabase for Postgres and auth). Deploy workflow already pushes images to GHCR and calls DEPLOY_WEBHOOK_URL.
+  context: "Roadmap open question, self-host (Fly.io, Railway) or managed (Supabase for Postgres and auth). Decided 2026-12-07: self-host the closed beta (docs/self-hosting.md)."
   scope:
     - Compare 2 to 3 options on cost at 50 to 200 sources, pgvector support, EU data residency, auth
     - Record the choice in docs/decisions/

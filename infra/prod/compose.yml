@@ -1,0 +1,102 @@
+# Production stack for the closed beta, running on the maintainer's own PC.
+# The deploy workflow copies this folder to BETA_DIR (default ~/unbiased-beta) on the
+# PC; secrets live in BETA_DIR/.env (template: infra/prod/.env.example) and
+# BETA_DIR/.deploy.env records the deployed build. See docs/self-hosting.md.
+name: unbiased
+
+x-image: &image_defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  # Caddy routes /api to the API and the rest to the web app. It only listens on
+  # 127.0.0.1:8080; the public HTTPS URL comes from the tunnel (Cloudflare or Tailscale).
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:80"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api, web]
+
+  # Cloudflare Tunnel: set COMPOSE_PROFILES=tunnel and TUNNEL_TOKEN in .env.
+  # (Using Tailscale Funnel instead? Leave the profile off; see docs/self-hosting.md.)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    profiles: [tunnel]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [caddy]
+
+  web:
+    <<: *image_defaults
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-web:${IMAGE_TAG:-main}
+
+  api:
+    <<: *image_defaults
+    env_file: .env
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-api:${IMAGE_TAG:-main}
+    environment:
+      DATABASE_URL: postgres://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
+      REDIS_URL: redis://redis:6379
+      WORKER_URL: http://worker:8000
+      PORT: "3000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    <<: *image_defaults
+    env_file: .env
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-worker:${IMAGE_TAG:-main}
+    environment:
+      DATABASE_URL: postgresql://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  # One-off: `docker compose --profile migrate run --rm migrate`. Runs on deploy when
+  # the beta environment variable RUN_MIGRATIONS=true (turn it on once the API image ships migrations).
+  migrate:
+    <<: *image_defaults
+    env_file: .env
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-api:${IMAGE_TAG:-main}
+    profiles: [migrate]
+    restart: "no"
+    command: ["pnpm", "--filter", "@unbiased/db", "migrate"]
+    environment:
+      DATABASE_URL: postgres://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: unbiased
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: unbiased
+    volumes: [pgdata:/var/lib/postgresql/data, ./backups:/backups]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unbiased"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:

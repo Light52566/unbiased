@@ -1,11 +1,17 @@
-# Continuous delivery from main.
-#   - api and worker: Docker images pushed to GHCR (ghcr.io/<owner>/unbiased-api|worker)
-#     tagged with the commit SHA and `main`. No extra secrets needed.
-#   - web app: exported with Expo and deployed to EAS Hosting (needs EXPO_TOKEN).
-#   - mobile: an over-the-air EAS Update on the `production` channel (needs EXPO_TOKEN).
-#   - staging server deploy: calls DEPLOY_WEBHOOK_URL if set (hosting is still an
-#     open decision; see the "Choose hosting" issue).
-# Each piece skips itself until the code or secret it needs exists.
+# Continuous delivery from main to the closed beta, hosted on Ata's own PC.
+#
+#   1. CI must pass.
+#   2. Images for api, worker and web are built and pushed to GHCR
+#      (ghcr.io/<owner>/unbiased-<name>:<sha> and :main). Each image is skipped
+#      until its code exists.
+#   3. A GitHub Actions runner on the home PC (label `unbiased-beta`) copies
+#      infra/prod/ into place, pulls the new images and restarts the stack with
+#      docker compose. The public URL comes from a Cloudflare Tunnel or Tailscale
+#      Funnel, so the PC opens no ports. Skipped until the variable BETA_RUNNER=true.
+#   4. Phones get an over-the-air EAS Update on the `production` channel
+#      (JavaScript only; store builds come from release.yml). Skipped without EXPO_TOKEN.
+#
+# Server setup and the secrets this needs: docs/self-hosting.md
 name: Deploy
 
 on:
@@ -36,17 +42,23 @@ jobs:
           - name: api
             context: .
             dockerfile: apps/api/Dockerfile
+            needs_file: apps/api/Dockerfile
           - name: worker
             context: services/worker
             dockerfile: services/worker/Dockerfile
+            needs_file: services/worker/Dockerfile
+          - name: web
+            context: .
+            dockerfile: infra/prod/web.Dockerfile
+            needs_file: apps/app/package.json
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: gate
-        run: '[ -f "${{ matrix.dockerfile }}" ] && echo "ready=true" >> "$GITHUB_OUTPUT" || echo "ready=false" >> "$GITHUB_OUTPUT"'
+        run: '[ -f "${{ matrix.needs_file }}" ] && echo "ready=true" >> "$GITHUB_OUTPUT" || echo "ready=false" >> "$GITHUB_OUTPUT"'
       - if: steps.gate.outputs.ready == 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       - if: steps.gate.outputs.ready == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -55,7 +67,7 @@ jobs:
         id: owner
         run: echo "lc=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
       - if: steps.gate.outputs.ready == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
@@ -66,56 +78,129 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
-  server:
-    name: Deploy api + worker (staging)
+  gate:
+    name: Check beta deploy is possible
     needs: images
     runs-on: ubuntu-latest
-    environment: staging
+    environment: beta
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
     env:
-      DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+      BETA_RUNNER: ${{ vars.BETA_RUNNER }}
     steps:
-      - run: |
-          if [ -z "$DEPLOY_WEBHOOK_URL" ]; then
-            echo "::notice::DEPLOY_WEBHOOK_URL not set; images are in GHCR but nothing was deployed"; exit 0
-          fi
-          curl -fsS -X POST "$DEPLOY_WEBHOOK_URL" --data-urlencode "sha=${GITHUB_SHA}"
-
-  app:
-    name: Deploy web + OTA update
-    needs: ci
-    runs-on: ubuntu-latest
-    environment: production
-    env:
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-    steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: gate
         run: |
-          if [ -n "$EXPO_TOKEN" ] && { [ -f apps/app/app.json ] || [ -f apps/app/app.config.ts ]; }; then
+          for f in apps/api/Dockerfile services/worker/Dockerfile apps/app/package.json; do
+            if [ ! -f "$f" ]; then
+              echo "::notice::$f not in the repo yet; the full stack can't run, so nothing was deployed"
+              echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          done
+          # The deploy job runs on the runner installed on the home PC. Without this
+          # switch it would wait in the queue forever, so it stays off until the runner exists.
+          if [ "$BETA_RUNNER" != true ]; then
+            echo "::notice::BETA_RUNNER is not true; images are in GHCR but nothing was deployed (see docs/self-hosting.md)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  server:
+    name: Deploy to the home beta PC
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    # A GitHub Actions runner on the home PC picks this up, so nothing on the PC is
+    # reachable from the internet except through the tunnel.
+    runs-on: [self-hosted, unbiased-beta]
+    timeout-minutes: 30   # a hung deploy on the PC must not block later ones
+    # Only push-to-main and manual runs may use the PC's runner. Never give this
+    # label to a job that pull requests can trigger.
+    environment:
+      name: beta
+      url: ${{ vars.PUBLIC_URL }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      BETA_DIR: ${{ vars.BETA_DIR || '~/unbiased-beta' }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+      RUN_MIGRATIONS: ${{ vars.RUN_MIGRATIONS }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: infra/prod
+      - name: Copy stack files
+        run: |
+          dir="${BETA_DIR/#\~/$HOME}"
+          mkdir -p "$dir/backups"
+          cp infra/prod/compose.yml infra/prod/Caddyfile infra/prod/backup.sh "$dir/"
+          [ -f "$dir/.env" ] || { echo "::error::$dir/.env is missing; copy infra/prod/.env.example there and fill it in"; exit 1; }
+          echo "STACK_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Pull images and restart
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$STACK_DIR"
+          export IMAGE_OWNER="${GITHUB_REPOSITORY_OWNER,,}" IMAGE_TAG="$GITHUB_SHA"
+          # The job's GITHUB_TOKEN is only used for this pull and expires with the job.
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          docker compose pull
+          if [ "$RUN_MIGRATIONS" = true ]; then docker compose --profile migrate run --rm migrate; fi
+          docker compose up -d --remove-orphans   # COMPOSE_PROFILES in .env adds the tunnel
+          # Record what is running, so a plain `docker compose up -d` later keeps this build.
+          printf 'IMAGE_OWNER=%s\nIMAGE_TAG=%s\n' "$IMAGE_OWNER" "$IMAGE_TAG" > .deploy.env
+          docker image prune -f
+      - name: Health check (local)
+        run: |
+          for _ in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:8080/api/health && exit 0
+            sleep 6
+          done
+          echo "::error::the API did not answer on the PC after deploy"; exit 1
+      - name: Health check (public URL)
+        if: env.PUBLIC_URL != ''
+        run: |
+          for _ in $(seq 1 10); do
+            curl -fsS "$PUBLIC_URL/api/health" && exit 0
+            sleep 6
+          done
+          echo "::error::$PUBLIC_URL/api/health did not answer; check the tunnel"; exit 1
+
+  ota:
+    name: OTA update for phones
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: beta
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+      EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_URL }}/api
+    steps:
+      - uses: actions/checkout@v7
+      - id: gate
+        run: |
+          if [ -n "$EXPO_TOKEN" ] && [ -n "$PUBLIC_URL" ] && { [ -f apps/app/app.json ] || [ -f apps/app/app.config.ts ]; }; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
-            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN or apps/app missing; skipping app deploy"
+            # Phones need an absolute API URL, so never publish without PUBLIC_URL.
+            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN, PUBLIC_URL or apps/app missing; skipping OTA update"
           fi
       - if: steps.gate.outputs.ready == 'true'
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
       - if: steps.gate.outputs.ready == 'true'
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - if: steps.gate.outputs.ready == 'true'
-        uses: expo/expo-github-action@v8
+        uses: expo/expo-github-action@v9
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
       - if: steps.gate.outputs.ready == 'true'
         run: pnpm install --frozen-lockfile
-      - name: Export and deploy web to EAS Hosting
-        if: steps.gate.outputs.ready == 'true'
-        working-directory: apps/app
-        run: |
-          npx expo export --platform web
-          eas deploy --prod --non-interactive
       - name: Publish OTA update to production channel
         if: steps.gate.outputs.ready == 'true'
         working-directory: apps/app
