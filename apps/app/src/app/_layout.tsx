@@ -39,6 +39,14 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="sources"
+            options={{
+              headerShown: true,
+              title: t('sources.title'),
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+          <Stack.Screen
             name="story/[id]"
             options={{ headerShown: true, title: '', headerBackButtonDisplayMode: 'minimal' }}
           />

@@ -17,3 +17,25 @@ export const SourceSchema = z.object({
   isCurated: z.boolean(),
 });
 export type Source = z.infer<typeof SourceSchema>;
+
+/** Body of `POST /sources`: a feed or site URL plus the country it covers. */
+export interface AddSourceRequest {
+  url: string;
+  country: string;
+  /** Publishing language; the API falls back to the feed's declared language. */
+  language?: string;
+  /** Display name; the API falls back to the feed title. */
+  name?: string;
+}
+
+/** Query of `GET /sources`. */
+export interface SourceQuery {
+  country?: string;
+  language?: string;
+}
+
+/** Cache key for a `GET /sources` query. */
+export const sourcesQueryKey = (query: SourceQuery = {}) => ['sources', query] as const;
+
+/** Body of `GET /sources`. */
+export const SourceListSchema = z.object({ sources: z.array(SourceSchema) });

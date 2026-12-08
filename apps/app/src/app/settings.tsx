@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -52,6 +53,22 @@ export default function SettingsScreen() {
           );
         })}
       </View>
+      <Link
+        href="/sources"
+        accessibilityRole="button"
+        style={{
+          marginTop: spacing.lg,
+          padding: spacing.md,
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.surface,
+          color: colors.primary,
+          fontSize: fontSize.md,
+        }}
+      >
+        {t('settings.sources')}
+      </Link>
     </ScrollView>
   );
 }

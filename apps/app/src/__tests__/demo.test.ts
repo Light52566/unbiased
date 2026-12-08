@@ -1,7 +1,7 @@
 import { createApiClient } from '@unbiased/shared';
 
 import { resolveDemoMode } from '@/api/client';
-import { DEMO_ARTICLE_COUNT, demoArticle, demoArticles, demoFetch } from '@/api/demo';
+import { DEMO_ARTICLE_COUNT, DEMO_SOURCES, demoArticle, demoArticles, demoFetch } from '@/api/demo';
 
 describe('demo mode', () => {
   it('turns on for published phone builds without an API URL', () => {
@@ -66,6 +66,57 @@ describe('demo feed', () => {
     expect(article).toMatchObject({ ...turkish, source: { id: turkish.sourceId } });
     expect(article.source.name.length).toBeGreaterThan(0);
     for (const a of demoArticles) expect(demoArticle(a.id)?.source.name).toBeTruthy();
+  });
+
+  it('filters by source, and every sample comes from a source in its own country', async () => {
+    const turkish = DEMO_SOURCES.find((s) => s.language === 'tr')!;
+    const page = await get({ filter: { sourceIds: [turkish.id] }, limit: 50 });
+    expect(page.items.length).toBeGreaterThan(0);
+    expect(page.items.every((a) => a.sourceId === turkish.id)).toBe(true);
+    for (const a of demoArticles) {
+      const s = DEMO_SOURCES.find((x) => x.id === a.sourceId)!;
+      expect([s.country, s.language]).toEqual([a.country, a.language]);
+    }
+  });
+
+  it('lists sample sources across countries, curated first, filtered by country', async () => {
+    const all = client.getSources();
+    await jest.runAllTimersAsync();
+    const sources = await all;
+    expect(new Set(sources.map((s) => s.country))).toEqual(new Set(['US', 'TR', 'BE', 'DE']));
+    expect(sources.at(-1)?.isCurated).toBe(false);
+
+    const tr = client.getSources({ country: 'TR' });
+    await jest.runAllTimersAsync();
+    expect((await tr).map((s) => s.name)).toEqual(['Örnek Gazete', 'Örnek Haber']);
+  });
+
+  it('adds a source by URL, and the same site again gives the same source', async () => {
+    const first = client.addSource({
+      url: 'https://haber.example.com.tr/rss',
+      country: 'TR',
+      language: 'tr',
+    });
+    await jest.runAllTimersAsync();
+    const source = await first;
+    expect(source).toMatchObject({
+      name: 'haber.example.com.tr',
+      url: 'https://haber.example.com.tr/',
+      country: 'TR',
+      language: 'tr',
+      isCurated: false,
+    });
+
+    const again = client.addSource({ url: 'https://haber.example.com.tr/', country: 'TR' });
+    await jest.runAllTimersAsync();
+    expect((await again).id).toBe(source.id);
+  });
+
+  it('rejects a URL that is not http(s)', async () => {
+    const bad = client.addSource({ url: 'ftp://example.com', country: 'US' });
+    const failed = expect(bad).rejects.toMatchObject({ status: 422, code: 'invalid_url' });
+    await jest.runAllTimersAsync();
+    await failed;
   });
 
   it('answers 404 for an unknown id', async () => {

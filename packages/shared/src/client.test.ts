@@ -7,8 +7,10 @@ import {
   createApiClient,
   feedQueryKey,
   feedSearchParams,
+  sourcesQueryKey,
   type ArticleDetail,
   type FeedPage,
+  type Source,
 } from './index.ts';
 
 const PAGE: FeedPage = {
@@ -115,6 +117,61 @@ describe('createApiClient().getArticle', () => {
 describe('articleQueryKey', () => {
   test('is keyed by id', () => {
     assert.deepEqual(articleQueryKey('a'), ['article', 'a']);
+  });
+});
+
+describe('createApiClient() sources', () => {
+  const SOURCE: Source = {
+    id: '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10',
+    name: 'Örnek Haber',
+    url: 'https://example.com.tr/',
+    country: 'TR',
+    language: 'tr',
+    ownership: null,
+    isCurated: false,
+  };
+
+  test('getSources passes country and language and returns the list', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json({ sources: [SOURCE] }));
+    const client = createApiClient({ baseUrl: 'https://example.org/api', fetch: fetchFn });
+
+    assert.deepEqual(await client.getSources({ country: 'TR', language: 'tr' }), [SOURCE]);
+    await client.getSources();
+    assert.deepEqual(urls, [
+      'https://example.org/api/sources?country=TR&language=tr',
+      'https://example.org/api/sources',
+    ]);
+  });
+
+  test('addSource POSTs the request as JSON and returns the source', async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return Response.json(SOURCE, { status: 201 });
+    }) as typeof fetch;
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    const request = { url: 'https://example.com.tr/', country: 'TR' };
+    assert.deepEqual(await client.addSource(request), SOURCE);
+    assert.equal(calls[0]?.url, 'http://localhost:3000/sources');
+    assert.equal(calls[0]?.init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), request);
+  });
+
+  test('a rejected URL throws ApiError with the API error code', async () => {
+    const { fetchFn } = recordingFetch(() =>
+      Response.json({ error: 'no_feed', message: 'No feed found' }, { status: 422 }),
+    );
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await assert.rejects(
+      client.addSource({ url: 'https://example.com/', country: 'US' }),
+      (err) => err instanceof ApiError && err.status === 422 && err.code === 'no_feed',
+    );
+  });
+
+  test('sourcesQueryKey is keyed by the query', () => {
+    assert.deepEqual(sourcesQueryKey({ country: 'TR' }), ['sources', { country: 'TR' }]);
   });
 });
 
