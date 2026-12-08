@@ -1,0 +1,116 @@
+# Merge-conflict fixer.
+# Whenever main moves (and hourly as a backstop), finds open same-repo PRs that
+# conflict with main and has Claude merge main into each one, resolve the
+# conflicts, run the checks and push. It never rebases or force-pushes. If a
+# conflict can't be resolved with confidence, it aborts and comments on the PR.
+# Fork PRs are skipped: their branches can't be pushed and their code isn't trusted.
+name: Resolve merge conflicts
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: resolve-conflicts
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    steps:
+      - name: List PRs that conflict with main
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          prs='[]'
+          for n in $(gh api "repos/$REPO/pulls?state=open&per_page=100" \
+              --jq ".[] | select(.head.repo.full_name == \"$REPO\" and (.draft | not)) | .number"); do
+            # GitHub works out mergeability lazily after main moves, so ask until it answers.
+            state=unknown
+            for _ in 1 2 3 4 5 6; do
+              state=$(gh api "repos/$REPO/pulls/$n" --jq .mergeable_state)
+              [ "$state" != unknown ] && break
+              sleep 10
+            done
+            echo "PR #$n: $state"
+            if [ "$state" = dirty ]; then prs=$(jq -c --argjson n "$n" '. + [$n]' <<<"$prs"); fi
+          done
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  resolve:
+    needs: find
+    if: needs.find.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.prs) }}
+    # Same group as the implementer, so the two never push to one PR at once.
+    concurrency:
+      group: claude-impl-${{ matrix.pr }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    steps:
+      - name: Find the PR branch
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ matrix.pr }}
+        run: echo "ref=$(gh api "repos/$REPO/pulls/$PR" --jq .head.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.ref }}
+          fetch-depth: 0
+      # Toolchains so Claude can run the same checks CI runs after resolving.
+      - uses: pnpm/action-setup@v6
+        if: hashFiles('pnpm-lock.yaml') != ''
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: astral-sh/setup-uv@v7
+      - name: Install dependencies when present
+        run: |
+          if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; fi
+          if [ -f services/worker/pyproject.toml ]; then (cd services/worker && uv sync --all-extras --dev); fi
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            PR #${{ matrix.pr }} in ${{ github.repository }} (branch `${{ steps.pr.outputs.ref }}`, checked out)
+            has merge conflicts with main. Follow CLAUDE.md.
+            1. Run `git fetch origin main && git merge origin/main`.
+            2. Resolve every conflict. Main's side is already reviewed and merged, so keep it,
+               then keep the PR's change on top of it. When both sides add things (routes,
+               imports, deps, strings), keep both. For pnpm-lock.yaml, take main's version
+               and run `pnpm install` to regenerate it.
+            3. Run the checks from CLAUDE.md for the packages the merge touched, and fix what
+               the merge broke. Don't change behaviour beyond what the merge needs.
+            4. Commit the merge ("Merge main into <branch>" plus a line on how conflicts were
+               resolved) and `git push origin HEAD:${{ steps.pr.outputs.ref }}`.
+               Never rebase, amend or force-push.
+            If you can't resolve a conflict with confidence, run `git merge --abort`, push
+            nothing, and comment on PR #${{ matrix.pr }} naming the files and what needs a decision.
+          claude_args: |
+            --model claude-opus-5-5
+            --max-turns 60
+            --allowedTools "Read,Write,Edit,MultiEdit,Glob,Grep,LS,Bash(git:*),Bash(gh:*),Bash(pnpm:*),Bash(npx:*),Bash(uv:*),Bash(python:*),Bash(pytest:*),Bash(ls:*),Bash(cat:*)"
