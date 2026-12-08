@@ -7,7 +7,8 @@ export interface DiscoveredFeed {
   feedUrl: string;
   /**
    * Homepage of the outlet: the feed's own site link when it is on the feed's
-   * registrable domain, else the feed's origin.
+   * registrable domain, else the feed URL itself, so feeds on a shared host
+   * get distinct `sources.url` values.
    */
   siteUrl: string;
   /** Feed title, when present. */
@@ -116,7 +117,9 @@ export function readFeedMeta(page: FetchedPage): Omit<DiscoveredFeed, 'feedUrl'>
   const titleText = title ? decodeText(title) : '';
   const declared = absoluteHttpUrl(site?.trim(), page.url);
   return {
-    siteUrl: declared && sameSite(declared, page.url) ? declared : new URL(page.url).origin + '/',
+    // Not the origin: on a shared feed host (feedburner) every feed has the same origin,
+    // and sources.url is unique, so each feed would collide with the first one (#172).
+    siteUrl: declared && sameSite(declared, page.url) ? declared : page.url,
     title: titleText || null,
     language: normalizeLanguage(language ? decodeText(language) : undefined),
   };
