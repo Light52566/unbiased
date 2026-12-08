@@ -1,5 +1,6 @@
 # Project-management agent.
-#   - New issue (opened by a person, not by an agent): triage it (type/area/size/priority labels, milestone, acceptance
+#   - New issue (opened by the owner or a collaborator, not by an agent or an
+#     outside account; the repo is public): triage it (type/area/size/priority labels, milestone, acceptance
 #     criteria, split if it is bigger than size M, flag duplicates).
 #   - Issue labelled `agent:triage`: re-triage on demand.
 #   - Every weekday morning: groom the board. Move ready work up, flag stale or
@@ -24,7 +25,9 @@ concurrency:
 jobs:
   pm:
     if: |
-      (github.event_name == 'issues' && github.actor != 'claude[bot]' && (github.event.action == 'opened' || github.event.label.name == 'agent:triage')) ||
+      (github.event_name == 'issues' && github.actor != 'claude[bot]' &&
+        ((github.event.action == 'opened' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)) ||
+         github.event.label.name == 'agent:triage')) ||
       (github.event_name == 'pull_request' && github.event.pull_request.merged == true) ||
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
