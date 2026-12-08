@@ -107,4 +107,15 @@ describe('Feed screen', () => {
 
     expect(openURL).toHaveBeenCalledWith('https://example.com/story/1');
   });
+
+  it('does not open a story whose URL is not http or https', async () => {
+    mockFeedPages({ items: [makeArticle(1, { url: 'javascript:alert(1)' })], nextCursor: null });
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    openURL.mockClear();
+    await renderRouter(routes, { initialUrl: '/' });
+
+    await fireEvent.press(await screen.findByText('Story 1'));
+
+    expect(openURL).not.toHaveBeenCalled();
+  });
 });

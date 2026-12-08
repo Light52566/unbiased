@@ -2,16 +2,9 @@ import type { Article } from '@unbiased/shared';
 import { StoryCard } from '@unbiased/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ActivityIndicator,
-  FlatList,
-  Linking,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { openStory } from '@/feed/openStory';
 import { useFeed } from '@/feed/useFeed';
 import { useTheme } from '@/theme/useTheme';
 
@@ -82,7 +75,7 @@ export default function FeedScreen() {
       locale={i18n.language}
       colors={colors}
       accessibilityHint={t('feed.openHint')}
-      onPress={() => void Linking.openURL(item.url)}
+      onPress={() => openStory(item.url)}
     />
   );
 
