@@ -6,6 +6,10 @@
 - robots.txt is checked before every feed request (cached per origin for a day).
   Following RFC 9309, a 4xx robots.txt allows everything and an unreachable one
   (5xx, timeout) blocks the fetch.
+- Redirects are followed by hand, up to `MAX_REDIRECTS` hops and only to http(s)
+  URLs. robots.txt redirects are followed as RFC 9309 asks; more hops, or a bad
+  target, block the fetch like an unreachable robots.txt. Each feed redirect hop is
+  checked against the robots.txt of its own origin before it is requested.
 
 Storage is behind the `FetchStore` protocol: `MemoryFetchStore` for tests,
 `worker.store.PostgresFetchStore` in production.
@@ -31,6 +35,9 @@ MIN_INTERVAL = timedelta(minutes=15)
 MAX_INTERVAL = timedelta(minutes=60)
 MAX_BACKOFF = timedelta(hours=6)
 ROBOTS_TTL = timedelta(hours=24)
+#: Redirect hops followed for robots.txt (RFC 9309 asks for at least five) and feeds.
+MAX_REDIRECTS = 5
+REDIRECT_SCHEMES = frozenset({"http", "https"})
 #: How many feeds `fetch_due` requests at once.
 DEFAULT_CONCURRENCY = 8
 
@@ -198,6 +205,20 @@ class _RobotsUnavailable(Exception):
     pass
 
 
+class _BadRedirect(Exception):
+    pass
+
+
+def _redirect_target(response: httpx.Response) -> str | None:
+    """Absolute URL `response` redirects to, or None if it is not a redirect."""
+    if not response.has_redirect_location:
+        return None
+    target = response.url.join(response.headers["location"])
+    if target.scheme not in REDIRECT_SCHEMES:
+        raise _BadRedirect(f"redirect to scheme not allowed: {target.scheme!r}")
+    return str(target)
+
+
 class FeedFetcher:
     def __init__(
         self,
@@ -240,10 +261,10 @@ class FeedFetcher:
         now = self.clock()
         status, http_status, error, new_items = FetchStatus.OK, None, None, 0
         try:
-            if not await self._allowed(source.feed_url, now):
+            response = await self._get_feed(source.feed_url, self._headers(state), now)
+            if response is None:
                 status = FetchStatus.BLOCKED_BY_ROBOTS
             else:
-                response = await self.client.get(source.feed_url, headers=self._headers(state))
                 http_status = response.status_code
                 if response.status_code == 304:
                     status = FetchStatus.NOT_MODIFIED
@@ -259,6 +280,8 @@ class FeedFetcher:
                     status, error = FetchStatus.HTTP_ERROR, f"HTTP {response.status_code}"
         except _RobotsUnavailable as e:
             status, error = FetchStatus.ROBOTS_UNAVAILABLE, str(e)
+        except _BadRedirect as e:
+            status, error = FetchStatus.HTTP_ERROR, str(e)
         except httpx.TimeoutException as e:
             status, error = FetchStatus.TIMEOUT, repr(e)
         except httpx.HTTPError as e:
@@ -280,6 +303,21 @@ class FeedFetcher:
         )
         await self.store.save_state(source.id, state)
         return FetchResult(source.id, status, new_items, state)
+
+    async def _get_feed(
+        self, url: str, headers: dict[str, str], now: datetime
+    ) -> httpx.Response | None:
+        """GET a feed, following redirects; None if robots.txt disallows any hop."""
+        for _ in range(MAX_REDIRECTS + 1):
+            if not await self._allowed(url, now):
+                return None
+            # The shared client may follow redirects itself; that would skip robots.txt.
+            response = await self.client.get(url, headers=headers, follow_redirects=False)
+            target = _redirect_target(response)
+            if target is None:
+                return response
+            url = target
+        raise _BadRedirect(f"more than {MAX_REDIRECTS} redirects")
 
     def _headers(self, state: FetchState) -> dict[str, str]:
         headers = {"User-Agent": self.user_agent}
@@ -307,13 +345,24 @@ class FeedFetcher:
 
     async def _load_robots(self, origin: str) -> RobotFileParser:
         parser = RobotFileParser()
-        try:
-            response = await self.client.get(
-                f"{origin}/robots.txt", headers={"User-Agent": self.user_agent}
-            )
-        except httpx.HTTPError as e:
-            raise _RobotsUnavailable(f"robots.txt: {e!r}") from e
-        if response.status_code >= 500:
+        url = f"{origin}/robots.txt"
+        for _ in range(MAX_REDIRECTS + 1):
+            try:
+                response = await self.client.get(
+                    url, headers={"User-Agent": self.user_agent}, follow_redirects=False
+                )
+                target = _redirect_target(response)
+            except httpx.HTTPError as e:
+                raise _RobotsUnavailable(f"robots.txt: {e!r}") from e
+            except _BadRedirect as e:
+                raise _RobotsUnavailable(f"robots.txt: {e}") from e
+            if target is None:
+                break
+            url = target
+        else:
+            raise _RobotsUnavailable(f"robots.txt: more than {MAX_REDIRECTS} redirects")
+        # A 3xx without a usable Location is not a robots.txt we can read.
+        if response.status_code >= 500 or response.is_redirect:
             raise _RobotsUnavailable(f"robots.txt: HTTP {response.status_code}")
         # RFC 9309: a 4xx robots.txt (usually 404) means no restrictions.
         parser.parse(response.text.splitlines() if response.is_success else [])
