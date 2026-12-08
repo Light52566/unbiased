@@ -17,6 +17,7 @@ Storage is behind the `FetchStore` protocol: `MemoryFetchStore` for tests,
 
 import asyncio
 import calendar
+import logging
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -29,6 +30,8 @@ import feedparser
 import httpx
 
 from worker import __version__
+
+log = logging.getLogger(__name__)
 
 USER_AGENT = f"UnbiasedBot/{__version__} (+https://github.com/Light52566/unbiased)"
 MIN_INTERVAL = timedelta(minutes=15)
@@ -82,6 +85,8 @@ class FetchStatus(StrEnum):
     PARSE_ERROR = "parse_error"
     BLOCKED_BY_ROBOTS = "blocked_by_robots"
     ROBOTS_UNAVAILABLE = "robots_unavailable"
+    #: Anything else that went wrong (a store error, a bug); logged with its traceback.
+    UNEXPECTED_ERROR = "unexpected_error"
 
 
 @dataclass(frozen=True)
@@ -169,6 +174,29 @@ def backoff(interval: timedelta, failures: int) -> timedelta:
     return min(interval * (1 << min(failures, 16)), MAX_BACKOFF)
 
 
+def _next_state(
+    source: Source,
+    state: FetchState,
+    now: datetime,
+    status: FetchStatus,
+    http_status: int | None,
+    error: str | None,
+) -> FetchState:
+    """`state` after a fetch that ended with `status`; failures back off."""
+    succeeded = status in (FetchStatus.OK, FetchStatus.NOT_MODIFIED)
+    failures = 0 if succeeded else state.consecutive_failures + 1
+    delay = source.interval if succeeded else backoff(source.interval, failures)
+    return replace(
+        state,
+        last_fetched_at=now,
+        next_fetch_at=now + delay,
+        last_status=status,
+        last_http_status=http_status,
+        last_error=error,
+        consecutive_failures=failures,
+    )
+
+
 def _timestamp(parsed: Any) -> datetime | None:
     return datetime.fromtimestamp(calendar.timegm(parsed), UTC) if parsed else None
 
@@ -248,10 +276,17 @@ class FeedFetcher:
 
         async def fetch_if_due(source: Source) -> FetchResult | None:
             async with limit:
-                state = await self.store.get_state(source.id)
-                if state and state.next_fetch_at and state.next_fetch_at > self.clock():
-                    return None
-                return await self.fetch_source(source, state)
+                state = None
+                try:
+                    state = await self.store.get_state(source.id)
+                    if state and state.next_fetch_at and state.next_fetch_at > self.clock():
+                        return None
+                    return await self.fetch_source(source, state)
+                except Exception as e:
+                    # An unexpected error (a store error, a bug) in one source must not
+                    # lose the other sources' results.
+                    log.exception("fetch of source %s failed unexpectedly", source.id)
+                    return await self._record_unexpected_error(source, state, e)
 
         results = await asyncio.gather(*(fetch_if_due(s) for s in sources))
         return [r for r in results if r is not None]
@@ -289,20 +324,21 @@ class FeedFetcher:
         except ValueError as e:
             status, error = FetchStatus.PARSE_ERROR, str(e)
 
-        succeeded = status in (FetchStatus.OK, FetchStatus.NOT_MODIFIED)
-        failures = 0 if succeeded else state.consecutive_failures + 1
-        delay = source.interval if succeeded else backoff(source.interval, failures)
-        state = replace(
-            state,
-            last_fetched_at=now,
-            next_fetch_at=now + delay,
-            last_status=status,
-            last_http_status=http_status,
-            last_error=error,
-            consecutive_failures=failures,
-        )
+        state = _next_state(source, state, now, status, http_status, error)
         await self.store.save_state(source.id, state)
         return FetchResult(source.id, status, new_items, state)
+
+    async def _record_unexpected_error(
+        self, source: Source, state: FetchState | None, error: Exception
+    ) -> FetchResult:
+        """Count an unexpected error as a failure so the source backs off; save if we can."""
+        status = FetchStatus.UNEXPECTED_ERROR
+        state = _next_state(source, state or FetchState(), self.clock(), status, None, repr(error))
+        try:
+            await self.store.save_state(source.id, state)
+        except Exception:
+            log.exception("could not record failure of source %s", source.id)
+        return FetchResult(source.id, status, 0, state)
 
     async def _get_feed(
         self, url: str, headers: dict[str, str], now: datetime
