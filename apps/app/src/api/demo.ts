@@ -1,8 +1,9 @@
 // Sample stories for builds with no API to talk to, such as PR previews before the
 // beta server exists. They go through the real API client (and its zod checks) via
-// a fake fetch, so the app behaves as it would against GET /feed and GET /articles/{id}.
+// a fake fetch, so the app behaves as it would against GET /feed, GET /articles/{id}
+// and GET/POST /sources.
 // Every headline here is made up; the feed shows a banner saying so.
-import type { Article, ArticleDetail, FeedPage } from '@unbiased/shared';
+import type { AddSourceRequest, Article, ArticleDetail, FeedPage, Source } from '@unbiased/shared';
 
 type Sample = Pick<Article, 'title' | 'summary' | 'language' | 'country'>;
 
@@ -78,6 +79,35 @@ const SAMPLES: Sample[] = [
   },
 ];
 
+const demoSourceId = (n: number) => `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`;
+
+/**
+ * Made-up outlets, as GET /sources lists them: curated ones in the US, the EU and Türkiye,
+ * plus one reader-added source, which the picker hides because it isn't the reader's.
+ */
+export const DEMO_SOURCES: Source[] = (
+  [
+    ['Sample Daily', 'US', 'en', true],
+    ['Örnek Haber', 'TR', 'tr', true],
+    ['Sample Wire', 'BE', 'en', true],
+    ['Beispiel Zeitung', 'DE', 'de', true],
+    ['Sample Ledger', 'US', 'en', true],
+    ['Örnek Gazete', 'TR', 'tr', true],
+    ['Someone Else’s Blog', 'US', 'en', false],
+  ] as const
+).map(([name, country, language, isCurated], i) => ({
+  id: demoSourceId(i + 1),
+  name,
+  url: `https://example.com/sample-source/${i + 1}`,
+  country,
+  language,
+  ownership: null,
+  isCurated,
+}));
+
+/** Which of DEMO_SOURCES (1-based) published each sample, matching its country and language. */
+const SAMPLE_SOURCES = [1, 2, 5, 6, 3, 1, 2, 4, 5, 6];
+
 /** How many sample articles the fake feed holds: enough for a few pages of scrolling. */
 export const DEMO_ARTICLE_COUNT = 45;
 
@@ -90,7 +120,7 @@ export const demoArticles: Article[] = Array.from({ length: DEMO_ARTICLE_COUNT }
   return {
     ...sample,
     id: `00000000-0000-4000-8000-${n}`,
-    sourceId: `00000000-0000-4000-9000-${String((i % 4) + 1).padStart(12, '0')}`,
+    sourceId: demoSourceId(SAMPLE_SOURCES[i % SAMPLES.length]!),
     url: `https://example.com/sample/${i + 1}`,
     publishedAt: new Date(START - i * 47 * 60_000).toISOString(),
   };
@@ -100,10 +130,12 @@ const list = (value: string | null) => (value ? value.split(',') : undefined);
 
 /** Answers GET /feed like the API does (filters, limit, cursor) from `demoArticles`. */
 export function demoFeedPage(url: URL): FeedPage {
+  const sourceIds = list(url.searchParams.get('sourceIds'));
   const countries = list(url.searchParams.get('countries'));
   const languages = list(url.searchParams.get('languages'));
   const items = demoArticles.filter(
     (a) =>
+      (!sourceIds || sourceIds.includes(a.sourceId)) &&
       (!countries || countries.includes(a.country)) &&
       (!languages || languages.includes(a.language)),
   );
@@ -113,34 +145,67 @@ export function demoFeedPage(url: URL): FeedPage {
   return { items: items.slice(offset, end), nextCursor: end < items.length ? String(end) : null };
 }
 
-/** Made-up outlets for the sample stories, one per `sourceId` above. */
-const DEMO_SOURCE_NAMES = ['Sample Daily', 'Örnek Haber', 'Sample Wire', 'Beispiel Zeitung'];
-
 /** Answers GET /articles/{id} like the API does: the article and its source, or undefined. */
 export function demoArticle(id: string): ArticleDetail | undefined {
   const article = demoArticles.find((a) => a.id === id);
   if (!article) return undefined;
-  const n = Number(article.sourceId.slice(-12));
-  return {
-    ...article,
-    source: {
-      id: article.sourceId,
-      name: DEMO_SOURCE_NAMES[n - 1]!,
-      url: `https://example.com/sample-source/${n}`,
-    },
+  const { name, url } = DEMO_SOURCES.find((s) => s.id === article.sourceId)!;
+  return { ...article, source: { id: article.sourceId, name, url } };
+}
+
+/** Answers GET /sources like the API does: optional country/language, curated first. */
+export function demoSources(url: URL): Source[] {
+  const country = url.searchParams.get('country');
+  const language = url.searchParams.get('language');
+  return DEMO_SOURCES.filter(
+    (s) => (!country || s.country === country) && (!language || s.language === language),
+  ).sort((a, b) => Number(b.isCurated) - Number(a.isCurated) || a.name.localeCompare(b.name));
+}
+
+const added = new Map<string, Source>();
+
+/**
+ * Answers POST /sources without fetching anything: any http(s) URL "has a feed" and becomes
+ * a source named after its host. The same site gives the same source again (status 200).
+ */
+export function demoAddSource(body: AddSourceRequest): { status: number; body: unknown } {
+  let site: URL;
+  try {
+    site = new URL(body.url);
+    if (site.protocol !== 'http:' && site.protocol !== 'https:') throw new Error('scheme');
+  } catch {
+    return { status: 422, body: { error: 'invalid_url', message: 'Not an http(s) URL' } };
+  }
+  const existing = added.get(site.origin);
+  if (existing) return { status: 200, body: existing };
+  const source: Source = {
+    id: `00000000-0000-4000-a000-${String(added.size + 1).padStart(12, '0')}`,
+    name: body.name ?? site.hostname,
+    url: `${site.origin}/`,
+    country: body.country,
+    language: body.language ?? 'en',
+    ownership: null,
+    isCurated: false,
   };
+  added.set(site.origin, source);
+  return { status: 201, body: source };
 }
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-/** A fetch for the API client that serves the sample stories after a short, realistic delay. */
-export const demoFetch: typeof fetch = async (input) => {
+/** A fetch for the API client that serves the sample data after a short, realistic delay. */
+export const demoFetch: typeof fetch = async (input, init) => {
   const url = new URL(
     typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
   );
   await new Promise((resolve) => setTimeout(resolve, 400));
   if (url.pathname.endsWith('/feed')) return json(demoFeedPage(url));
+  if (url.pathname.endsWith('/sources')) {
+    if (init?.method !== 'POST') return json({ sources: demoSources(url) });
+    const result = demoAddSource(JSON.parse(String(init.body)) as AddSourceRequest);
+    return json(result.body, result.status);
+  }
   const articleId = /\/articles\/([^/]+)$/.exec(url.pathname)?.[1];
   const article = articleId ? demoArticle(decodeURIComponent(articleId)) : undefined;
   if (article) return json(article);

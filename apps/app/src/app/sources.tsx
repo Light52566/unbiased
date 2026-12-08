@@ -1,0 +1,239 @@
+import { ApiError, CountryCodeSchema, LanguageTagSchema, type Source } from '@unbiased/shared';
+import { getLocales } from 'expo-localization';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  ActivityIndicator,
+  Pressable,
+  SectionList,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import {
+  groupByCountry,
+  isSelected,
+  pickerSources,
+  resetToPredefined,
+  toggleSource,
+} from '@/sources/prefs';
+import { useAddSource, useSources } from '@/sources/useSources';
+import { updateSourcePrefs, useSourcePrefs } from '@/sources/useSourcePrefs';
+import { useTheme } from '@/theme/useTheme';
+
+/** "Türkiye" for `TR` in the UI language; the code itself if the runtime can't name it. */
+function countryName(code: string, locale: string): string {
+  try {
+    return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+function addErrorKey(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.code === 'language_required') return 'sources.languageRequired' as const;
+    if (error.code === 'no_feed') return 'sources.noFeed' as const;
+    if (error.status === 429) return 'sources.rateLimited' as const;
+  }
+  return 'sources.addFailed' as const;
+}
+
+export default function SourcesScreen() {
+  const { t, i18n } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const { prefs } = useSourcePrefs();
+  const sources = useSources();
+  const add = useAddSource();
+
+  const [url, setUrl] = useState('');
+  const [country, setCountry] = useState(getLocales()[0]?.regionCode ?? '');
+  const [language, setLanguage] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const listed = pickerSources(sources.data ?? [], prefs);
+  const visibleIds = listed.map((s) => s.id);
+
+  const text = { color: colors.text, fontSize: fontSize.md };
+  const muted = { color: colors.textMuted, fontSize: fontSize.sm };
+  const input = [
+    styles.input,
+    { borderColor: colors.border, color: colors.text, padding: spacing.sm, fontSize: fontSize.md },
+  ];
+  const button = [
+    styles.button,
+    { borderColor: colors.primary, borderRadius: radius.md, padding: spacing.sm },
+  ];
+
+  const submit = () => {
+    const code = country.trim().toUpperCase();
+    const lang = language.trim();
+    if (!CountryCodeSchema.safeParse(code).success)
+      return setFormError(t('sources.invalidCountry'));
+    if (lang && !LanguageTagSchema.safeParse(lang).success) {
+      return setFormError(t('sources.invalidLanguage'));
+    }
+    setFormError(null);
+    add.mutate(
+      { url: url.trim(), country: code, ...(lang ? { language: lang } : {}) },
+      { onSuccess: () => setUrl('') },
+    );
+  };
+
+  const header = (
+    <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
+      <Text style={text}>{t('sources.intro')}</Text>
+      <Text style={muted}>
+        {prefs.selectedIds === null
+          ? t('sources.predefinedOn')
+          : t('sources.custom', { count: prefs.selectedIds.length })}
+      </Text>
+      {prefs.selectedIds === null ? null : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => updateSourcePrefs(resetToPredefined)}
+          style={button}
+        >
+          <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
+            {t('sources.predefined')}
+          </Text>
+        </Pressable>
+      )}
+      {sources.isPending ? (
+        <ActivityIndicator accessibilityLabel={t('sources.loading')} color={colors.primary} />
+      ) : null}
+      {sources.isError ? (
+        <View style={{ gap: spacing.sm }}>
+          <Text style={muted}>{t('sources.error')}</Text>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void sources.refetch()}
+            style={button}
+          >
+            <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
+              {t('sources.retry')}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+
+  const footer = (
+    <View style={{ gap: spacing.sm, marginTop: spacing.lg }}>
+      <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.lg }}>
+        {t('sources.addTitle')}
+      </Text>
+      <TextInput
+        accessibilityLabel={t('sources.urlLabel')}
+        placeholder={t('sources.urlPlaceholder')}
+        placeholderTextColor={colors.textMuted}
+        value={url}
+        onChangeText={setUrl}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        style={input}
+      />
+      <TextInput
+        accessibilityLabel={t('sources.countryLabel')}
+        placeholder={t('sources.countryPlaceholder')}
+        placeholderTextColor={colors.textMuted}
+        value={country}
+        onChangeText={setCountry}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        maxLength={2}
+        style={input}
+      />
+      <TextInput
+        accessibilityLabel={t('sources.languageLabel')}
+        placeholder={t('sources.languagePlaceholder')}
+        placeholderTextColor={colors.textMuted}
+        value={language}
+        onChangeText={setLanguage}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={input}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: add.isPending || !url.trim() }}
+        disabled={add.isPending || !url.trim()}
+        onPress={submit}
+        style={button}
+      >
+        <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
+          {add.isPending ? t('sources.adding') : t('sources.add')}
+        </Text>
+      </Pressable>
+      {formError ? (
+        <Text style={muted}>{formError}</Text>
+      ) : add.isError ? (
+        <Text style={muted}>{t(addErrorKey(add.error))}</Text>
+      ) : add.isSuccess ? (
+        <Text style={muted}>{t('sources.added', { name: add.data.name })}</Text>
+      ) : null}
+    </View>
+  );
+
+  const renderItem = ({ item }: { item: Source }) => (
+    <View
+      style={[
+        styles.row,
+        { borderColor: colors.border, padding: spacing.sm, backgroundColor: colors.surface },
+      ]}
+    >
+      <View style={styles.rowText}>
+        <Text style={text}>{item.name}</Text>
+        <Text style={muted}>
+          {item.isCurated ? item.language : `${item.language} · ${t('sources.addedByYou')}`}
+        </Text>
+      </View>
+      <Switch
+        accessibilityLabel={item.name}
+        value={isSelected(prefs, item.id)}
+        onValueChange={() => updateSourcePrefs((p) => toggleSource(p, item.id, visibleIds))}
+      />
+    </View>
+  );
+
+  return (
+    <SectionList
+      testID="sources-list"
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={{ padding: spacing.lg }}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      sections={groupByCountry(listed)}
+      keyExtractor={(item) => item.id}
+      renderItem={renderItem}
+      renderSectionHeader={({ section }) => (
+        <Text
+          accessibilityRole="header"
+          style={{
+            color: colors.text,
+            fontSize: fontSize.lg,
+            marginTop: spacing.md,
+            marginBottom: spacing.xs,
+            backgroundColor: colors.background,
+          }}
+        >
+          {countryName(section.country, i18n.language)}
+        </Text>
+      )}
+      ListHeaderComponent={header}
+      ListFooterComponent={footer}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  input: { borderWidth: 1, borderRadius: 8 },
+  button: { borderWidth: 1, alignItems: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
+  rowText: { flex: 1, gap: 2 },
+});

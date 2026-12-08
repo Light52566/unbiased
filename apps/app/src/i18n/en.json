@@ -14,7 +14,36 @@
     "error": "Couldn't load stories. Check your connection and try again.",
     "retry": "Try again",
     "openHint": "Opens the story",
-    "demoBanner": "Sample stories: this build isn't connected to a server, so these headlines are made up."
+    "demoBanner": "Sample stories: this build isn't connected to a server, so these headlines are made up.",
+    "noSources": "You've switched off every source, so there's nothing to show.",
+    "chooseSources": "Choose sources"
+  },
+  "sources": {
+    "title": "News sources",
+    "intro": "Pick the outlets your feed draws from, or add your own.",
+    "predefined": "Use the predefined list",
+    "predefinedOn": "Your feed uses the predefined list.",
+    "custom": "Your own choice. Sources on: {{count}}",
+    "loading": "Loading sources",
+    "error": "Couldn't load sources. Check your connection and try again.",
+    "retry": "Try again",
+    "addedByYou": "Added by you",
+    "addTitle": "Add a source",
+    "urlLabel": "Site or feed URL",
+    "urlPlaceholder": "https://example.com",
+    "countryLabel": "Country code",
+    "countryPlaceholder": "US",
+    "languageLabel": "Language code (optional)",
+    "languagePlaceholder": "en",
+    "add": "Add source",
+    "adding": "Adding…",
+    "added": "Added {{name}}. It's on in your feed.",
+    "invalidCountry": "Enter a two-letter country code, such as US, DE or TR.",
+    "invalidLanguage": "Enter a language code such as en, de or tr, or leave it empty.",
+    "addFailed": "Couldn't add this source. Check the URL and try again.",
+    "noFeed": "No news feed was found at this address.",
+    "languageRequired": "This feed doesn't say its language. Enter a language code and try again.",
+    "rateLimited": "Too many attempts. Wait a minute and try again."
   },
   "story": {
     "loading": "Loading story",
@@ -31,6 +60,7 @@
   },
   "settings": {
     "title": "Settings",
-    "language": "Language"
+    "language": "Language",
+    "sources": "News sources"
   }
 }

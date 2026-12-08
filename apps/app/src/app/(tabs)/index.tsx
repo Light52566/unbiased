@@ -7,13 +7,17 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 
 import { demoMode } from '@/api/client';
 import { useFeed } from '@/feed/useFeed';
+import { feedFilterFor } from '@/sources/prefs';
+import { useSourcePrefs } from '@/sources/useSourcePrefs';
 import { useTheme } from '@/theme/useTheme';
 
 export default function FeedScreen() {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const { colors, spacing, fontSize } = theme;
-  const feed = useFeed();
+  const sourcePrefs = useSourcePrefs();
+  const filter = feedFilterFor(sourcePrefs.prefs);
+  const feed = useFeed(filter ?? {}, { enabled: sourcePrefs.loaded && filter !== null });
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = async () => {
@@ -25,22 +29,30 @@ export default function FeedScreen() {
     }
   };
 
-  const message = (text: string, onRetry?: () => void) => (
+  const message = (text: string, onPress?: () => void, label: string = t('feed.retry')) => (
     <View style={[styles.center, { padding: spacing.lg, gap: spacing.md }]}>
       <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center' }}>
         {text}
       </Text>
-      {onRetry ? (
+      {onPress ? (
         <Pressable
           accessibilityRole="button"
-          onPress={onRetry}
+          onPress={onPress}
           style={[styles.button, { borderColor: colors.primary, paddingHorizontal: spacing.md }]}
         >
-          <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('feed.retry')}</Text>
+          <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{label}</Text>
         </Pressable>
       ) : null}
     </View>
   );
+
+  if (sourcePrefs.loaded && filter === null) {
+    return (
+      <View style={[styles.fill, { backgroundColor: colors.background }]}>
+        {message(t('feed.noSources'), () => router.push('/sources'), t('feed.chooseSources'))}
+      </View>
+    );
+  }
 
   if (feed.isPending) {
     return (

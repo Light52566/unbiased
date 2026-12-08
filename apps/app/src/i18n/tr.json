@@ -14,7 +14,36 @@
     "error": "Haberler yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
     "retry": "Tekrar dene",
     "openHint": "Haberi açar",
-    "demoBanner": "Örnek haberler: Bu sürüm bir sunucuya bağlı değil, bu başlıklar gerçek değil."
+    "demoBanner": "Örnek haberler: Bu sürüm bir sunucuya bağlı değil, bu başlıklar gerçek değil.",
+    "noSources": "Tüm kaynakları kapattınız, bu yüzden gösterilecek haber yok.",
+    "chooseSources": "Kaynak seç"
+  },
+  "sources": {
+    "title": "Haber kaynakları",
+    "intro": "Akışınızın hangi kaynaklardan geleceğini seçin ya da kendi kaynağınızı ekleyin.",
+    "predefined": "Hazır listeyi kullan",
+    "predefinedOn": "Akışınız hazır listeyi kullanıyor.",
+    "custom": "Kendi seçiminiz. Açık kaynak sayısı: {{count}}",
+    "loading": "Kaynaklar yükleniyor",
+    "error": "Kaynaklar yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "retry": "Tekrar dene",
+    "addedByYou": "Sizin eklediğiniz",
+    "addTitle": "Kaynak ekle",
+    "urlLabel": "Site veya akış adresi",
+    "urlPlaceholder": "https://ornek.com.tr",
+    "countryLabel": "Ülke kodu",
+    "countryPlaceholder": "TR",
+    "languageLabel": "Dil kodu (isteğe bağlı)",
+    "languagePlaceholder": "tr",
+    "add": "Kaynağı ekle",
+    "adding": "Ekleniyor…",
+    "added": "{{name}} eklendi ve akışınızda açık.",
+    "invalidCountry": "İki harfli bir ülke kodu girin, örneğin TR, DE veya US.",
+    "invalidLanguage": "tr, en veya de gibi bir dil kodu girin ya da boş bırakın.",
+    "addFailed": "Bu kaynak eklenemedi. Adresi kontrol edip tekrar deneyin.",
+    "noFeed": "Bu adreste bir haber akışı bulunamadı.",
+    "languageRequired": "Bu akış dilini belirtmiyor. Bir dil kodu girip tekrar deneyin.",
+    "rateLimited": "Çok fazla deneme yapıldı. Bir dakika bekleyip tekrar deneyin."
   },
   "story": {
     "loading": "Haber yükleniyor",
@@ -31,6 +60,7 @@
   },
   "settings": {
     "title": "Ayarlar",
-    "language": "Dil"
+    "language": "Dil",
+    "sources": "Haber kaynakları"
   }
 }

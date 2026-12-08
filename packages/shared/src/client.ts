@@ -1,15 +1,27 @@
+import type { z } from 'zod';
+
 import { ArticleDetailSchema, type ArticleDetail } from './article.ts';
 import { FeedPageSchema, feedSearchParams, type FeedPage, type FeedPageRequest } from './feed.ts';
+import {
+  SourceListSchema,
+  SourceSchema,
+  type AddSourceRequest,
+  type Source,
+  type SourceQuery,
+} from './source.ts';
 
 /** A request to the Unbiased API failed: a network error, an error status, or a bad body. */
 export class ApiError extends Error {
   /** HTTP status, or undefined when no valid response arrived. */
   readonly status: number | undefined;
+  /** The API's error code (`error` in the body, e.g. `no_feed`), when it sent one. */
+  readonly code: string | undefined;
 
-  constructor(message: string, status?: number, options?: { cause?: unknown }) {
+  constructor(message: string, status?: number, options?: { cause?: unknown; code?: string }) {
     super(message, options);
     this.name = 'ApiError';
     this.status = status;
+    this.code = options?.code;
   }
 }
 
@@ -24,6 +36,26 @@ export interface ApiClient {
   getFeed(request?: FeedPageRequest & { signal?: AbortSignal }): Promise<FeedPage>;
   /** One article with its source. A missing article throws ApiError with status 404. */
   getArticle(id: string, options?: { signal?: AbortSignal }): Promise<ArticleDetail>;
+  /** Sources, curated first, optionally narrowed to one country and/or language. */
+  getSources(query?: SourceQuery, options?: { signal?: AbortSignal }): Promise<Source[]>;
+  /**
+   * Add a source by feed or site URL. Returns the new source, or the existing one with the
+   * same site or feed. A rejected URL throws ApiError with the API's `code` (e.g. `no_feed`).
+   */
+  addSource(request: AddSourceRequest, options?: { signal?: AbortSignal }): Promise<Source>;
+}
+
+/** The `error` code of an API error body, if the body has one. */
+async function errorCode(response: Response): Promise<string | undefined> {
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') {
+      return body.error;
+    }
+  } catch {
+    // Not JSON: no code.
+  }
+  return undefined;
 }
 
 /** Typed client for the Unbiased REST API. Responses are validated with the shared schemas. */
@@ -32,17 +64,31 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
   // Read the global at call time, so polyfills and test doubles installed later are used.
   const fetchFn: typeof fetch = (input, init) => (customFetch ?? globalThis.fetch)(input, init);
 
-  async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
+  async function requestJson(
+    path: string,
+    { signal, body }: { signal?: AbortSignal; body?: unknown } = {},
+  ): Promise<unknown> {
     let response: Response;
     try {
-      response = await fetchFn(`${root}${path}`, {
-        headers: { accept: 'application/json' },
-        signal,
-      });
+      response = await fetchFn(
+        `${root}${path}`,
+        body === undefined
+          ? { headers: { accept: 'application/json' }, signal }
+          : {
+              method: 'POST',
+              headers: { accept: 'application/json', 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+              signal,
+            },
+      );
     } catch (cause) {
       throw new ApiError(`Network error for ${path}`, undefined, { cause });
     }
-    if (!response.ok) throw new ApiError(`${path} answered ${response.status}`, response.status);
+    if (!response.ok) {
+      throw new ApiError(`${path} answered ${response.status}`, response.status, {
+        code: await errorCode(response),
+      });
+    }
     try {
       return await response.json();
     } catch (cause) {
@@ -50,25 +96,38 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
     }
   }
 
+  function parse<T>(schema: z.ZodType<T>, body: unknown, path: string): T {
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      throw new ApiError(`${path} returned an unexpected body`, 200, { cause: parsed.error });
+    }
+    return parsed.data;
+  }
+
   return {
     async getFeed({ signal, ...request } = {}) {
       const query = feedSearchParams(request).toString();
-      const body = await getJson(query ? `/feed?${query}` : '/feed', signal);
-      const parsed = FeedPageSchema.safeParse(body);
-      if (!parsed.success) {
-        throw new ApiError('/feed returned an unexpected body', 200, { cause: parsed.error });
-      }
-      return parsed.data;
+      const path = query ? `/feed?${query}` : '/feed';
+      return parse(FeedPageSchema, await requestJson(path, { signal }), '/feed');
     },
 
     async getArticle(id, { signal } = {}) {
       const path = `/articles/${encodeURIComponent(id)}`;
-      const body = await getJson(path, signal);
-      const parsed = ArticleDetailSchema.safeParse(body);
-      if (!parsed.success) {
-        throw new ApiError(`${path} returned an unexpected body`, 200, { cause: parsed.error });
-      }
-      return parsed.data;
+      return parse(ArticleDetailSchema, await requestJson(path, { signal }), path);
+    },
+
+    async getSources(query = {}, { signal } = {}) {
+      const params = new URLSearchParams();
+      if (query.country) params.set('country', query.country);
+      if (query.language) params.set('language', query.language);
+      const qs = params.toString();
+      const body = await requestJson(qs ? `/sources?${qs}` : '/sources', { signal });
+      return parse(SourceListSchema, body, '/sources').sources;
+    },
+
+    async addSource(request, { signal } = {}) {
+      const body = await requestJson('/sources', { signal, body: request });
+      return parse(SourceSchema, body, '/sources');
     },
   };
 }
