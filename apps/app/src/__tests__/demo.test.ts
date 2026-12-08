@@ -1,4 +1,4 @@
-import { createApiClient } from '@unbiased/shared';
+import { createApiClient, FeedPageSchema } from '@unbiased/shared';
 
 import { resolveDemoMode } from '@/api/client';
 import { DEMO_ARTICLE_COUNT, DEMO_SOURCES, demoArticle, demoArticles, demoFetch } from '@/api/demo';
@@ -56,6 +56,29 @@ describe('demo feed', () => {
     const page = await get({ filter: { languages: ['tr'] }, limit: 50 });
     expect(page.items.length).toBeGreaterThan(0);
     expect(page.items.every((a) => a.language === 'tr' && a.country === 'TR')).toBe(true);
+  });
+
+  it('filters by country, returning only stories from the chosen countries', async () => {
+    const tr = await get({ filter: { countries: ['TR'] }, limit: 50 });
+    expect(tr.items.length).toBe(demoArticles.filter((a) => a.country === 'TR').length);
+    expect(tr.items.every((a) => a.country === 'TR')).toBe(true);
+    expect(tr.items.some((a) => a.title.startsWith('Merkez Bankası'))).toBe(true);
+
+    const eu = await get({ filter: { countries: ['DE', 'BE'] }, limit: 50 });
+    expect(eu.items.length).toBeGreaterThan(0);
+    expect(new Set(eu.items.map((a) => a.country))).toEqual(new Set(['DE', 'BE']));
+  });
+
+  it.each([
+    ['non-numeric', 'limit=abc&cursor=xyz'],
+    ['negative', 'limit=-5&cursor=-3'],
+    ['empty', 'limit=&cursor='],
+  ])('falls back to the default page for %s limit and cursor', async (_, query) => {
+    const response = demoFetch(`https://demo.invalid/feed?${query}`);
+    await jest.runAllTimersAsync();
+    const page = FeedPageSchema.parse(await (await response).json());
+    expect(page.items.map((a) => a.id)).toEqual(demoArticles.slice(0, 20).map((a) => a.id));
+    expect(page.nextCursor).toBe('20');
   });
 
   it('serves every listed story by id, with its source name', async () => {
