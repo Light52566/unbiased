@@ -20,3 +20,4 @@ sources:
     country: TR
     language: en
     owner: null
+    summary_only: true

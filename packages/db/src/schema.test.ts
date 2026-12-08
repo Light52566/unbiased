@@ -74,6 +74,20 @@ describe('fetch tables', () => {
     assert.ok(byName.get('country')?.notNull);
   });
 
+  it('give sources a summary_only flag that defaults to false', () => {
+    const column = getTableConfig(sources).columns.find((c) => c.name === 'summary_only');
+    assert.ok(column?.notNull);
+    assert.equal(column.default, false);
+  });
+
+  it('keep at most one article per content hash, with optional text', () => {
+    const { columns, indexes } = getTableConfig(articles);
+    const unique = indexes.find((i) => i.config.name === 'articles_content_hash_key');
+    assert.ok(unique?.config.unique);
+    const byName = new Map(columns.map((c) => [c.name, c]));
+    assert.equal(byName.get('text')?.notNull, false);
+  });
+
   it('keep one fetch state row per source', () => {
     const { columns } = getTableConfig(sourceFetchState);
     assert.ok(columns.find((c) => c.name === 'source_id')?.primary);

@@ -112,12 +112,31 @@ class FetchStore(Protocol):
         """Store items not seen before (by source and guid); return how many were new."""
         ...
 
+    async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
+        """Up to `limit` items not yet extracted, oldest fetch first, with their source."""
+        ...
+
+    async def mark_extracted(self, item: RawItem) -> None: ...
+
 
 @dataclass
 class MemoryFetchStore:
     sources: list[Source] = field(default_factory=list)
     states: dict[str, FetchState] = field(default_factory=dict)
     items: dict[tuple[str, str], RawItem] = field(default_factory=dict)
+    extracted: set[tuple[str, str]] = field(default_factory=set)
+
+    async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
+        by_id = {s.id: s for s in self.sources}
+        pending = [
+            (item, by_id[item.source_id])
+            for key, item in self.items.items()
+            if key not in self.extracted and item.source_id in by_id
+        ]
+        return pending[:limit]
+
+    async def mark_extracted(self, item: RawItem) -> None:
+        self.extracted.add((item.source_id, item.guid))
 
     async def list_sources(self) -> list[Source]:
         return list(self.sources)

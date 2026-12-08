@@ -1,9 +1,11 @@
 """Background job runner (arq on Redis).
 
 Run with: `uv run arq worker.jobs.WorkerSettings`.
-Pipeline jobs (extract, embed, score, cluster) are added here by later issues.
+Later pipeline jobs (embed, score, cluster) are added here by later issues.
 """
 
+import asyncio
+import logging
 from datetime import timedelta
 from typing import Any, ClassVar
 
@@ -13,12 +15,18 @@ from arq.cron import CronJob, cron
 from psycopg_pool import AsyncConnectionPool
 
 from worker.config import get_settings
-from worker.fetch import FeedFetcher, FetchStatus
-from worker.store import PostgresFetchStore
+from worker.extract import Extractor, ExtractStatus
+from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
+from worker.store import PostgresArticleStore, PostgresFetchStore
+
+log = logging.getLogger(__name__)
 
 #: Sources are due every 15 minutes at the earliest, so checking every 5 is enough.
 FETCH_EVERY_MINUTES = 5
 HTTP_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
+#: Items extracted per run. At 8 pages at once and a 20 s timeout this fits in the
+#: job's time limit even when every page is slow; the rest wait for the next run.
+EXTRACT_BATCH = 100
 
 
 async def ping(ctx: dict[str, Any]) -> str:
@@ -26,16 +34,52 @@ async def ping(ctx: dict[str, Any]) -> str:
     return "pong"
 
 
+async def extract_pending(
+    store: FetchStore,
+    extractor: Extractor,
+    *,
+    limit: int = EXTRACT_BATCH,
+    concurrency: int = 8,
+) -> dict[str, int]:
+    """Turn raw items that have not been extracted yet into articles.
+
+    An item is marked extracted only once its article (or the one it duplicates) is
+    stored, so items that fail are retried on the next run.
+    """
+    pending = await store.pending_items(limit)
+    gate = asyncio.Semaphore(concurrency)
+
+    async def extract(item: RawItem, source: Source) -> ExtractStatus:
+        async with gate:
+            result = await extractor.extract_item(item, source)
+            await store.mark_extracted(item)
+            return result.status
+
+    results = await asyncio.gather(*(extract(i, s) for i, s in pending), return_exceptions=True)
+    for (item, _), result in zip(pending, results, strict=True):
+        if isinstance(result, BaseException):
+            log.warning("extracting %s failed: %r", item.url, result)
+    return {
+        "new_articles": sum(r is ExtractStatus.NEW for r in results),
+        "duplicate_articles": sum(r is ExtractStatus.DUPLICATE for r in results),
+        "extract_failed": sum(isinstance(r, BaseException) for r in results),
+    }
+
+
 async def fetch_feeds(ctx: dict[str, Any]) -> dict[str, int]:
-    """Cron job: fetch every source whose next fetch time has come."""
+    """Cron job: fetch every source whose next fetch time has come, then extract new items."""
     fetcher: FeedFetcher = ctx["fetcher"]
     sources = await fetcher.store.list_sources()
     results = await fetcher.fetch_due(sources)
     ok = (FetchStatus.OK, FetchStatus.NOT_MODIFIED)
+    extracted = await extract_pending(
+        fetcher.store, ctx["extractor"], concurrency=fetcher.max_concurrency
+    )
     return {
         "fetched": len(results),
         "failed": sum(r.status not in ok for r in results),
         "new_items": sum(r.new_items for r in results),
+        **extracted,
     }
 
 
@@ -48,9 +92,12 @@ async def startup(ctx: dict[str, Any]) -> None:
     client = httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True)
     ctx["pool"], ctx["http"] = pool, client
     # One fetcher for the life of the worker keeps its robots.txt cache warm.
-    ctx["fetcher"] = FeedFetcher(
+    fetcher = FeedFetcher(
         client, PostgresFetchStore(pool), max_concurrency=settings.fetch_concurrency
     )
+    ctx["fetcher"] = fetcher
+    # Shares the fetcher's robots.txt cache for article pages.
+    ctx["extractor"] = Extractor(client, PostgresArticleStore(pool), allowed=fetcher.allowed)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:

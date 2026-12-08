@@ -52,6 +52,8 @@ export const sources = pgTable(
     /** Third-party ratings from the curated lists, each with its rater and URL. */
     priorRatings: jsonb('prior_ratings').$type<SourcePriorRating[]>().notNull().default([]),
     isCurated: boolean('is_curated').notNull().default(false),
+    /** Keep only the feed's title and summary, never the article's full text. */
+    summaryOnly: boolean('summary_only').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -101,10 +103,15 @@ export const rawItems = pgTable(
     country: char('country', { length: 2 }).notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
     fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+    /** When the extract step turned this item into an article (or matched a duplicate). */
+    extractedAt: timestamp('extracted_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('raw_items_source_guid_key').on(t.sourceId, t.guid),
     index('raw_items_published_idx').on(t.publishedAt),
+    index('raw_items_pending_idx')
+      .on(t.fetchedAt)
+      .where(sql`${t.extractedAt} IS NULL`),
     check('raw_items_country_check', sql`${t.country} ~ '^[A-Z]{2}$'`),
   ],
 );
@@ -119,6 +126,10 @@ export const articles = pgTable(
     url: text('url').notNull(),
     title: text('title').notNull(),
     summary: text('summary'),
+    /** Extracted full text; null for summary-only sources or when extraction failed. */
+    text: text('text'),
+    /** sha256 of the normalised body text (worker.extract.content_hash); duplicates share it. */
+    contentHash: text('content_hash'),
     /** Language the article is written in (may differ from its source's main language). */
     language: text('language').notNull(),
     /** ISO 3166-1 alpha-2 country the article is published for. */
@@ -130,6 +141,7 @@ export const articles = pgTable(
   },
   (t) => [
     uniqueIndex('articles_url_key').on(t.url),
+    uniqueIndex('articles_content_hash_key').on(t.contentHash),
     index('articles_source_published_idx').on(t.sourceId, t.publishedAt),
     index('articles_published_idx').on(t.publishedAt),
     index('articles_embedding_hnsw_idx').using('hnsw', t.embedding.op('vector_cosine_ops')),

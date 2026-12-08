@@ -16,6 +16,7 @@ sources:
     country: US # must match the file name
     language: en # BCP 47 tag of the publishing language (en, tr, pt-BR, …)
     owner: Example Holdings # owner or owning group, or null when unknown
+    summary_only: false # optional; true = store only the feed's title and summary, never full text
     prior_ratings: # optional; existing third-party ratings, always with where they came from
       - rater: Media Bias/Fact Check
         label: Left-Center # the rater's own label, verbatim
