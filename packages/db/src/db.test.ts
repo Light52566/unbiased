@@ -1,6 +1,9 @@
 // Integration tests against a real Postgres + pgvector (CI service, or the compose database).
 // Skipped when DATABASE_URL is not set.
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { fileURLToPath } from 'node:url';
@@ -128,6 +131,33 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
       assert.equal(tr?.priorRatings[0]?.rater, 'Örnek Medya Gözlemevi');
     } finally {
       await conn.db.delete(sources).where(inArray(sources.url, urls));
+    }
+  });
+
+  it('keeps one row when a list switches between spellings of a homepage', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sources-'));
+    const host = `respelled-${run}.example.com.tr`;
+    const list = (name: string, homepage: string) =>
+      `sources:\n  - { name: ${name}, homepage: "${homepage}", feed_url: null, kind: digital, country: TR, language: tr, owner: null }\n`;
+    try {
+      writeFileSync(join(dir, 'tr.yaml'), list('Örnek Haber', `https://${host}/`));
+      await seed(url, { sourcesDir: dir });
+      writeFileSync(
+        join(dir, 'tr.yaml'),
+        list('Örnek Haber Sitesi', `https://${host.toUpperCase()}:443`),
+      );
+      await seed(url, { sourcesDir: dir });
+      const rows = await conn.db
+        .select()
+        .from(sources)
+        .where(sql`lower(${sources.url}) LIKE ${`%${host}%`}`);
+      assert.deepEqual(
+        rows.map((r) => [r.url, r.name]),
+        [[`https://${host}/`, 'Örnek Haber Sitesi']],
+      );
+    } finally {
+      await conn.db.delete(sources).where(sql`lower(${sources.url}) LIKE ${`%${host}%`}`);
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

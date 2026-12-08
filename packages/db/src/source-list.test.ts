@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import { sourceRow } from './seed.ts';
 import {
   loadSourceLists,
+  normaliseHomepage,
   parseSourceList,
   SourceListError,
   sourceListJsonSchema,
@@ -99,6 +100,44 @@ describe('source lists', () => {
     const problems = validateSources(fixtures('duplicate'));
     assert.equal(problems.length, 1);
     assert.match(problems[0]!, /us\.yaml: \.sources\[1\]\.homepage: duplicate of us\.yaml/);
+  });
+
+  it('normalises homepage host case, default port and trailing slash', () => {
+    for (const spelling of [
+      'https://example.com',
+      'https://example.com/',
+      'https://EXAMPLE.com',
+      'https://example.com:443/',
+      'https://example.com//',
+    ]) {
+      assert.equal(normaliseHomepage(spelling), 'https://example.com/', spelling);
+    }
+    assert.equal(normaliseHomepage('http://Example.com:80/en/'), 'http://example.com/en');
+    assert.equal(normaliseHomepage('https://www.aa.com.tr/tr'), 'https://www.aa.com.tr/tr');
+    // Non-default ports and path case are kept.
+    assert.equal(normaliseHomepage('https://example.com:8443/EN'), 'https://example.com:8443/EN');
+    // Internationalised hosts match whatever their case.
+    assert.equal(
+      normaliseHomepage('https://ÖRNEK.example'),
+      normaliseHomepage('https://örnek.example/'),
+    );
+  });
+
+  it('rejects the same homepage spelled differently, within and across files', () => {
+    assert.deepEqual(validateSources(fixtures('respelled')), [
+      'tr.yaml: .sources[1].homepage: duplicate of tr.yaml: .sources[0] (https://ÖRNEK.example)',
+      'us.yaml: .sources[0].homepage: duplicate of tr.yaml: .sources[2] (https://Ornek-Gazete.Example.com.tr:443)',
+      'us.yaml: .sources[2].homepage: duplicate of us.yaml: .sources[1] (https://daily.example.com/news/)',
+    ]);
+  });
+
+  it('uses the normalised homepage as the sources row url', () => {
+    const [entry] = loadSourceLists(fixtures('valid'));
+    assert.equal(
+      sourceRow({ ...entry!, homepage: 'https://ORNEK-gazete.example.com.tr' }).url,
+      sourceRow(entry!).url,
+    );
+    assert.equal(sourceRow(entry!).url, 'https://ornek-gazete.example.com.tr/');
   });
 });
 

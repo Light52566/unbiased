@@ -1,0 +1,24 @@
+# Test fixture: the same homepages spelled differently (host case, trailing slash, default port).
+# Turkish on purpose: an internationalised host must match whatever its case.
+sources:
+  - name: Örnek Haber
+    homepage: https://örnek.example/
+    feed_url: null
+    kind: digital
+    country: TR
+    language: tr
+    owner: null
+  - name: Örnek Haber (büyük harf)
+    homepage: https://ÖRNEK.example
+    feed_url: null
+    kind: digital
+    country: TR
+    language: tr
+    owner: null
+  - name: Örnek Gazete
+    homepage: https://ornek-gazete.example.com.tr/
+    feed_url: null
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: null

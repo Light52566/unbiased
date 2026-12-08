@@ -1,0 +1,23 @@
+# Test fixture: respellings of homepages listed earlier, in this file and in tr.yaml.
+sources:
+  - name: Örnek Gazete (US edition)
+    homepage: https://Ornek-Gazete.Example.com.tr:443
+    feed_url: null
+    kind: newspaper
+    country: US
+    language: en
+    owner: null
+  - name: Example Daily News
+    homepage: https://daily.example.com/news
+    feed_url: null
+    kind: newspaper
+    country: US
+    language: en
+    owner: null
+  - name: Example Daily News (slash)
+    homepage: https://daily.example.com/news/
+    feed_url: null
+    kind: newspaper
+    country: US
+    language: en
+    owner: null
