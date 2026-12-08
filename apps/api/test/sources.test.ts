@@ -9,6 +9,7 @@ import {
   findFeedLinks,
   normalizeLanguage,
   readFeedMeta,
+  sameSite,
 } from '../src/sources/discover.js';
 import {
   createSafeFetcher,
@@ -152,6 +153,26 @@ describe('feed parsing', () => {
     expect(normalizeLanguage('tr_TR')).toBe('tr');
     expect(normalizeLanguage('english')).toBeNull();
     expect(normalizeLanguage(undefined)).toBeNull();
+  });
+});
+
+describe('sameSite', () => {
+  it('treats localhost as same-site only with itself', () => {
+    expect(sameSite('http://localhost:3000/', 'http://localhost/feed.xml')).toBe(true);
+    expect(sameSite('http://localhost/', 'https://news.example.com/rss')).toBe(false);
+    expect(sameSite('https://news.example.com/', 'http://localhost/rss')).toBe(false);
+  });
+
+  it('compares hosts with no registrable domain exactly', () => {
+    expect(sameSite('http://intranet/', 'http://intranet/rss')).toBe(true);
+    expect(sameSite('http://intranet/', 'http://wiki/rss')).toBe(false);
+    expect(sameSite('http://10.0.0.1/', 'http://10.0.0.1/rss')).toBe(true);
+    expect(sameSite('http://10.0.0.1/', 'http://10.0.0.2/rss')).toBe(false);
+  });
+
+  it('matches internationalized hosts on the same registrable domain', () => {
+    expect(sameSite('https://www.örnek.com.tr/', 'https://haber.örnek.com.tr/rss')).toBe(true);
+    expect(sameSite('https://www.örnek.com.tr/', 'https://haber.ornek.com.tr/rss')).toBe(false);
   });
 });
 
