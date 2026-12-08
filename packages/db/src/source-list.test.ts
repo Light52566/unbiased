@@ -48,6 +48,15 @@ describe('source lists', () => {
     assert.equal(sourceRow(loadSourceLists(fixtures('valid'))[1]!).summaryOnly, true);
   });
 
+  it('loads and maps a list with no prior ratings at all', () => {
+    const all = loadSourceLists(fixtures('no-ratings'));
+    assert.equal(all.length, 2);
+    for (const entry of all) {
+      assert.deepEqual(entry.prior_ratings, []);
+      assert.deepEqual(sourceRow(entry).priorRatings, []);
+    }
+  });
+
   it('reports every problem with file and path', () => {
     const problems = validateSources(fixtures('invalid'));
     const expected = [

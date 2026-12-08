@@ -27,6 +27,23 @@ sources:
 
 List each language edition of an outlet as its own entry with its own `homepage` and `language`.
 
+## Prior ratings are optional
+
+`prior_ratings` holds ratings from Media Bias/Fact Check, AllSides and similar raters
+(decision in #132). It is optional by design:
+
+- Leave it out (or `[]`) when no rater covers the outlet, or when you cannot cite the
+  rating. Most non-US outlets have none.
+- Every entry needs the rating page `url` and the date you actually read it (`retrieved`).
+  Never guess a label or a date; open the page.
+- Copy the rater's `label` verbatim. Only set `axis` when the rating clearly speaks to one
+  of our axes.
+- **Every consumer must treat a missing rating as a neutral prior.** The source-prior scorer
+  and anything else that reads `sources.prior_ratings` must work when the list is empty for
+  one source or for all of them. Deleting every `prior_ratings` entry, for example if a
+  rater's licence changes, must leave the app working, just with neutral priors. Re-running
+  the seed clears ratings that were removed from the YAML.
+
 ## Checks
 
 - `pnpm --filter @unbiased/db sources:validate` validates every file. It also runs in the
