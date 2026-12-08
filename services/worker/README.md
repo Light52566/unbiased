@@ -44,3 +44,9 @@ downloading it again. Clear it with `docker volume rm unbiased_hf-cache`. Outsid
 default cache (`~/.cache/huggingface`) is used unless you set `HF_HOME`.
 
 Env vars: `REDIS_URL`, `DATABASE_URL`, optional `HF_HOME` (see `/.env.example`).
+
+Postgres tests: tests that need Postgres are skipped when `DATABASE_URL` is unset. When it is
+set, `tests/conftest.py` creates a throwaway database on that server, applies the Drizzle
+migrations and drops it afterwards, so the role in `DATABASE_URL` needs the `CREATEDB`
+privilege (CI's role has it). If a local role lacks it, grant it as a superuser with
+`ALTER ROLE <role> CREATEDB;`.
