@@ -1,0 +1,27 @@
+# Checks every feed_url in data/sources/*.yaml from a GitHub runner and writes
+# a table to the job summary. Agent sandboxes can't reach news sites, so use
+# this run's summary when repairing the source lists. It never edits them.
+name: Check feeds
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "@unbiased/db^..." run --if-present build
+      - run: pnpm --filter @unbiased/db sources:check-feeds

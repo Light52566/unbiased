@@ -34,3 +34,7 @@ List each language edition of an outlet as its own entry with its own `homepage`
   `tr.yaml: .sources[3].language: Expected a BCP 47 language tag, e.g. "en", "tr" or "pt-BR"`.
 - `pnpm --filter @unbiased/db seed` upserts every entry into `sources` (with `is_curated = true`),
   matched on `homepage`. You can run it again safely.
+- `pnpm --filter @unbiased/db sources:check-feeds` fetches every `feed_url` and prints a table:
+  ok, redirected (update the URL to the final one), not a feed, or failed. Agent sandboxes
+  can't reach news sites, so run the **Check feeds** workflow (Actions tab, weekly and on
+  demand) and read its job summary instead.
