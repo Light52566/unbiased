@@ -71,6 +71,8 @@ class RawItem:
     language: str
     country: str
     published_at: datetime
+    #: Extract attempts that already failed transiently (see `FetchStore.defer_extract`).
+    extract_attempts: int = 0
 
 
 class FetchStatus(StrEnum):
@@ -120,10 +122,16 @@ class FetchStore(Protocol):
         ...
 
     async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
-        """Up to `limit` items not yet extracted, oldest fetch first, with their source."""
+        """Up to `limit` items not yet extracted and not deferred, oldest fetch first,
+        with their source."""
         ...
 
     async def mark_extracted(self, item: RawItem) -> None: ...
+
+    async def defer_extract(self, item: RawItem, delay: timedelta) -> None:
+        """Count a failed extract attempt and leave the item out of `pending_items`
+        until `delay` has passed."""
+        ...
 
 
 @dataclass
@@ -132,18 +140,28 @@ class MemoryFetchStore:
     states: dict[str, FetchState] = field(default_factory=dict)
     items: dict[tuple[str, str], RawItem] = field(default_factory=dict)
     extracted: set[tuple[str, str]] = field(default_factory=set)
+    #: (failed attempts, next attempt time) per deferred item.
+    deferred: dict[tuple[str, str], tuple[int, datetime]] = field(default_factory=dict)
 
     async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
         by_id = {s.id: s for s in self.sources}
-        pending = [
-            (item, by_id[item.source_id])
-            for key, item in self.items.items()
-            if key not in self.extracted and item.source_id in by_id
-        ]
+        now = datetime.now(UTC)
+        pending = []
+        for key, item in self.items.items():
+            if key in self.extracted or item.source_id not in by_id:
+                continue
+            attempts, due = self.deferred.get(key, (0, now))
+            if due <= now:
+                pending.append((replace(item, extract_attempts=attempts), by_id[item.source_id]))
         return pending[:limit]
 
     async def mark_extracted(self, item: RawItem) -> None:
         self.extracted.add((item.source_id, item.guid))
+
+    async def defer_extract(self, item: RawItem, delay: timedelta) -> None:
+        key = (item.source_id, item.guid)
+        attempts, _ = self.deferred.get(key, (0, None))
+        self.deferred[key] = (attempts + 1, datetime.now(UTC) + delay)
 
     async def list_sources(self) -> list[Source]:
         return list(self.sources)

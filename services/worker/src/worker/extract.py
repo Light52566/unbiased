@@ -4,6 +4,8 @@
   (`Source.summary_only` is false) and robots.txt lets us fetch the page.
   Otherwise the article keeps just the feed's title and summary. Pages are only
   fetched from public addresses, checked on every redirect hop (see `netguard`).
+  A timeout, network error, 5xx or 429 raises `PageFetchError` instead, so the
+  item can be retried rather than stored without text.
 - Language is detected from the text with py3langid. Short or ambiguous text falls
   back to the language the feed declared.
 - The URL is canonicalised (the page's `<link rel="canonical">` when present and on
@@ -204,6 +206,19 @@ def build_article(item: RawItem, page: Extracted | None) -> Article:
     )
 
 
+class PageFetchError(Exception):
+    """The article page could not be fetched for a reason that may pass on retry:
+    a timeout or network error, or a 408, 425, 429 or 5xx response."""
+
+
+#: 4xx statuses that mean "try again later" rather than "this page is gone".
+_TRANSIENT_4XX = frozenset({408, 425, 429})
+
+
+def is_transient_status(status: int) -> bool:
+    return status >= 500 or status in _TRANSIENT_4XX
+
+
 class Extractor:
     def __init__(
         self,
@@ -224,8 +239,24 @@ class Extractor:
         self.user_agent = user_agent
         self.resolve = resolve
 
-    async def extract_item(self, item: RawItem, source: Source) -> ExtractResult:
-        page = None if source.summary_only else await self._page(item.url)
+    async def extract_item(
+        self, item: RawItem, source: Source, *, retry_transient: bool = True
+    ) -> ExtractResult:
+        """Store the article for `item`, with full text when the page can be used.
+
+        A permanent page failure (robots.txt block, 404, no article text) keeps the
+        feed's title and summary. A transient one (see `PageFetchError`) raises, so the
+        caller can retry later, unless `retry_transient` is false: then it falls back
+        to the summary as well.
+        """
+        page = None
+        if not source.summary_only:
+            try:
+                page = await self._page(item.url)
+            except PageFetchError as exc:
+                if retry_transient:
+                    raise
+                log.warning("giving up on page %s, keeping the summary: %s", item.url, exc)
         article = build_article(item, page)
         existing = await self.store.add(article)
         if existing:
@@ -253,6 +284,8 @@ class Extractor:
                 response = await self.client.get(
                     url, headers={"User-Agent": self.user_agent}, follow_redirects=False
                 )
+            except httpx.TransportError as exc:
+                raise PageFetchError(f"{type(exc).__name__} fetching {url}") from exc
             except httpx.HTTPError:
                 return None
             if response.next_request is None:
@@ -260,6 +293,8 @@ class Extractor:
             url = str(response.next_request.url)
         else:
             return None
+        if is_transient_status(response.status_code):
+            raise PageFetchError(f"HTTP {response.status_code} from {url}")
         if not response.is_success:
             return None
         return extract_html(response.content, str(response.url))
