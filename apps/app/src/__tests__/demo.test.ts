@@ -30,7 +30,8 @@ describe('demo mode', () => {
 });
 
 describe('demo feed', () => {
-  jest.useFakeTimers();
+  beforeAll(() => jest.useFakeTimers());
+  afterAll(() => jest.useRealTimers());
   const client = createApiClient({ baseUrl: 'https://demo.invalid', fetch: demoFetch });
   const get = async (request: Parameters<typeof client.getFeed>[0]) => {
     const page = client.getFeed(request);
