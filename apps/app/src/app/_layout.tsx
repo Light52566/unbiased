@@ -31,7 +31,12 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen
             name="settings"
-            options={{ headerShown: true, title: t('settings.title') }}
+            options={{
+              headerShown: true,
+              title: t('settings.title'),
+              // Without this iOS labels the back button with the route group, "(tabs)".
+              headerBackButtonDisplayMode: 'minimal',
+            }}
           />
         </Stack>
         <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
