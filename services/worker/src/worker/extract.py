@@ -2,7 +2,8 @@
 
 - Full text is extracted with trafilatura, but only when the source allows it
   (`Source.summary_only` is false) and robots.txt lets us fetch the page.
-  Otherwise the article keeps just the feed's title and summary.
+  Otherwise the article keeps just the feed's title and summary. Pages are only
+  fetched from public addresses, checked on every redirect hop (see `netguard`).
 - Language is detected from the text with py3langid. Short or ambiguous text falls
   back to the language the feed declared.
 - The URL is canonicalised (the page's `<link rel="canonical">` when present, then
@@ -15,6 +16,7 @@ Storage is behind the `ArticleStore` protocol; `MemoryArticleStore` is used in t
 """
 
 import hashlib
+import logging
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable
@@ -31,6 +33,12 @@ from py3langid.langid import MODEL_FILE, LanguageIdentifier
 from trafilatura.settings import Document
 
 from worker.fetch import USER_AGENT, RawItem, Source
+from worker.netguard import BlockedURL, Resolver, check_public_url, system_resolver
+
+log = logging.getLogger(__name__)
+
+#: Article pages may redirect this many times; each hop gets the public-address check.
+MAX_REDIRECTS = 5
 
 #: Below this probability the detected language is ignored in favour of the feed's.
 MIN_LANGUAGE_CONFIDENCE = 0.8
@@ -187,12 +195,17 @@ class Extractor:
         *,
         allowed: Callable[[str], Awaitable[bool]],
         user_agent: str = USER_AGENT,
+        resolve: Resolver = system_resolver,
     ) -> None:
-        """`allowed` says whether robots.txt lets us fetch a URL (see `FeedFetcher.allowed`)."""
+        """`allowed` says whether robots.txt lets us fetch a URL (see `FeedFetcher.allowed`).
+
+        `resolve` looks up host addresses for the public-address check (see `netguard`).
+        """
         self.client = client
         self.store = store
         self.allowed = allowed
         self.user_agent = user_agent
+        self.resolve = resolve
 
     async def extract_item(self, item: RawItem, source: Source) -> ExtractResult:
         page = None if source.summary_only else await self._page(item.url)
@@ -203,13 +216,32 @@ class Extractor:
         return ExtractResult(ExtractStatus.NEW, article)
 
     async def _page(self, url: str) -> Extracted | None:
+        # Feed URLs are untrusted: check the address before anything is fetched from
+        # the host, including its robots.txt, and again on every redirect hop.
+        try:
+            await check_public_url(url, self.resolve)
+        except BlockedURL as exc:
+            log.warning("not fetching %s: %s", url, exc)
+            return None
         if not await self.allowed(url):
             return None
-        try:
-            response = await self.client.get(
-                url, headers={"User-Agent": self.user_agent}, follow_redirects=True
-            )
-        except httpx.HTTPError:
+        for hop in range(MAX_REDIRECTS + 1):
+            if hop:
+                try:
+                    await check_public_url(url, self.resolve)
+                except BlockedURL as exc:
+                    log.warning("not following redirect to %s: %s", url, exc)
+                    return None
+            try:
+                response = await self.client.get(
+                    url, headers={"User-Agent": self.user_agent}, follow_redirects=False
+                )
+            except httpx.HTTPError:
+                return None
+            if response.next_request is None:
+                break
+            url = str(response.next_request.url)
+        else:
             return None
         if not response.is_success:
             return None

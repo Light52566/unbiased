@@ -89,10 +89,15 @@ def backend(request: pytest.FixtureRequest) -> Backend:
     return Backend(PostgresFetchStore(pool), PostgresArticleStore(pool), pool)
 
 
+async def public_resolve(host: str, port: int) -> list[str]:
+    """Fake DNS: the *.example hosts have no real records."""
+    return ["93.184.216.34"]
+
+
 def job_context(backend: Backend, handle: Any) -> tuple[dict[str, Any], FeedFetcher]:
     client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
     fetcher = FeedFetcher(client, backend.store, clock=lambda: NOW)
-    extractor = Extractor(client, backend.articles, allowed=fetcher.allowed)
+    extractor = Extractor(client, backend.articles, allowed=fetcher.allowed, resolve=public_resolve)
     return {"fetcher": fetcher, "extractor": extractor}, fetcher
 
 
