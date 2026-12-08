@@ -47,6 +47,10 @@ export default function SourcesScreen() {
 
   const listed = pickerSources(sources.data ?? [], prefs);
   const visibleIds = listed.map((s) => s.id);
+  // Until the saved choice is read, a switch shows the default, not the reader's. Without
+  // GET /sources, `visibleIds` holds only the reader's own sources, so a toggle would save
+  // a choice that drops every curated one.
+  const canToggle = loaded && sources.data !== undefined;
 
   const text = { color: colors.text, fontSize: fontSize.md };
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
@@ -187,11 +191,10 @@ export default function SourcesScreen() {
       <Switch
         accessibilityLabel={item.name}
         value={isSelected(prefs, item.id, defaults)}
-        // Until the saved choice is read, a switch shows the default, not the reader's.
-        disabled={!loaded}
-        onValueChange={() =>
-          updateSourcePrefs((p) => toggleSource(p, item.id, visibleIds, defaults))
-        }
+        disabled={!canToggle}
+        onValueChange={() => {
+          if (canToggle) updateSourcePrefs((p) => toggleSource(p, item.id, visibleIds, defaults));
+        }}
       />
     </View>
   );

@@ -120,6 +120,31 @@ describe('Source picker', () => {
     expect(screen.getByRole('switch', { name: 'Sample Daily' }).props.value).toBe(false);
   });
 
+  it('when GET /sources fails, keeps the saved choice and offers a retry', async () => {
+    await save({ selectedIds: null, custom: [added] });
+    const fetchMock = mockApi();
+    let sourcesDown = true;
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith(`${apiBaseUrl}/sources`) && sourcesDown) {
+        throw new TypeError('fetch failed');
+      }
+      return answer(url, init);
+    });
+    await renderRouter(routes, { initialUrl: '/sources' });
+
+    expect(await screen.findByText(en.sources.error, {}, { timeout: 5000 })).toBeTruthy();
+    const ownSwitch = screen.getByRole('switch', { name: 'Yeni Gazete' });
+    await fireEvent(ownSwitch, 'valueChange', false);
+    expect(await saved()).toEqual({ selectedIds: null, custom: [added] });
+    expect(ownSwitch.props.disabled).toBe(true);
+
+    sourcesDown = false;
+    await fireEvent.press(screen.getByRole('button', { name: en.sources.retry }));
+    expect(await screen.findByText('Örnek Haber')).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Yeni Gazete' }).props.disabled).toBe(false);
+  });
+
   it('going back to the predefined list switches everything on again', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/sources' });
