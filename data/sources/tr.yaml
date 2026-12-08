@@ -1,0 +1,117 @@
+# yaml-language-server: $schema=./schema.json
+#
+# Türkiye starter sources (issue #15).
+#
+# The main split in Turkish media is government-aligned vs opposition, and it follows
+# ownership (bias research, "Launch regions"). The `owner` field records the group so
+# the split can be traced; the comment on each block says which side of the split the
+# outlet is usually placed on. That placement is a curation note for reviewers, not a
+# score: scores come from the scorer, and third-party ratings go in `prior_ratings`
+# only with a citable URL.
+#
+# Language editions of the same outlet are separate entries (see README.md).
+sources:
+  # ── Government-aligned ────────────────────────────────────────────────────────────
+  - name: Sabah
+    homepage: https://www.sabah.com.tr/
+    feed_url: https://www.sabah.com.tr/rss/anasayfa.xml
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: Turkuvaz Medya Grubu
+  - name: Daily Sabah
+    homepage: https://www.dailysabah.com/
+    feed_url: https://www.dailysabah.com/rssFeed/10
+    kind: newspaper
+    country: TR
+    language: en
+    owner: Turkuvaz Medya Grubu
+  - name: Hürriyet
+    homepage: https://www.hurriyet.com.tr/
+    feed_url: https://www.hurriyet.com.tr/rss/anasayfa
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: Demirören Medya
+  - name: Hürriyet Daily News
+    homepage: https://www.hurriyetdailynews.com/
+    feed_url: https://www.hurriyetdailynews.com/rss
+    kind: newspaper
+    country: TR
+    language: en
+    owner: Demirören Medya
+  - name: Yeni Şafak
+    homepage: https://www.yenisafak.com/
+    feed_url: https://www.yenisafak.com/rss
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: Albayrak Grubu
+  - name: TRT Haber
+    homepage: https://www.trthaber.com/
+    feed_url: https://www.trthaber.com/sondakika.rss
+    kind: public_broadcaster
+    country: TR
+    language: tr
+    owner: Türkiye Radyo ve Televizyon Kurumu (TRT)
+  - name: Anadolu Ajansı
+    homepage: https://www.aa.com.tr/tr
+    feed_url: https://www.aa.com.tr/tr/rss/default?cat=guncel
+    kind: news_agency
+    country: TR
+    language: tr
+    owner: Anadolu Ajansı (state-owned)
+  - name: Anadolu Agency
+    homepage: https://www.aa.com.tr/en
+    feed_url: https://www.aa.com.tr/en/rss/default?cat=guncel
+    kind: news_agency
+    country: TR
+    language: en
+    owner: Anadolu Ajansı (state-owned)
+
+  # ── Opposition / independent ──────────────────────────────────────────────────────
+  - name: Sözcü
+    homepage: https://www.sozcu.com.tr/
+    feed_url: https://www.sozcu.com.tr/feeds-rss-category-sozcu
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: Sözcü Gazetecilik
+  - name: Cumhuriyet
+    homepage: https://www.cumhuriyet.com.tr/
+    feed_url: https://www.cumhuriyet.com.tr/rss/son_dakika.xml
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: Cumhuriyet Vakfı
+  - name: BirGün
+    homepage: https://www.birgun.net/
+    feed_url: https://www.birgun.net/rss/home
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: BirGün Yayıncılık (independent)
+  - name: T24
+    homepage: https://t24.com.tr/
+    feed_url: https://t24.com.tr/rss
+    kind: digital
+    country: TR
+    language: tr
+    owner: T24 (independent)
+  - name: Medyascope
+    homepage: https://medyascope.tv/
+    feed_url: https://medyascope.tv/feed/
+    kind: digital
+    country: TR
+    language: tr
+    owner: Medyascope (independent)
+  # English-language opposition outlet published from Stockholm by exiled Turkish
+  # journalists; often described as close to the Gülen movement. Kept for an English
+  # opposition voice; reviewers may want to swap or add an alternative.
+  - name: Turkish Minute
+    homepage: https://www.turkishminute.com/
+    feed_url: https://www.turkishminute.com/feed/
+    kind: digital
+    country: TR
+    language: en
+    owner: Turkish Minute (independent)
