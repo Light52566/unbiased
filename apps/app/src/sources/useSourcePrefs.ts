@@ -20,15 +20,19 @@ function set(next: State) {
 
 /** Read the saved choice once per app start. Later calls return the same promise. */
 export function loadSourcePrefs(): Promise<void> {
-  loading ??= readStored().then((text) => {
-    // A change made while loading wins over what was on disk.
-    if (!state.loaded) set({ loaded: true, prefs: parsePrefs(text) });
-  });
+  loading ??= readStored().then((text) => set({ loaded: true, prefs: parsePrefs(text) }));
   return loading;
 }
 
-/** Apply a change and save it. */
+/**
+ * Apply a change and save it. A change made before the saved choice has loaded waits for
+ * it and applies on top, so it never overwrites what was on disk.
+ */
 export function updateSourcePrefs(change: (prefs: SourcePrefs) => SourcePrefs) {
+  if (!state.loaded) {
+    void loadSourcePrefs().then(() => updateSourcePrefs(change));
+    return;
+  }
   const prefs = change(state.prefs);
   set({ loaded: true, prefs });
   void writeStored(JSON.stringify(prefs));

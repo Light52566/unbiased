@@ -37,7 +37,7 @@ function addErrorKey(error: unknown) {
 export default function SourcesScreen() {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
-  const { prefs, sources, defaults } = useDefaultSources();
+  const { loaded, prefs, sources, defaults } = useDefaultSources();
   const add = useAddSource();
 
   const [url, setUrl] = useState('');
@@ -187,6 +187,8 @@ export default function SourcesScreen() {
       <Switch
         accessibilityLabel={item.name}
         value={isSelected(prefs, item.id, defaults)}
+        // Until the saved choice is read, a switch shows the default, not the reader's.
+        disabled={!loaded}
         onValueChange={() =>
           updateSourcePrefs((p) => toggleSource(p, item.id, visibleIds, defaults))
         }
