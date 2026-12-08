@@ -21,13 +21,16 @@ export interface FeedCheck {
   finalUrl: string | null;
 }
 
-/** True when the body starts like an RSS, RDF or Atom document. */
+/**
+ * True when the body starts like an RSS, RDF or Atom document, or like a (news)
+ * sitemap or sitemap index, which the worker also ingests (#131).
+ */
 export function looksLikeFeed(body: string): boolean {
   const head = body
     .replace(/^\uFEFF/, '')
     .slice(0, 2048)
     .toLowerCase();
-  return /<(rss|feed|rdf:rdf)[\s>]/.test(head);
+  return /<(rss|feed|rdf:rdf|urlset|sitemapindex)[\s>]/.test(head);
 }
 
 export function classify(
