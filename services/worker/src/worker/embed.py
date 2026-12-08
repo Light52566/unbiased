@@ -8,6 +8,7 @@ re-embeds every article on later runs.
 
 import asyncio
 import logging
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -95,16 +96,45 @@ class BgeM3Embedder:
         return [[float(x) for x in v] for v in vectors]
 
 
+def _valid(vector: Sequence[float]) -> bool:
+    return len(vector) == DIMENSIONS and all(math.isfinite(x) for x in vector)
+
+
+async def _embed(embedder: Embedder, items: Sequence[EmbedItem]) -> list[list[float]]:
+    # The model runs in a thread so the event loop (other jobs, health) stays responsive.
+    return await asyncio.to_thread(embedder.embed, [embed_input(i) for i in items])
+
+
 async def embed_pending(store: EmbedStore, embedder: Embedder, *, limit: int) -> int:
-    """Embed up to `limit` pending articles; return how many were stored."""
+    """Embed up to `limit` pending articles; return how many were stored.
+
+    A bad vector (wrong size or non-finite values) is logged with its article id and
+    skipped, so one bad item cannot stop the rest of the batch from being saved. If the
+    embedder returns the wrong number of vectors, they cannot be matched to articles, so
+    each article is embedded on its own instead.
+    """
     items = await store.pending_embeddings(embedder.version, limit)
     if not items:
         return 0
-    # The model runs in a thread so the event loop (other jobs, health) stays responsive.
-    vectors = await asyncio.to_thread(embedder.embed, [embed_input(i) for i in items])
-    if len(vectors) != len(items) or any(len(v) != DIMENSIONS for v in vectors):
-        raise ValueError(f"{embedder.version} returned vectors of the wrong count or size")
-    await store.save_embeddings(
-        embedder.version, [(i.id, v) for i, v in zip(items, vectors, strict=True)]
-    )
-    return len(items)
+    vectors: list[list[float] | None] = list(await _embed(embedder, items))
+    if len(vectors) != len(items):
+        log.error(
+            "%s returned %d vectors for %d articles; embedding one at a time",
+            embedder.version, len(vectors), len(items),
+        )  # fmt: skip
+        vectors = []
+        for i in items:
+            one = await _embed(embedder, [i])
+            vectors.append(one[0] if len(one) == 1 else None)
+    good: list[tuple[str, list[float]]] = []
+    for i, v in zip(items, vectors, strict=True):
+        if v is not None and _valid(v):
+            good.append((i.id, v))
+        else:
+            log.error(
+                "skipping article %s: %s returned a bad vector (size %s, want %d)",
+                i.id, embedder.version, None if v is None else len(v), DIMENSIONS,
+            )  # fmt: skip
+    if good:
+        await store.save_embeddings(embedder.version, good)
+    return len(good)

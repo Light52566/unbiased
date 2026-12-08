@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=./schema.json
+#
+# Germany starter sources (issue #14, EU launch).
+#
+# Ordered roughly left to right by widely cited placement. The groupings are curation
+# notes for reviewers, not scores; prior_ratings stay empty until each rating can be
+# recorded with its URL and retrieval date.
+#
+# Language editions of the same outlet are separate entries (see README.md).
+sources:
+  # ── Left / centre-left ────────────────────────────────────────────────────────────
+  - name: taz
+    homepage: https://taz.de/
+    feed_url: https://taz.de/!p4608;rss/
+    kind: newspaper
+    country: DE
+    language: de
+    owner: taz Verlagsgenossenschaft (reader cooperative)
+  - name: Der Spiegel
+    homepage: https://www.spiegel.de/
+    feed_url: https://www.spiegel.de/schlagzeilen/index.rss
+    kind: magazine
+    country: DE
+    language: de
+    owner: SPIEGEL-Gruppe (employee KG, Augstein heirs, Gruner + Jahr)
+  - name: Süddeutsche Zeitung
+    homepage: https://www.sueddeutsche.de/
+    feed_url: https://rss.sueddeutsche.de/rss/Topthemen
+    kind: newspaper
+    country: DE
+    language: de
+    owner: Südwestdeutsche Medien Holding
+
+  # ── Centre / public service ───────────────────────────────────────────────────────
+  - name: tagesschau
+    homepage: https://www.tagesschau.de/
+    feed_url: https://www.tagesschau.de/xml/rss2/
+    kind: public_broadcaster
+    country: DE
+    language: de
+    owner: ARD (public broadcaster)
+  - name: DW
+    homepage: https://www.dw.com/en/
+    feed_url: https://rss.dw.com/rdf/rss-en-all
+    kind: public_broadcaster
+    country: DE
+    language: en
+    owner: Deutsche Welle (federally funded public broadcaster)
+
+  # ── Centre-right / right ──────────────────────────────────────────────────────────
+  - name: Frankfurter Allgemeine Zeitung
+    homepage: https://www.faz.net/
+    feed_url: https://www.faz.net/rss/aktuell/
+    kind: newspaper
+    country: DE
+    language: de
+    owner: FAZIT-Stiftung
+  - name: Die Welt
+    homepage: https://www.welt.de/
+    feed_url: https://www.welt.de/feeds/latest.rss
+    kind: newspaper
+    country: DE
+    language: de
+    owner: Axel Springer

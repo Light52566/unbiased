@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,6 +13,7 @@ from worker.fetch import (
     FetchState,
     FetchStatus,
     MemoryFetchStore,
+    RawItem,
     Source,
     backoff,
 )
@@ -277,6 +278,68 @@ async def test_fetch_due_runs_a_bounded_number_of_fetches_at_once() -> None:
     assert [r.source_id for r in results] == [s.id for s in sources]
     assert all(r.status is FetchStatus.OK for r in results)
     assert peak == 3
+
+
+class FailingStore(MemoryFetchStore):
+    """Raises an unexpected (non-HTTP) error for one source, like a lost DB connection."""
+
+    def __init__(self, failing_id: str, method: str) -> None:
+        super().__init__()
+        self.failing_id, self.method = failing_id, method
+
+    async def add_items(self, items: Sequence[RawItem]) -> int:
+        if self.method == "add_items" and any(i.source_id == self.failing_id for i in items):
+            raise RuntimeError("database connection lost")
+        return await super().add_items(items)
+
+    async def save_state(self, source_id: str, state: FetchState) -> None:
+        if self.method == "save_state" and source_id == self.failing_id:
+            raise RuntimeError("database connection lost")
+        await super().save_state(source_id, state)
+
+
+def two_feeds() -> Server:
+    return Server({EN.feed_url: feed("en_rss.xml"), TR.feed_url: feed("tr_atom.xml")})
+
+
+async def test_fetch_due_isolates_an_unexpected_error_in_one_source(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = FailingStore("tr", "add_items")
+    store.states["tr"] = FetchState(etag='"old"', consecutive_failures=1)
+    results = await make_fetcher(two_feeds(), store, [NOW]).fetch_due([TR, EN])
+
+    by_id = {r.source_id: r for r in results}
+    assert [r.source_id for r in results] == ["tr", "en"]
+    assert by_id["en"].status is FetchStatus.OK
+    assert by_id["en"].new_items == 2
+    assert store.states["en"] == by_id["en"].state
+
+    failed = by_id["tr"]
+    assert failed.status is FetchStatus.UNEXPECTED_ERROR
+    assert failed.new_items == 0
+    assert "database connection lost" in (failed.state.last_error or "")
+    assert failed.state.consecutive_failures == 2
+    assert failed.state.next_fetch_at == NOW + timedelta(minutes=120)
+    assert failed.state.etag == '"old"'
+    assert store.states["tr"] == failed.state
+    assert "source tr" in caplog.text
+    assert "database connection lost" in caplog.text
+
+
+async def test_fetch_due_survives_a_failure_to_save_state(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = FailingStore("tr", "save_state")
+    results = await make_fetcher(two_feeds(), store, [NOW]).fetch_due([EN, TR])
+
+    by_id = {r.source_id: r for r in results}
+    assert by_id["en"].status is FetchStatus.OK
+    assert store.states["en"] == by_id["en"].state
+    assert by_id["tr"].status is FetchStatus.UNEXPECTED_ERROR
+    assert by_id["tr"].state.consecutive_failures == 1
+    assert "tr" not in store.states
+    assert "could not record failure" in caplog.text
 
 
 def test_max_concurrency_must_be_positive() -> None:

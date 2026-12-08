@@ -1,5 +1,6 @@
 import type { ArticleDetail } from '@unbiased/shared';
 import { formatPublishedAt } from '@unbiased/ui';
+import type * as ExpoRouter from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { Linking } from 'react-native';
 
@@ -14,6 +15,17 @@ import { makeArticle, mockFeedPages } from '@/test-utils/mockFeed';
 jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
 }));
+
+// The router keeps the path segment for `/story/1?id=2`, so tests that need an array
+// or empty `id` (as a hand-built or shared URL could give) set it here.
+const mockParams: { override?: Record<string, unknown> } = {};
+jest.mock('expo-router', () => {
+  const actual = jest.requireActual<typeof ExpoRouter>('expo-router');
+  return {
+    ...actual,
+    useLocalSearchParams: () => mockParams.override ?? actual.useLocalSearchParams(),
+  };
+});
 
 const routes = {
   _layout: RootLayout,
@@ -155,6 +167,51 @@ describe('Story screen', () => {
     const date = formatPublishedAt('2026-12-07T09:00:00.000Z', 'tr');
     expect(screen.getByText(`Örnek Haber · ${date}`)).toBeTruthy();
     expect(screen.getByText('Örnek Haber sitesinde oku')).toBeTruthy();
+  });
+
+  it('loads the first id when the URL repeats the id param', async () => {
+    const fetchMock = mockArticle(makeDetail(1));
+    await renderRouter(routes, { initialUrl: `${storyUrl(1)}?id=${makeArticle(2).id}` });
+
+    expect(await screen.findByText('Summary 1')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBaseUrl}/articles/${makeArticle(1).id}`);
+  });
+
+  describe('when the router hands over an array or empty id', () => {
+    afterEach(() => {
+      mockParams.override = undefined;
+    });
+
+    it('loads the first id of an array', async () => {
+      mockParams.override = { id: [makeArticle(1).id, makeArticle(2).id] };
+      const fetchMock = mockArticle(makeDetail(1));
+      await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+      expect(await screen.findByText('Summary 1')).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBaseUrl}/articles/${makeArticle(1).id}`);
+    });
+
+    it.each([[['', 'x']], [[]], ['  ']])('shows not-found without fetching for %j', async (id) => {
+      mockParams.override = { id };
+      const fetchMock = mockArticle(makeDetail(1));
+      await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+      expect(await screen.findByText(en.notFound)).toBeTruthy();
+      expect(screen.queryByText(en.retry)).toBeNull();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('shows Turkish not-found for an empty id', async () => {
+      await act(() => setLocale('tr'));
+      mockParams.override = { id: '' };
+      const fetchMock = mockArticle(makeDetail(1));
+      await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+      expect(await screen.findByText(tr.notFound)).toBeTruthy();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   it('shows Turkish not-found and error strings', async () => {

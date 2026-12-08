@@ -17,7 +17,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from worker.config import get_settings
 from worker.embed import BgeM3Embedder, Embedder, embed_pending
-from worker.extract import Extractor, ExtractStatus
+from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.store import PostgresArticleStore, PostgresEmbedStore, PostgresFetchStore
 
@@ -31,6 +31,10 @@ HTTP_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 EXTRACT_BATCH = 100
 #: Articles embedded per run; title + lead on CPU fits well inside the time limit.
 EMBED_BATCH = 128
+#: A page that fails transiently is retried after 10, 20, 40 and 80 minutes; the
+#: fifth attempt gives up on the page and keeps the feed's title and summary.
+EXTRACT_RETRY_DELAY = timedelta(minutes=10)
+MAX_EXTRACT_ATTEMPTS = 5
 
 
 async def ping(ctx: dict[str, Any]) -> str:
@@ -44,18 +48,27 @@ async def extract_pending(
     *,
     limit: int = EXTRACT_BATCH,
     concurrency: int = 8,
+    retry_delay: timedelta = EXTRACT_RETRY_DELAY,
 ) -> dict[str, int]:
     """Turn raw items that have not been extracted yet into articles.
 
     An item is marked extracted only once its article (or the one it duplicates) is
-    stored, so items that fail are retried on the next run.
+    stored, so items that fail are retried on the next run. A transient page failure
+    (timeout, 5xx, 429) defers the item by `retry_delay`, doubling per attempt; the
+    last of `MAX_EXTRACT_ATTEMPTS` keeps the feed summary instead.
     """
     pending = await store.pending_items(limit)
     gate = asyncio.Semaphore(concurrency)
 
-    async def extract(item: RawItem, source: Source) -> ExtractStatus:
+    async def extract(item: RawItem, source: Source) -> ExtractStatus | None:
         async with gate:
-            result = await extractor.extract_item(item, source)
+            retry = item.extract_attempts + 1 < MAX_EXTRACT_ATTEMPTS
+            try:
+                result = await extractor.extract_item(item, source, retry_transient=retry)
+            except PageFetchError as exc:
+                log.info("extracting %s deferred: %s", item.url, exc)
+                await store.defer_extract(item, retry_delay * 2**item.extract_attempts)
+                return None
             await store.mark_extracted(item)
             return result.status
 
@@ -66,6 +79,7 @@ async def extract_pending(
     return {
         "new_articles": sum(r is ExtractStatus.NEW for r in results),
         "duplicate_articles": sum(r is ExtractStatus.DUPLICATE for r in results),
+        "extract_deferred": sum(r is None for r in results),
         "extract_failed": sum(isinstance(r, BaseException) for r in results),
     }
 

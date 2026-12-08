@@ -105,6 +105,10 @@ export const rawItems = pgTable(
     fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
     /** When the extract step turned this item into an article (or matched a duplicate). */
     extractedAt: timestamp('extracted_at', { withTimezone: true }),
+    /** Extract attempts that failed transiently (timeout, 5xx, 429) and will be retried. */
+    extractAttempts: integer('extract_attempts').notNull().default(0),
+    /** Earliest time the next extract attempt may run; null when it may run now. */
+    nextExtractAt: timestamp('next_extract_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('raw_items_source_guid_key').on(t.sourceId, t.guid),

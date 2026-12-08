@@ -37,7 +37,13 @@ comparing only vectors of the same version. The model needs the `embed` dependen
 (`uv sync --dev --group embed`, CPU torch); without it the job does nothing. The similar-story
 tests use stored real vectors (`tests/make_embedding_fixture.py` regenerates them).
 
-Env vars: `REDIS_URL`, `DATABASE_URL` (see `/.env.example`).
+Model cache: BGE-M3 (~2 GB) downloads into the Hugging Face cache (`HF_HOME`) on the first embed
+run. The image sets `HF_HOME=/home/worker/.cache/huggingface`, and `infra/docker-compose.yml`
+mounts the named volume `hf-cache` there, so restarts and rebuilds reuse the model instead of
+downloading it again. Clear it with `docker volume rm unbiased_hf-cache`. Outside Docker the
+default cache (`~/.cache/huggingface`) is used unless you set `HF_HOME`.
+
+Env vars: `REDIS_URL`, `DATABASE_URL`, optional `HF_HOME` (see `/.env.example`).
 
 Postgres tests: tests that need Postgres are skipped when `DATABASE_URL` is unset. When it is
 set, `tests/conftest.py` creates a throwaway database on that server, applies the Drizzle

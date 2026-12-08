@@ -134,9 +134,67 @@ async def test_wrong_size_vectors_are_not_stored(store: PostgresEmbedStore) -> N
         def embed(self, texts: Sequence[str]) -> list[list[float]]:
             return [[0.0] * 8 for _ in texts]
 
-    with pytest.raises(ValueError):
-        await embed_pending(store, Short(), limit=10)
+    assert await embed_pending(store, Short(), limit=10) == 0
     assert len(await store.pending_embeddings(MODEL_VERSION, 100)) == len(STORIES)
+
+
+# A Turkish story, so the skip path is exercised on non-English input.
+BAD = next(s for s in STORIES if s["language"] == "tr")
+BAD_TEXT = embed_input(item(BAD))
+
+
+class MemoryStore:
+    """In-memory EmbedStore: the skip logic needs no database."""
+
+    def __init__(self) -> None:
+        self.items = [item(s) for s in STORIES]
+        self.saved: dict[str, list[float]] = {}
+
+    async def pending_embeddings(self, model_version: str, limit: int) -> list[EmbedItem]:
+        return [i for i in self.items if i.id not in self.saved][:limit]
+
+    async def save_embeddings(
+        self, model_version: str, vectors: Sequence[tuple[str, list[float]]]
+    ) -> None:
+        self.saved.update(vectors)
+
+
+async def test_one_bad_vector_does_not_block_the_batch(caplog: pytest.LogCaptureFixture) -> None:
+    class OneBad(FixtureEmbedder):
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            return [[0.0] * 8 if t == BAD_TEXT else self.vectors[t] for t in texts]
+
+    store = MemoryStore()
+    assert await embed_pending(store, OneBad(), limit=100) == len(STORIES) - 1
+    assert set(store.saved) == {s["key"] for s in STORIES} - {BAD["key"]}
+    assert f"skipping article {BAD['key']}" in caplog.text
+
+
+async def test_non_finite_vector_is_skipped() -> None:
+    class NaN(FixtureEmbedder):
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            nan = [float("nan")] * DIMENSIONS
+            return [nan if t == BAD_TEXT else self.vectors[t] for t in texts]
+
+    store = MemoryStore()
+    assert await embed_pending(store, NaN(), limit=100) == len(STORIES) - 1
+    assert BAD["key"] not in store.saved
+
+
+async def test_wrong_vector_count_falls_back_to_one_at_a_time(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Drops(FixtureEmbedder):
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            self.calls += 1
+            # Drops the bad article's vector, so the batch cannot be matched to articles.
+            return [self.vectors[t] for t in texts if t != BAD_TEXT]
+
+    store, embedder = MemoryStore(), Drops()
+    assert await embed_pending(store, embedder, limit=100) == len(STORIES) - 1
+    assert embedder.calls == 1 + len(STORIES)
+    assert set(store.saved) == {s["key"] for s in STORIES} - {BAD["key"]}
+    assert f"skipping article {BAD['key']}" in caplog.text
 
 
 def test_bge_m3_reproduces_the_fixture() -> None:

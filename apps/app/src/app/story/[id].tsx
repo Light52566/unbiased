@@ -4,28 +4,22 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { isWebUrl, openStory } from '@/feed/openStory';
+import { firstParam } from '@/story/params';
 import { isNotFound, useArticle } from '@/story/useArticle';
 import { useTheme } from '@/theme/useTheme';
 
 export default function StoryScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = firstParam(params.id);
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const article = useArticle(id);
 
   const header = <Stack.Screen options={{ title: article.data?.source.name ?? '' }} />;
 
-  if (article.isPending) {
-    return (
-      <View style={[styles.center, { backgroundColor: colors.background }]}>
-        {header}
-        <ActivityIndicator accessibilityLabel={t('story.loading')} color={colors.primary} />
-      </View>
-    );
-  }
-
-  if (article.isError) {
-    const notFound = isNotFound(article.error);
+  // No usable id: the query is skipped, so show not-found rather than a spinner.
+  if (id === undefined || article.isError) {
+    const notFound = id === undefined || isNotFound(article.error);
     return (
       <View
         style={[
@@ -53,6 +47,15 @@ export default function StoryScreen() {
             <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('story.retry')}</Text>
           </Pressable>
         )}
+      </View>
+    );
+  }
+
+  if (article.isPending) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        {header}
+        <ActivityIndicator accessibilityLabel={t('story.loading')} color={colors.primary} />
       </View>
     );
   }

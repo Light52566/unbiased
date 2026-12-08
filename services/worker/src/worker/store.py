@@ -3,12 +3,14 @@
 - `sources`: feeds to poll (`feed_url`, `fetch_interval_minutes`, `summary_only`).
 - `source_fetch_state`: one row per source, upserted after every fetch.
 - `raw_items`: feed entries, unique on (source_id, guid), so refetches add nothing.
-  `extracted_at` is set once the extract step has handled the item.
+  `extracted_at` is set once the extract step has handled the item. A transient page
+  failure bumps `extract_attempts` and sets `next_extract_at` instead.
 - `articles`: unique on canonical `url` and on `content_hash`, so duplicates collapse.
   `embedding` (BGE-M3, cosine HNSW index) is stored with the `embedding_model` that made it.
 """
 
 from collections.abc import Sequence
+from datetime import timedelta
 
 from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
@@ -147,17 +149,18 @@ class PostgresFetchStore:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT r.guid, r.url, r.title, r.summary, r.language, r.country,"
-                f" r.published_at, {_SOURCE_COLUMNS}"
+                f" r.published_at, r.extract_attempts, {_SOURCE_COLUMNS}"
                 " FROM raw_items r JOIN sources ON sources.id = r.source_id"
-                " WHERE r.extracted_at IS NULL ORDER BY r.fetched_at, r.id LIMIT %s",
+                " WHERE r.extracted_at IS NULL"
+                " AND (r.next_extract_at IS NULL OR r.next_extract_at <= now())"
+                " ORDER BY r.fetched_at, r.id LIMIT %s",
                 (limit,),
             )
             rows = await cur.fetchall()
         pending = []
         for row in rows:
-            guid, url, title, summary, language, country, published_at = row[:7]
-            source = _source(row[7:])
-            item = RawItem(source.id, guid, url, title, summary, language, country, published_at)
+            source = _source(row[8:])
+            item = RawItem(source.id, *row[:8])
             pending.append((item, source))
         return pending
 
@@ -166,6 +169,14 @@ class PostgresFetchStore:
             await conn.execute(
                 "UPDATE raw_items SET extracted_at = now() WHERE source_id = %s AND guid = %s",
                 (item.source_id, item.guid),
+            )
+
+    async def defer_extract(self, item: RawItem, delay: timedelta) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "UPDATE raw_items SET extract_attempts = extract_attempts + 1,"
+                " next_extract_at = now() + %s WHERE source_id = %s AND guid = %s",
+                (delay, item.source_id, item.guid),
             )
 
 

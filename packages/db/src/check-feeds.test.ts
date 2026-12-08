@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { checkFeed, classify, looksLikeFeed, renderTable } from './check-feeds.ts';
+import {
+  MAX_BODY_BYTES,
+  checkFeed,
+  classify,
+  looksLikeFeed,
+  mapPool,
+  readHead,
+  renderTable,
+} from './check-feeds.ts';
 import type { SourceEntry } from './source-list.ts';
 
 const turkishRss = `\uFEFF<?xml version="1.0" encoding="UTF-8"?>
@@ -84,7 +92,119 @@ describe('checkFeed', () => {
   });
 });
 
+/** A body that never ends: the Turkish RSS head, then filler items forever. */
+function endlessFeed(): {
+  stream: ReadableStream<Uint8Array>;
+  pulled: () => number;
+  cancelled: () => boolean;
+} {
+  const enc = new TextEncoder();
+  const head = enc.encode(turkishRss.replace('</channel></rss>', ''));
+  const filler = enc.encode(
+    '<item><title>Gündem: ekonomi ve şehir haberleri</title></item>'.repeat(64),
+  );
+  let pulled = 0;
+  let cancelled = false;
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      const chunk = pulled === 0 ? head : filler;
+      pulled += chunk.byteLength;
+      controller.enqueue(chunk);
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  return { stream, pulled: () => pulled, cancelled: () => cancelled };
+}
+
+describe('readHead', () => {
+  it('stops at the cap on an endless body and cancels the stream', async () => {
+    const feed = endlessFeed();
+    const text = await readHead(new Response(feed.stream), 4096);
+    assert.ok(Buffer.byteLength(text) <= 4096);
+    assert.ok(text.includes('Örnek Gazete'));
+    assert.ok(feed.pulled() < 4096 * 4, `pulled ${feed.pulled()} bytes`);
+    assert.equal(feed.cancelled(), true);
+  });
+  it('decodes multi-byte characters split across chunks', async () => {
+    const bytes = new TextEncoder().encode('<rss>Gündem şöyle</rss>');
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const b of bytes) controller.enqueue(new Uint8Array([b]));
+        controller.close();
+      },
+    });
+    assert.equal(await readHead(new Response(stream)), '<rss>Gündem şöyle</rss>');
+  });
+});
+
+describe('checkFeed body cap', () => {
+  it('classifies an oversized feed without reading all of it', async () => {
+    const feed = endlessFeed();
+    const fetcher = (() =>
+      Promise.resolve(
+        Object.defineProperty(new Response(feed.stream, { status: 200 }), 'url', {
+          value: source.feed_url,
+        }),
+      )) as typeof fetch;
+    const r = await checkFeed(source, fetcher);
+    assert.equal(r.status, 'ok');
+    assert.ok(feed.pulled() < MAX_BODY_BYTES * 2, `pulled ${feed.pulled()} bytes`);
+  });
+});
+
+describe('mapPool', () => {
+  it('keeps the limit and does not let one slow item stall the others', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let releaseSlow!: () => void;
+    const slowDone = new Promise<void>((resolve) => (releaseSlow = resolve));
+    const finished: string[] = [];
+    const items = ['slow', ...Array.from({ length: 11 }, (_, i) => `fast${i}`)];
+    const run = mapPool(items, 6, async (item) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      if (item === 'slow') await slowDone;
+      else await new Promise((resolve) => setTimeout(resolve, 1));
+      inFlight--;
+      finished.push(item);
+      return item.toUpperCase();
+    });
+    // Let every fast item through while the slow one is still pending.
+    while (finished.length < 11) await new Promise((resolve) => setTimeout(resolve, 1));
+    assert.equal(finished.includes('slow'), false);
+    releaseSlow();
+    assert.deepEqual(
+      await run,
+      items.map((i) => i.toUpperCase()),
+    );
+    assert.equal(maxInFlight, 6);
+  });
+  it('handles fewer items than the limit and an empty list', async () => {
+    assert.deepEqual(await mapPool([1, 2], 6, async (n) => n * 2), [2, 4]);
+    assert.deepEqual(await mapPool([], 6, async (n) => n), []);
+  });
+});
+
 describe('renderTable', () => {
+  it('escapes backticks, < and newlines in cells', () => {
+    const table = renderTable([
+      {
+        name: 'Cumhuriyet `Gündem`\n<script>',
+        country: 'TR',
+        feedUrl: 'https://c/rss',
+        status: 'failed',
+        detail: 'bağlantı\r\nkesildi',
+        finalUrl: null,
+      },
+    ]);
+    const row = table.split('\n').find((l) => l.startsWith('| failed'));
+    assert.equal(
+      row,
+      '| failed | TR | Cumhuriyet \\`Gündem\\` &lt;script> | https://c/rss | bağlantı kesildi |  |',
+    );
+  });
   it('lists failures first and counts each status', () => {
     const table = renderTable([
       {

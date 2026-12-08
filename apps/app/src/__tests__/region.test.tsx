@@ -175,6 +175,38 @@ describe('region on a Turkish device', () => {
     expect(feedUrls(fetchMock).at(-1)).toBe(`${apiBaseUrl}/feed?sourceIds=${haber.id}&limit=20`);
   });
 
+  it('shows the first-run card while the feed is loading', async () => {
+    const fetchMock = mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) =>
+      url.includes('/feed') ? new Promise<Response>(() => {}) : answer(url),
+    );
+    await renderRouter(routes, { initialUrl: '/' });
+
+    expect(await screen.findByText(firstRunText('Türkiye'))).toBeTruthy();
+    expect(screen.getByLabelText(tr.feed.loading)).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: tr.region.keep }));
+    expect(screen.queryByText(firstRunText('Türkiye'))).toBeNull();
+    expect((await saved()).region).toBe('TR');
+  });
+
+  it('shows the first-run card when the feed failed', async () => {
+    const fetchMock = mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes('/feed')) throw new TypeError('fetch failed');
+      return answer(url);
+    });
+    const view = await renderRouter(routes, { initialUrl: '/' });
+
+    expect(await screen.findByText(tr.feed.error, {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(firstRunText('Türkiye'))).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: tr.region.change }));
+    expect(view).toHavePathname('/settings');
+  });
+
   it('takes any other country by code', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/settings' });

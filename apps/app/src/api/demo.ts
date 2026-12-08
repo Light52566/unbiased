@@ -128,6 +128,12 @@ export const demoArticles: Article[] = Array.from({ length: DEMO_ARTICLE_COUNT }
 
 const list = (value: string | null) => (value ? value.split(',') : undefined);
 
+/** A whole number at least `min` from a query param, or `fallback` if it is missing or isn't one. */
+const whole = (value: string | null, min: number, fallback: number) => {
+  const n = value ? Number(value) : NaN;
+  return Number.isInteger(n) && n >= min ? n : fallback;
+};
+
 /** Answers GET /feed like the API does (filters, limit, cursor) from `demoArticles`. */
 export function demoFeedPage(url: URL): FeedPage {
   const sourceIds = list(url.searchParams.get('sourceIds'));
@@ -139,8 +145,9 @@ export function demoFeedPage(url: URL): FeedPage {
       (!countries || countries.includes(a.country)) &&
       (!languages || languages.includes(a.language)),
   );
-  const limit = Number(url.searchParams.get('limit') ?? 20);
-  const offset = Number(url.searchParams.get('cursor') ?? 0);
+  // Bad paging params fall back to the first page of 20 rather than an empty page.
+  const limit = whole(url.searchParams.get('limit'), 1, 20);
+  const offset = whole(url.searchParams.get('cursor'), 0, 0);
   const end = offset + limit;
   return { items: items.slice(offset, end), nextCursor: end < items.length ? String(end) : null };
 }

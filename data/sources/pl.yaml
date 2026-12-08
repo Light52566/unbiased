@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=./schema.json
+#
+# Poland starter sources (issue #14, EU launch).
+#
+# Polish media split sharply between liberal and national-conservative camps, and since
+# the 2023 change of government the public media sit on the other side of that line
+# than before. The comment on each block is a curation note for reviewers, not a score;
+# prior_ratings stay empty until each rating can be recorded with its URL and date.
+sources:
+  # ── Liberal / centre-left ─────────────────────────────────────────────────────────
+  - name: Gazeta Wyborcza
+    homepage: https://wyborcza.pl/
+    feed_url: https://wyborcza.pl/pub/rss/najnowsze_wyborcza.xml
+    kind: newspaper
+    country: PL
+    language: pl
+    owner: Agora SA
+  - name: TVN24
+    homepage: https://tvn24.pl/
+    feed_url: https://tvn24.pl/najnowsze.xml
+    kind: broadcaster
+    country: PL
+    language: pl
+    owner: Warner Bros. Discovery
+
+  # ── Centre ────────────────────────────────────────────────────────────────────────
+  - name: Onet
+    homepage: https://www.onet.pl/
+    feed_url: https://wiadomosci.onet.pl/.feed
+    kind: digital
+    country: PL
+    language: pl
+    owner: Ringier Axel Springer Polska
+  - name: Rzeczpospolita
+    homepage: https://www.rp.pl/
+    feed_url: https://www.rp.pl/rss_main
+    kind: newspaper
+    country: PL
+    language: pl
+    owner: Gremi Media
+  - name: Notes from Poland
+    homepage: https://notesfrompoland.com/
+    feed_url: https://notesfrompoland.com/feed/
+    kind: digital
+    country: PL
+    language: en
+    owner: Notes from Poland (independent, reader-funded)
+
+  # ── National-conservative / right ─────────────────────────────────────────────────
+  - name: wPolityce
+    homepage: https://wpolityce.pl/
+    feed_url: https://wpolityce.pl/rss
+    kind: digital
+    country: PL
+    language: pl
+    owner: Fratria
+  - name: Do Rzeczy
+    homepage: https://dorzeczy.pl/
+    feed_url: https://dorzeczy.pl/feed/
+    kind: magazine
+    country: PL
+    language: pl
+    owner: Orle Pióro
