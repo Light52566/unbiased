@@ -5,7 +5,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { AxisIdSchema, CountryCodeSchema, LanguageTagSchema } from '@unbiased/shared';
+import {
+  AxisIdSchema,
+  CountryCodeSchema,
+  LanguageTagSchema,
+  normaliseHomepage,
+} from '@unbiased/shared';
 import { parse, YAMLParseError } from 'yaml';
 import { z } from 'zod';
 
@@ -121,17 +126,8 @@ export function parseSourceList(
   return { sources: problems.length ? [] : sources, problems };
 }
 
-/**
- * Canonical spelling of a homepage URL, used for the duplicate check and as the
- * `sources.url` upsert key: lower-case host (IDN hosts become punycode), no default
- * port, and no trailing slash on a path. A bare origin keeps its single "/", so
- * `https://Example.com:443` and `https://example.com/` both become `https://example.com/`.
- */
-export function normaliseHomepage(homepage: string): string {
-  const url = new URL(homepage);
-  url.pathname = url.pathname.replace(/\/+$/, '') || '/';
-  return url.href;
-}
+// Lives in @unbiased/shared so the API's add-source route spells homepages the same way.
+export { normaliseHomepage };
 
 /**
  * Loads and validates every data/sources/*.yaml file. Throws a SourceListError
