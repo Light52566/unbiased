@@ -1,7 +1,7 @@
 # Preview of the Expo app on every pull request that touches the app.
 # Publishes an EAS Update to a per-PR branch and comments a QR code, so the
 # change can be opened on a phone (Expo Go / dev build) and on web.
-# Needs the EXPO_TOKEN secret; skips cleanly without it.
+# Needs the EXPO_TOKEN secret and the PUBLIC_URL variable; skips cleanly without them.
 name: App preview (EAS)
 
 on:
@@ -25,14 +25,16 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
     steps:
       # Check out first: the gate looks for the app config in the working tree.
       - uses: actions/checkout@v7
-      - name: Skip when EXPO_TOKEN is not configured
+      - name: Skip when EXPO_TOKEN or PUBLIC_URL is not configured
         id: gate
         run: |
-          if [ -z "$EXPO_TOKEN" ] || { [ ! -f apps/app/app.json ] && [ ! -f apps/app/app.config.ts ]; }; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN or apps/app missing; skipping preview"
+          # Phones need an absolute API URL, so never publish a preview without PUBLIC_URL.
+          if [ -z "$EXPO_TOKEN" ] || [ -z "$PUBLIC_URL" ] || { [ ! -f apps/app/app.json ] && [ ! -f apps/app/app.config.ts ]; }; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN, PUBLIC_URL or apps/app missing; skipping preview"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
@@ -57,6 +59,9 @@ jobs:
         run: pnpm turbo run build --filter='app^...'
       - if: steps.gate.outputs.ready == 'true'
         uses: expo/expo-github-action/preview@v9
+        env:
+          # Phones can't reach localhost, so previews talk to the beta server's API.
+          EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_URL }}/api
         with:
           working-directory: apps/app
           command: eas update --auto --branch pr-${{ github.event.pull_request.number }}
