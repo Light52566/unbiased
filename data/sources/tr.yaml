@@ -21,7 +21,7 @@ sources:
     owner: Turkuvaz Medya Grubu
   - name: Daily Sabah
     homepage: https://www.dailysabah.com/
-    feed_url: https://www.dailysabah.com/rssFeed/10
+    feed_url: https://www.dailysabah.com/rssfeed/10
     kind: newspaper
     country: TR
     language: en
@@ -79,13 +79,15 @@ sources:
     owner: Sözcü Gazetecilik
   - name: Cumhuriyet
     homepage: https://www.cumhuriyet.com.tr/
-    feed_url: https://www.cumhuriyet.com.tr/rss/son_dakika.xml
+    feed_url: https://www.cumhuriyet.com.tr/rss
     kind: newspaper
     country: TR
     language: tr
     owner: Cumhuriyet Vakfı
   - name: BirGün
     homepage: https://www.birgun.net/
+    # HTTP 403 from a GitHub-hosted runner (Check feeds run 48167785325). Likely bot
+    # blocking of cloud IPs rather than a dead feed, so the URL is kept (#119).
     feed_url: https://www.birgun.net/rss/home
     kind: newspaper
     country: TR
@@ -93,13 +95,18 @@ sources:
     owner: BirGün Yayıncılık (independent)
   - name: T24
     homepage: https://t24.com.tr/
-    feed_url: https://t24.com.tr/rss
+    # https://t24.com.tr/rss redirects to https://t24.com.tr/404 (Check feeds run
+    # 48167785325). The current feed address is not known with confidence, so the
+    # worker skips T24 until someone finds it in the site's HTML (#119).
+    feed_url: null
     kind: digital
     country: TR
     language: tr
     owner: T24 (independent)
   - name: Medyascope
     homepage: https://medyascope.tv/
+    # HTTP 403 from a GitHub-hosted runner (Check feeds run 48167785325). Likely bot
+    # blocking of cloud IPs rather than a dead feed, so the URL is kept (#119).
     feed_url: https://medyascope.tv/feed/
     kind: digital
     country: TR
