@@ -69,6 +69,6 @@ Definitions live in `.claude/agents/`. GitHub workflows run them:
 | Project manager | `project-manager.md` | issue opened, `agent:triage` label, PR merged, weekdays 06:00 UTC |
 | Implementer | `implementer.md` | `agent:implement` label on an issue, or `@claude` in a comment |
 | PR reviewer | `pr-reviewer.md` | PR opened, updated or marked ready |
-| Conflict fixer | (prompt in `resolve-conflicts.yml`) | main moves, hourly: merges main into open PRs that conflict |
+| Conflict fixer | (prompt in `resolve-conflicts.yml`) | CI finishes on main, hourly: merges main into open PRs that conflict |
 
 See `docs/WORKFLOW.md` for the full loop.
