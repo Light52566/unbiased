@@ -214,6 +214,22 @@ async def test_robots_server_error_blocks_and_backs_off() -> None:
     assert server.feed_requests() == []
 
 
+async def test_allowed_checks_article_urls() -> None:
+    server = Server(
+        {
+            "https://news.example.com/robots.txt": lambda r: httpx.Response(
+                200, text="User-agent: *\nDisallow: /premium/\n"
+            ),
+            "https://down.example.com/robots.txt": status(503),
+        }
+    )
+    fetcher = make_fetcher(server, MemoryFetchStore(), [NOW])
+
+    assert await fetcher.allowed("https://news.example.com/politics/budget-bill")
+    assert not await fetcher.allowed("https://news.example.com/premium/story")
+    assert not await fetcher.allowed("https://down.example.com/story")
+
+
 async def test_robots_is_cached_per_origin() -> None:
     server = Server({EN.feed_url: feed("en_rss.xml")})
     fetcher = make_fetcher(server, MemoryFetchStore(), [NOW])
