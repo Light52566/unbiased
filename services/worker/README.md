@@ -24,4 +24,13 @@ The `fetch_feeds` cron job (`worker.jobs`) fetches due feeds, then extracts up t
 `EXTRACT_BATCH` raw items not yet extracted into `articles` (`worker.store.PostgresArticleStore`,
 which also never stores text for `summary_only` sources).
 
+Embed step (`worker.embed`): the `embed_articles` cron job embeds the title and lead (feed
+summary, else the start of the body) of up to `EMBED_BATCH` articles with BGE-M3 (1024 dims,
+normalised, pinned revision) into `articles.embedding`, and stores the model version in
+`articles.embedding_model`; articles embedded by another version are re-embedded.
+`PostgresEmbedStore.similar_articles` returns the nearest articles by cosine similarity,
+comparing only vectors of the same version. The model needs the `embed` dependency group
+(`uv sync --dev --group embed`, CPU torch); without it the job does nothing. The similar-story
+tests use stored real vectors (`tests/make_embedding_fixture.py` regenerates them).
+
 Env vars: `REDIS_URL`, `DATABASE_URL` (see `/.env.example`).

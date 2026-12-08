@@ -24,6 +24,21 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
 ]
+# BGE-M3 embeddings (worker.embed). Kept out of `dev` so CI does not download torch;
+# the worker image installs it (see Dockerfile).
+embed = [
+    "sentence-transformers>=3.3",
+    "torch>=2.5",
+]
+
+[[tool.uv.index]]
+# The worker only needs CPU torch; the default Linux wheel pulls in gigabytes of CUDA.
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
 
 [build-system]
 requires = ["hatchling"]
@@ -46,6 +61,10 @@ files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
 module = ["feedparser", "py3langid.*"]  # ship no type hints
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["sentence_transformers.*"]  # optional `embed` group; CI does not install it
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

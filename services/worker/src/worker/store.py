@@ -1,10 +1,11 @@
-"""Postgres storage for the fetch and extract steps (tables from packages/db).
+"""Postgres storage for the fetch, extract and embed steps (tables from packages/db).
 
 - `sources`: feeds to poll (`feed_url`, `fetch_interval_minutes`, `summary_only`).
 - `source_fetch_state`: one row per source, upserted after every fetch.
 - `raw_items`: feed entries, unique on (source_id, guid), so refetches add nothing.
   `extracted_at` is set once the extract step has handled the item.
 - `articles`: unique on canonical `url` and on `content_hash`, so duplicates collapse.
+  `embedding` (BGE-M3, cosine HNSW index) is stored with the `embedding_model` that made it.
 """
 
 from collections.abc import Sequence
@@ -13,6 +14,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg_pool import AsyncConnectionPool
 
+from worker.embed import EmbedItem
 from worker.extract import Article
 from worker.fetch import FetchState, FetchStatus, RawItem, Source
 
@@ -210,3 +212,55 @@ class PostgresArticleStore:
         if row is None:
             raise LookupError(f"source {article.source_id} does not exist")
         return Article(*row)
+
+
+def _vector(values: Sequence[float]) -> str:
+    """pgvector text literal, e.g. '[0.1,0.2]'."""
+    return "[" + ",".join(repr(float(v)) for v in values) + "]"
+
+
+class PostgresEmbedStore:
+    """`worker.embed.EmbedStore` on `articles.embedding` and `articles.embedding_model`."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def pending_embeddings(self, model_version: str, limit: int) -> list[EmbedItem]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT id::text, title, summary, text FROM articles"
+                " WHERE embedding IS NULL OR embedding_model IS DISTINCT FROM %s"
+                " ORDER BY fetched_at, id LIMIT %s",
+                (model_version, limit),
+            )
+            rows = await cur.fetchall()
+        return [EmbedItem(*row) for row in rows]
+
+    async def save_embeddings(
+        self, model_version: str, vectors: Sequence[tuple[str, list[float]]]
+    ) -> None:
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            await cur.executemany(
+                "UPDATE articles SET embedding = %s::vector, embedding_model = %s WHERE id = %s",
+                [(_vector(v), model_version, id_) for id_, v in vectors],
+            )
+
+    async def similar_articles(self, article_id: str, limit: int = 10) -> list[tuple[str, float]]:
+        """Nearest articles to `article_id` by cosine similarity, most similar first.
+
+        Only vectors from the same model version are compared: other versions live in a
+        different vector space. Returns (article id, similarity) pairs.
+        """
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "WITH target AS ("
+                " SELECT id, embedding, embedding_model FROM articles"
+                " WHERE id = %s AND embedding IS NOT NULL)"
+                " SELECT a.id::text, 1 - (a.embedding <=> target.embedding)"
+                " FROM articles a, target"
+                " WHERE a.id <> target.id AND a.embedding_model = target.embedding_model"
+                " ORDER BY a.embedding <=> target.embedding LIMIT %s",
+                (article_id, limit),
+            )
+            rows = await cur.fetchall()
+        return [(id_, float(similarity)) for id_, similarity in rows]

@@ -138,6 +138,8 @@ export const articles = pgTable(
     fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
     /** Multilingual embedding; null until the worker has embedded the article. */
     embedding: vector('embedding', { dimensions: EMBEDDING_DIMENSIONS }),
+    /** Model (and revision) that produced `embedding`, e.g. BAAI/bge-m3@<revision>. */
+    embeddingModel: text('embedding_model'),
   },
   (t) => [
     uniqueIndex('articles_url_key').on(t.url),
