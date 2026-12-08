@@ -7,9 +7,11 @@ import pytest
 
 from worker.extract import (
     MAX_REDIRECTS,
+    Extracted,
     Extractor,
     ExtractStatus,
     MemoryArticleStore,
+    build_article,
     canonical_url,
     content_hash,
     detect_language,
@@ -27,6 +29,7 @@ ROUTES = {
     SYNDICATED_URL: "en_wire_syndicated.html",
     "https://zeitung.example.de/politik/haushalt": "de_haushalt.html",
     "https://haber.example.com.tr/politika/butce": "tr_butce.html",
+    "https://haber.example.com.tr/dunya/senato-butce": "tr_cross_canonical.html",
 }
 
 
@@ -228,6 +231,60 @@ def test_canonical_url_normalisation() -> None:
         == "https://example.com/a/b?a=1&b=2"
     )
     assert canonical_url("http://example.com:8080") == "http://example.com:8080/"
+
+
+def test_canonical_url_keeps_ref() -> None:
+    # Some sites use ?ref= to pick the content, so it must not be stripped.
+    assert (
+        canonical_url("https://haber.example.com.tr/yazar?ref=ayse-yilmaz&utm_source=rss")
+        == "https://haber.example.com.tr/yazar?ref=ayse-yilmaz"
+    )
+    assert canonical_url("https://x.example/p?ref=1") != canonical_url("https://x.example/p?ref=2")
+
+
+TR_URL = "https://haber.example.com.tr/politika/butce"
+
+
+@pytest.mark.parametrize(
+    ("claimed", "expected"),
+    [
+        # Same registrable domain (subdomains and multi-label suffixes included): used.
+        (
+            "https://www.example.com.tr/politika/butce-2027/",
+            "https://www.example.com.tr/politika/butce-2027",
+        ),
+        ("https://haber.example.com.tr/p/123", "https://haber.example.com.tr/p/123"),
+        # Another site, or a different domain under the same public suffix: ignored.
+        ("https://news.example.com/politics/budget-bill", TR_URL),
+        ("https://rakip.com.tr/politika/butce", TR_URL),
+        ("https://com.tr/politika/butce", TR_URL),
+    ],
+)
+def test_build_article_trusts_only_same_site_canonical(claimed: str, expected: str) -> None:
+    src = source("tr", language="tr")
+    page = Extracted(
+        text="Meclis'te gelecek yılın bütçe görüşmeleri bugün başladı.",
+        url=claimed,
+        title=None,
+        fetched_url=TR_URL,
+    )
+    assert build_article(item(src, TR_URL), page).url == expected
+
+
+async def test_cross_site_canonical_does_not_make_a_duplicate() -> None:
+    store = MemoryArticleStore()
+    extractor, _, _ = make_extractor(store)
+    wire, tr = source("wire"), source("tr", language="tr")
+    tr_url = "https://haber.example.com.tr/dunya/senato-butce"
+
+    first = await extractor.extract_item(item(wire, WIRE_URL), wire)
+    second = await extractor.extract_item(item(tr, tr_url), tr)
+
+    assert first.article.url == "https://news.example.com/politics/budget-bill"
+    assert second.status is ExtractStatus.NEW
+    assert second.article.url == tr_url
+    assert second.article.language == "tr"
+    assert len(store.by_url) == 2
 
 
 def test_content_hash_ignores_case_and_whitespace() -> None:

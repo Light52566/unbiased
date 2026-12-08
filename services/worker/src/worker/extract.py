@@ -6,8 +6,9 @@
   fetched from public addresses, checked on every redirect hop (see `netguard`).
 - Language is detected from the text with py3langid. Short or ambiguous text falls
   back to the language the feed declared.
-- The URL is canonicalised (the page's `<link rel="canonical">` when present, then
-  lower-cased host, no fragment, no tracking parameters).
+- The URL is canonicalised (the page's `<link rel="canonical">` when present and on
+  the same registrable domain as the fetched page, then lower-cased host, no
+  fragment, no tracking parameters). A page cannot claim another outlet's URL.
 - Duplicates collapse to one article: same canonical URL, or same content hash.
   The hash is taken over normalised body text, so a syndicated wire story published
   by several outlets is stored once.
@@ -29,6 +30,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 import trafilatura
+from courlan import extract_domain
 from py3langid.langid import MODEL_FILE, LanguageIdentifier
 from trafilatura.settings import Document
 
@@ -43,8 +45,10 @@ MAX_REDIRECTS = 5
 #: Below this probability the detected language is ignored in favour of the feed's.
 MIN_LANGUAGE_CONFIDENCE = 0.8
 
+#: Query parameters dropped from URLs. `ref` is deliberately kept: some sites use it
+#: to identify content, so dropping it could merge distinct pages.
 TRACKING_PARAMS = frozenset(
-    {"fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "igshid", "ref", "ocid", "cmpid"}
+    {"fbclid", "gclid", "dclid", "msclkid", "mc_cid", "mc_eid", "igshid", "ocid", "cmpid"}
 )
 _TRACKING_PREFIXES = ("utm_", "at_")
 
@@ -149,9 +153,11 @@ def detect_language(text: str, fallback: str) -> str:
 @dataclass(frozen=True)
 class Extracted:
     text: str
-    #: The page's own canonical URL, if it declares one.
+    #: The page's own canonical URL, if it declares one. Untrusted: see `build_article`.
     url: str | None
     title: str | None
+    #: The URL the page was actually fetched from (after redirects).
+    fetched_url: str
 
 
 def extract_html(html: str | bytes, url: str) -> Extracted | None:
@@ -166,13 +172,24 @@ def extract_html(html: str | bytes, url: str) -> Extracted | None:
     first, _, rest = text.partition("\n")
     if title and rest and normalise_text(first) == normalise_text(title):
         text = rest
-    return Extracted(text=text, url=doc.url, title=title)
+    return Extracted(text=text, url=doc.url, title=title, fetched_url=url)
+
+
+def same_site(a: str, b: str) -> bool:
+    """Whether two URLs share a registrable domain (eTLD+1, per the Public Suffix List)."""
+    domain = extract_domain(a)
+    return domain is not None and domain == extract_domain(b)
 
 
 def build_article(item: RawItem, page: Extracted | None) -> Article:
     """Combine a feed item with what was extracted from its page (if anything)."""
     text = page.text if page else None
-    url = canonical_url((page.url if page else None) or item.url)
+    # Trust the page's canonical URL only on its own site, so a page cannot claim
+    # another outlet's URL and be dropped as its duplicate.
+    claimed = page.url if page else None
+    if page is None or claimed is None or not same_site(claimed, page.fetched_url):
+        claimed = None
+    url = canonical_url(claimed or item.url)
     fingerprint = text or f"{item.title}\n{item.summary or ''}"
     return Article(
         source_id=item.source_id,
