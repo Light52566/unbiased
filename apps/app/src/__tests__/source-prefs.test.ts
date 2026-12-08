@@ -5,11 +5,14 @@ import {
   addCustomSource,
   DEFAULT_PREFS,
   feedFilterFor,
+  fromLegacy,
   groupByCountry,
+  isPredefined,
   isSelected,
   parsePrefs,
   pickerSources,
   resetToPredefined,
+  serializePrefs,
   toggleSource,
 } from '@/sources/prefs';
 import {
@@ -38,32 +41,51 @@ describe('source prefs', () => {
     expect(feedFilterFor(DEFAULT_PREFS)).toEqual({});
   });
 
-  it('switching one source off keeps every other visible source on', () => {
+  it('saves only what the reader switched off, so the rest of the sources stay on', () => {
     const prefs = toggleSource(DEFAULT_PREFS, b.id, ids);
-    expect(prefs.selectedIds).toEqual([a.id, c.id]);
-    expect(feedFilterFor(prefs)).toEqual({ sourceIds: [a.id, c.id] });
-    expect(toggleSource(prefs, b.id, ids).selectedIds).toEqual([a.id, c.id, b.id]);
+    expect(prefs).toEqual({ off: [b.id], on: [], custom: [] });
+    expect(feedFilterFor(prefs, null, ids)).toEqual({ sourceIds: [a.id, c.id] });
+    expect(toggleSource(prefs, b.id, ids)).toEqual(DEFAULT_PREFS);
+  });
+
+  it('saves sources outside the predefined list that the reader switched on', () => {
+    const defaults = [a.id, c.id]; // the US list; b is Turkish
+    const prefs = toggleSource(DEFAULT_PREFS, b.id, ids, defaults);
+    expect(prefs).toEqual({ off: [], on: [b.id], custom: [] });
+    expect(isSelected(prefs, b.id, defaults)).toBe(true);
+    expect(toggleSource(prefs, b.id, ids, defaults)).toEqual(DEFAULT_PREFS);
+  });
+
+  it('turns on a curated source added after the reader made a choice', () => {
+    const chosen = toggleSource(DEFAULT_PREFS, a.id, ids, [a.id, c.id]);
+    const later = source(4);
+    const defaults = [a.id, c.id, later.id]; // the US list once `later` is curated
+    expect(isSelected(chosen, later.id, defaults)).toBe(true);
+    expect(feedFilterFor(chosen, defaults, [...ids, later.id])).toEqual({
+      sourceIds: [c.id, later.id].sort(),
+    });
   });
 
   it('gives no filter at all when every source is off, instead of an empty list', () => {
     let prefs = DEFAULT_PREFS;
     for (const id of ids) prefs = toggleSource(prefs, id, ids);
-    expect(prefs.selectedIds).toEqual([]);
-    expect(feedFilterFor(prefs)).toBeNull();
+    expect(prefs.off).toEqual(ids);
+    expect(feedFilterFor(prefs, null, ids)).toBeNull();
   });
 
   it('switches added sources on, once, and keeps them when going back to the predefined list', () => {
     const custom = source(9, { isCurated: false, country: 'DE', language: 'de' });
-    const chosen = addCustomSource(toggleSource(DEFAULT_PREFS, a.id, ids), custom);
-    expect(chosen.selectedIds).toEqual([b.id, c.id, custom.id]);
+    // Added earlier, then switched off; adding it again switches it back on.
+    const chosen = addCustomSource({ off: [a.id, custom.id], on: [], custom: [] }, custom);
+    expect(chosen).toEqual({ off: [a.id], on: [], custom: [custom] });
     expect(addCustomSource(chosen, custom)).toEqual(chosen);
-    expect(resetToPredefined(chosen)).toEqual({ selectedIds: null, custom: [custom] });
+    expect(resetToPredefined(chosen)).toEqual({ off: [], on: [], custom: [custom] });
   });
 
   it("lists curated sources and the reader's own, not other readers' additions", () => {
     const others = source(7, { isCurated: false });
     const mine = source(8, { isCurated: false, country: 'TR', language: 'tr' });
-    const listed = pickerSources([a, b, others], { selectedIds: null, custom: [mine] });
+    const listed = pickerSources([a, b, others], { ...DEFAULT_PREFS, custom: [mine] });
     expect(listed.map((s) => s.id)).toEqual([a.id, b.id, mine.id]);
   });
 
@@ -77,6 +99,58 @@ describe('source prefs', () => {
     expect(parsePrefs(null)).toEqual(DEFAULT_PREFS);
     expect(parsePrefs('{not json')).toEqual(DEFAULT_PREFS);
     expect(parsePrefs('{"selectedIds":["nope"],"custom":[]}')).toEqual(DEFAULT_PREFS);
+    expect(parsePrefs('{"version":2,"active":"main","lists":[{"id":"main","off":["x"],"on":[]}],"custom":[]}')).toEqual(DEFAULT_PREFS); // prettier-ignore
+  });
+
+  it('saves a versioned object with a list of lists, and reads it back', () => {
+    const custom = source(9, { isCurated: false, country: 'TR', language: 'tr' });
+    const prefs = { off: [a.id], on: [b.id], custom: [custom], region: 'TR' };
+    const text = serializePrefs(prefs);
+    expect(JSON.parse(text)).toEqual({
+      version: 2,
+      active: 'main',
+      lists: [{ id: 'main', off: [a.id], on: [b.id] }],
+      custom: [custom],
+      region: 'TR',
+    });
+    expect(parsePrefs(text)).toEqual(prefs);
+  });
+
+  it('reads the active list when several are saved', () => {
+    const text = JSON.stringify({
+      version: 2,
+      active: 'work',
+      lists: [
+        { id: 'main', off: [a.id], on: [] },
+        { id: 'work', off: [], on: [b.id] },
+      ],
+      custom: [],
+    });
+    expect(parsePrefs(text)).toEqual({ off: [], on: [b.id], custom: [] });
+  });
+
+  it('loads data saved in the first format (an allow list)', () => {
+    expect(parsePrefs('{"selectedIds":null,"custom":[],"region":"TR"}')).toEqual({
+      ...DEFAULT_PREFS,
+      region: 'TR',
+    });
+    const v1 = parsePrefs(JSON.stringify({ selectedIds: [b.id, c.id], custom: [] }));
+    expect(isPredefined(v1)).toBe(false);
+    expect(isSelected(v1, a.id, [a.id, c.id])).toBe(false);
+    expect(feedFilterFor(v1)).toEqual({ sourceIds: [b.id, c.id] });
+    // Until converted it is written back unchanged.
+    expect(JSON.parse(serializePrefs(v1))).toEqual({ selectedIds: [b.id, c.id], custom: [] });
+  });
+
+  it('converts a first-format allow list into switched-off and switched-on sources', () => {
+    const v1 = parsePrefs(JSON.stringify({ selectedIds: [b.id, c.id], custom: [] }));
+    expect(fromLegacy(v1, [a.id, c.id], ids)).toEqual({ off: [a.id], on: [b.id], custom: [] });
+    // Flipping a switch converts it too.
+    expect(toggleSource(v1, c.id, ids, [a.id, c.id])).toEqual({
+      off: [a.id, c.id],
+      on: [b.id],
+      custom: [],
+    });
   });
 });
 
@@ -89,10 +163,7 @@ describe('saved source choice', () => {
     resetSourcePrefsMemory(); // the app restarts; only storage is left
     const { result } = await renderHook(() => useSourcePrefs());
     await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.prefs).toEqual({
-      selectedIds: [b.id, c.id, custom.id],
-      custom: [custom],
-    });
+    expect(result.current.prefs).toEqual({ off: [a.id], on: [], custom: [custom] });
   });
 
   it('applies a change made before the saved choice has loaded on top of it', async () => {
@@ -102,7 +173,7 @@ describe('saved source choice', () => {
       readStored: jest.Mock;
       writeStored: jest.Mock;
     };
-    await storage.writeStored(JSON.stringify({ selectedIds: [a.id, custom.id], custom: [custom] }));
+    await storage.writeStored(serializePrefs({ off: [c.id], on: [], custom: [custom] }));
     resetSourcePrefsMemory(); // cold start
 
     // The disk read is slow; the reader flips a switch before it finishes.
@@ -115,19 +186,14 @@ describe('saved source choice', () => {
     updateSourcePrefs((p) => toggleSource(p, b.id, ids));
     finishRead();
     await loading;
+    const expected = { off: [c.id, b.id], on: [], custom: [custom] };
     await waitFor(async () =>
-      expect(JSON.parse((await storage.readStored()) as string)).toEqual({
-        selectedIds: [a.id, custom.id, b.id],
-        custom: [custom],
-      }),
+      expect(parsePrefs((await storage.readStored()) as string)).toEqual(expected),
     );
 
     resetSourcePrefsMemory();
     const { result } = await renderHook(() => useSourcePrefs());
     await waitFor(() => expect(result.current.loaded).toBe(true));
-    expect(result.current.prefs).toEqual({
-      selectedIds: [a.id, custom.id, b.id],
-      custom: [custom],
-    });
+    expect(result.current.prefs).toEqual(expected);
   });
 });
