@@ -8,7 +8,8 @@ sources:
   # --- Left ---
   - name: HuffPost
     homepage: https://www.huffpost.com/
-    feed_url: https://www.huffpost.com/section/front-page/feed
+    # The front-page feed answers 200 with no items; the politics section feed has them.
+    feed_url: https://www.huffpost.com/section/politics/feed
     kind: digital
     country: US
     language: en
