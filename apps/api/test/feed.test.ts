@@ -1,0 +1,200 @@
+// /feed request handling without a database: params to Filter, validation, cursors.
+// The SQL itself is covered against Postgres in feed.db.test.ts.
+import { afterAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { connect } from '../src/db.js';
+import {
+  decodeCursor,
+  encodeCursor,
+  FEED_DEFAULT_LIMIT,
+  feedConditions,
+  FeedPageSchema,
+  type FeedCursor,
+  type FeedFilter,
+  type FeedPage,
+  type FeedQuery,
+} from '../src/feed.js';
+
+const SOURCE_A = '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10';
+const SOURCE_B = '5d3c1f6a-8e2b-4c7d-9f10-2a3b4c5d6e7f';
+
+const article = {
+  id: '7f8e9d0c-1b2a-4c3d-8e4f-5a6b7c8d9e0f',
+  sourceId: SOURCE_A,
+  url: 'https://ornek.example/haber',
+  title: 'Merkez Bankası faiz kararını açıkladı',
+  summary: null,
+  language: 'tr',
+  country: 'TR',
+  publishedAt: '2026-12-01T06:00:00.000Z',
+};
+
+/** An app whose feed records every query it receives and answers with `page`. */
+function recordingApp(page: FeedPage = { items: [article], nextCursor: null }) {
+  const calls: FeedQuery[] = [];
+  const app = createApp({
+    version: 'test',
+    checkDb: async () => 'ok',
+    listFeed: async (query) => {
+      calls.push(query);
+      return page;
+    },
+  });
+  return { app, calls };
+}
+
+describe('GET /feed', () => {
+  it('returns a page and applies no filter by default', async () => {
+    const { app, calls } = recordingApp();
+    const res = await app.request('/feed');
+    expect(res.status).toBe(200);
+    expect(FeedPageSchema.parse(await res.json())).toEqual({ items: [article], nextCursor: null });
+    expect(calls).toEqual([{ filter: {}, limit: FEED_DEFAULT_LIMIT, cursor: undefined }]);
+  });
+
+  it('turns the source filter into sourceIds', async () => {
+    const { app, calls } = recordingApp();
+    await app.request(`/feed?sourceIds=${SOURCE_A},${SOURCE_B}`);
+    expect(calls[0]?.filter).toEqual({ sourceIds: [SOURCE_A, SOURCE_B] });
+  });
+
+  it('turns the country filter into countries', async () => {
+    const { app, calls } = recordingApp();
+    await app.request('/feed?countries=US,TR');
+    expect(calls[0]?.filter).toEqual({ countries: ['US', 'TR'] });
+  });
+
+  it('turns the language filter into languages', async () => {
+    const { app, calls } = recordingApp();
+    await app.request('/feed?languages=tr,pt-BR');
+    expect(calls[0]?.filter).toEqual({ languages: ['tr', 'pt-BR'] });
+  });
+
+  it('turns from and to into a date range, either end open', async () => {
+    const { app, calls } = recordingApp();
+    await app.request('/feed?from=2026-12-01T00:00:00Z&to=2026-12-08T00:00:00%2B03:00');
+    await app.request('/feed?from=2026-12-01T00:00:00Z');
+    await app.request('/feed?to=2026-12-08T00:00:00Z');
+    expect(calls.map((c) => c.filter)).toEqual([
+      { dateRange: { from: '2026-12-01T00:00:00Z', to: '2026-12-08T00:00:00+03:00' } },
+      { dateRange: { from: '2026-12-01T00:00:00Z' } },
+      { dateRange: { to: '2026-12-08T00:00:00Z' } },
+    ]);
+  });
+
+  it('combines filters and passes limit and cursor through', async () => {
+    const { app, calls } = recordingApp();
+    const cursor = encodeCursor({ publishedAt: '2026-12-01T06:00:00.123456Z', id: article.id });
+    await app.request(`/feed?countries=TR&languages=tr&limit=5&cursor=${cursor}`);
+    expect(calls[0]).toEqual({
+      filter: { countries: ['TR'], languages: ['tr'] },
+      limit: 5,
+      cursor: { publishedAt: '2026-12-01T06:00:00.123456Z', id: article.id },
+    });
+  });
+
+  it('passes an empty page through', async () => {
+    const { app } = recordingApp({ items: [], nextCursor: null });
+    const res = await app.request('/feed?countries=DE');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ items: [], nextCursor: null });
+  });
+
+  it.each([
+    ['a lower-case country', 'countries=us'],
+    ['an empty list', 'countries='],
+    ['a blank list item', 'languages=en,'],
+    ['a non-canonical language', 'languages=EN'],
+    ['a source id that is not a uuid', 'sourceIds=bbc'],
+    ['a date without an offset', 'from=2026-12-01T00:00:00'],
+    ['from after to', 'from=2026-12-08T00:00:00Z&to=2026-12-01T00:00:00Z'],
+    ['limit 0', 'limit=0'],
+    ['limit above the maximum', 'limit=101'],
+    ['a non-numeric limit', 'limit=ten'],
+    ['a cursor this API did not issue', 'cursor=not-a-cursor'],
+  ])('answers 400 for %s', async (_, query) => {
+    const { app, calls } = recordingApp();
+    const res = await app.request(`/feed?${query}`);
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string; issues: unknown[] };
+    expect(body.error).toBe('invalid_request');
+    expect(body.issues.length).toBeGreaterThan(0);
+    expect(calls).toEqual([]);
+  });
+
+  it('answers 503 when no database is configured', async () => {
+    const app = createApp({ version: 'test', checkDb: async () => 'unconfigured' });
+    const res = await app.request('/feed');
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'unavailable' });
+  });
+
+  it('is described in the OpenAPI document', async () => {
+    const { app } = recordingApp();
+    const doc = (await (await app.request('/openapi.json')).json()) as {
+      paths: Record<string, { get?: { parameters?: { name: string }[] } }>;
+      components: { schemas: Record<string, unknown> };
+    };
+    const names = doc.paths['/feed']?.get?.parameters?.map((p) => p.name);
+    expect(names).toEqual(['sourceIds', 'countries', 'languages', 'from', 'to', 'limit', 'cursor']);
+    expect(doc.components.schemas.FeedPage).toBeDefined();
+  });
+});
+
+describe('feedConditions', () => {
+  // Builds SQL text only; this pool never connects.
+  const sql = connect('postgres://nobody@127.0.0.1:1/none')!;
+  afterAll(async () => {
+    await sql.end({ timeout: 0 });
+  });
+  const render = (filter: FeedFilter, cursor?: FeedCursor) => {
+    const query = sql`select 1 where ${sql` and `.join([sql`true`, ...feedConditions(sql, filter, cursor)])}`;
+    return { text: query.text, parameters: query.parameters };
+  };
+
+  it('adds no condition for an empty filter', () => {
+    expect(render({})).toEqual({ text: 'select 1 where true', parameters: [] });
+  });
+
+  it('turns every filter and the cursor into bound parameters', () => {
+    const cursor = { publishedAt: '2026-12-01T06:00:00.123456Z', id: article.id };
+    const { text, parameters } = render(
+      {
+        sourceIds: [SOURCE_A],
+        countries: ['TR', 'DE'],
+        languages: ['tr'],
+        dateRange: { from: '2026-12-01T00:00:00Z', to: '2026-12-08T00:00:00+03:00' },
+      },
+      cursor,
+    );
+    expect(text).toBe(
+      'select 1 where true and a.source_id = any($1::uuid[]) and a.country = any($2::text[])' +
+        ' and a.language = any($3::text[]) and a.published_at >= $4::timestamptz' +
+        ' and a.published_at <= $5::timestamptz' +
+        ' and (a.published_at, a.id) < ($6::timestamptz, $7::uuid)',
+    );
+    expect(parameters).toEqual([
+      [SOURCE_A],
+      ['TR', 'DE'],
+      ['tr'],
+      '2026-12-01T00:00:00Z',
+      '2026-12-08T00:00:00+03:00',
+      cursor.publishedAt,
+      cursor.id,
+    ]);
+  });
+});
+
+describe('feed cursor', () => {
+  it('round-trips and keeps microseconds', () => {
+    const cursor = { publishedAt: '2026-12-01T06:00:00.123456Z', id: article.id };
+    expect(decodeCursor(encodeCursor(cursor))).toEqual(cursor);
+  });
+
+  it('rejects anything else', () => {
+    expect(decodeCursor('')).toBeUndefined();
+    expect(decodeCursor('%%%')).toBeUndefined();
+    expect(decodeCursor(Buffer.from('{"a":1}').toString('base64url'))).toBeUndefined();
+    expect(decodeCursor(Buffer.from('["yesterday","x"]').toString('base64url'))).toBeUndefined();
+  });
+});

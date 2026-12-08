@@ -1,5 +1,13 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 
+import {
+  decodeCursor,
+  FeedPageSchema,
+  FeedQuerySchema,
+  feedFilterFromParams,
+  type ListFeed,
+} from './feed.js';
+
 /** Result of probing the database. `unconfigured` means DATABASE_URL is not set. */
 export type DbStatus = 'ok' | 'down' | 'unconfigured';
 
@@ -8,7 +16,35 @@ export interface AppDeps {
   version: string;
   /** Probes the database. Must not throw; report failures as `down`. */
   checkDb: () => Promise<DbStatus>;
+  /** Reads a feed page. Undefined when there is no database; /feed then answers 503. */
+  listFeed?: ListFeed;
 }
+
+export const ErrorSchema = z
+  .object({
+    error: z.enum(['invalid_request', 'unavailable']),
+    message: z.string(),
+    issues: z
+      .array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }))
+      .optional(),
+  })
+  .openapi('Error');
+
+interface Issue {
+  path: readonly PropertyKey[];
+  message: string;
+}
+const toIssues = (issues: readonly Issue[]) =>
+  issues.map((issue) => ({
+    path: issue.path.map((p) => (typeof p === 'number' ? p : String(p))),
+    message: issue.message,
+  }));
+
+const invalidRequest = (message: string, issues: readonly Issue[]) => ({
+  error: 'invalid_request' as const,
+  message,
+  issues: toIssues(issues),
+});
 
 export const HealthSchema = z
   .object({
@@ -37,6 +73,31 @@ const healthRoute = createRoute({
   },
 });
 
+const feedRoute = createRoute({
+  method: 'get',
+  path: '/feed',
+  tags: ['feed'],
+  summary: 'Articles, newest first, filtered by source, date, country and language',
+  description:
+    'Filters combine with AND; the values inside one list combine with OR. ' +
+    'Page by passing the previous `nextCursor` as `cursor` until it is null.',
+  request: { query: FeedQuerySchema },
+  responses: {
+    200: {
+      description: 'One page of the feed',
+      content: { 'application/json': { schema: FeedPageSchema } },
+    },
+    400: {
+      description: 'Invalid filter, limit or cursor',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    503: {
+      description: 'No database is configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 export const OPENAPI_CONFIG = {
   openapi: '3.1.0',
   info: {
@@ -47,7 +108,13 @@ export const OPENAPI_CONFIG = {
 } as const;
 
 export function createApp(deps: AppDeps) {
-  const app = new OpenAPIHono();
+  const app = new OpenAPIHono({
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        return c.json(invalidRequest('Invalid request', result.error.issues), 400);
+      }
+    },
+  });
 
   app.openapi(healthRoute, async (c) => {
     const db = await deps.checkDb();
@@ -59,6 +126,28 @@ export function createApp(deps: AppDeps) {
       },
       200,
     );
+  });
+
+  app.openapi(feedRoute, async (c) => {
+    const params = c.req.valid('query');
+    const filter = feedFilterFromParams(params);
+    if (!filter.success) {
+      return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
+    }
+    const cursor = params.cursor === undefined ? undefined : decodeCursor(params.cursor);
+    if (params.cursor !== undefined && !cursor) {
+      return c.json(
+        invalidRequest('Invalid cursor', [
+          { path: ['cursor'], message: 'Not a cursor issued by this API' },
+        ]),
+        400,
+      );
+    }
+    if (!deps.listFeed) {
+      return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
+    }
+    const page = await deps.listFeed({ filter: filter.data, limit: params.limit, cursor });
+    return c.json(page, 200);
   });
 
   app.doc31('/openapi.json', OPENAPI_CONFIG);
