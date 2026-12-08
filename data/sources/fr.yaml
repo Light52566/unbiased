@@ -27,7 +27,7 @@ sources:
   # ── Centre / public service ───────────────────────────────────────────────────────
   - name: franceinfo
     homepage: https://www.francetvinfo.fr/
-    feed_url: https://www.francetvinfo.fr/titres.rss
+    feed_url: https://www.franceinfo.fr/titres.rss
     kind: public_broadcaster
     country: FR
     language: fr
@@ -58,7 +58,10 @@ sources:
   # ── Centre-right / right ──────────────────────────────────────────────────────────
   - name: Le Point
     homepage: https://www.lepoint.fr/
-    feed_url: https://www.lepoint.fr/rss.xml
+    # https://www.lepoint.fr/rss.xml answers HTTP 404 (Check feeds run 48181513261).
+    # No current feed address is known with confidence, so the worker skips Le Point
+    # until someone finds it (#245).
+    feed_url: null
     kind: magazine
     country: FR
     language: fr
