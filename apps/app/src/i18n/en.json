@@ -16,7 +16,8 @@
     "openHint": "Opens the story",
     "demoBanner": "Sample stories: this build isn't connected to a server, so these headlines are made up.",
     "noSources": "You've switched off every source, so there's nothing to show.",
-    "chooseSources": "Choose sources"
+    "chooseSources": "Choose sources",
+    "defaultsFailed": "Couldn't load the default sources for {{region}}, so you're seeing stories from every source."
   },
   "sources": {
     "title": "News sources",
