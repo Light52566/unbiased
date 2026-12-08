@@ -1,6 +1,6 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import { CountryCodeSchema, LanguageTagSchema, SourceSchema } from '@unbiased/shared';
-import { discoverFeed, DiscoveryError } from './discover.js';
+import { discoverFeed, DiscoveryError, DiscoveryTimeoutError } from './discover.js';
 import { FetchError, type PageFetcher } from './safe-fetch.js';
 import type { SourceStore } from './store.js';
 
@@ -8,6 +8,8 @@ export interface SourceRouteDeps {
   /** Undefined when the database is not configured; routes then answer 503. */
   sources?: SourceStore;
   fetchPage: PageFetcher;
+  /** Deadline for one whole feed discovery; defaults to DEFAULT_DISCOVERY_DEADLINE_MS. */
+  discoveryDeadlineMs?: number;
 }
 
 export const ApiErrorSchema = z
@@ -84,7 +86,14 @@ const addRoute = createRoute({
     200: json(SourceOut, 'A source with this site or feed URL already exists'),
     400: json(ApiErrorSchema, 'Invalid request body'),
     422: json(ApiErrorSchema, 'URL rejected, unreachable, or has no feed'),
+    429: {
+      ...json(ApiErrorSchema, 'Too many requests from this client'),
+      headers: z.object({
+        'Retry-After': z.string().openapi({ description: 'Seconds until the limit resets' }),
+      }),
+    },
     503: json(ApiErrorSchema, 'Database not configured'),
+    504: json(ApiErrorSchema, 'Feed discovery ran past its deadline'),
   },
 });
 
@@ -106,8 +115,13 @@ export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
 
     let feed;
     try {
-      feed = await discoverFeed(body.url, deps.fetchPage);
+      feed = await discoverFeed(body.url, deps.fetchPage, {
+        deadlineMs: deps.discoveryDeadlineMs,
+      });
     } catch (err) {
+      if (err instanceof DiscoveryTimeoutError) {
+        return c.json(apiError('discovery_timeout', err.message), 504);
+      }
       if (err instanceof FetchError) return c.json(apiError(err.code, err.message), 422);
       if (err instanceof DiscoveryError) return c.json(apiError('no_feed', err.message), 422);
       throw err;

@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { ArticleDetailSchema, ArticleParamsSchema, type GetArticle } from './articles.js';
+import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
 import type { SourceStore } from './sources/store.js';
@@ -28,7 +29,14 @@ export interface AppDeps {
   sources?: SourceStore;
   /** Fetcher for user-submitted URLs. Defaults to the SSRF-guarded fetcher. */
   fetchPage?: PageFetcher;
+  /** Deadline for one whole feed discovery in POST /sources. */
+  discoveryDeadlineMs?: number;
+  /** Per-client limit on POST /sources. Defaults to 10 per minute by socket address. */
+  sourcesRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
 }
+
+export const DEFAULT_SOURCES_RATE_LIMIT = 10;
+export const DEFAULT_SOURCES_RATE_WINDOW_MS = 60_000;
 
 export const ErrorSchema = z
   .object({
@@ -198,9 +206,18 @@ export function createApp(deps: AppDeps) {
     return c.json(article, 200);
   });
 
+  // Each POST /sources can make several outbound fetches, so it is rate limited per client.
+  const limitSources = rateLimit({
+    limit: deps.sourcesRateLimit?.limit ?? DEFAULT_SOURCES_RATE_LIMIT,
+    windowMs: deps.sourcesRateLimit?.windowMs ?? DEFAULT_SOURCES_RATE_WINDOW_MS,
+    clientKey: deps.sourcesRateLimit?.clientKey ?? clientAddress(false),
+  });
+  app.use('/sources', (c, next) => (c.req.method === 'POST' ? limitSources(c, next) : next()));
+
   registerSourceRoutes(app, {
     sources: deps.sources,
     fetchPage: deps.fetchPage ?? createSafeFetcher(),
+    discoveryDeadlineMs: deps.discoveryDeadlineMs,
   });
 
   app.doc31('/openapi.json', OPENAPI_CONFIG);

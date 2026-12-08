@@ -193,6 +193,15 @@ describe('createSafeFetcher against a local server', () => {
     expect((await rejection(make({ timeoutMs: 100 })(`${base}/slow`))).code).toBe('timeout');
   });
 
+  it('cancels an in-flight request when its signal aborts', async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    const pending = make()(`${base}/slow`, controller.signal);
+    setTimeout(() => controller.abort(), 20);
+    expect((await rejection(pending)).code).toBe('timeout');
+    expect(Date.now() - started).toBeLessThan(400);
+  });
+
   it('reports upstream HTTP errors', async () => {
     expect((await rejection(make()(`${base}/missing`))).code).toBe('http_error');
   });

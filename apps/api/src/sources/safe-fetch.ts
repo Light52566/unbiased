@@ -30,8 +30,11 @@ export interface FetchedPage {
   body: string;
 }
 
-/** Fetches one URL. Implementations must refuse non-public destinations. */
-export type PageFetcher = (url: string) => Promise<FetchedPage>;
+/**
+ * Fetches one URL. Implementations must refuse non-public destinations and
+ * should stop the request when `signal` aborts.
+ */
+export type PageFetcher = (url: string, signal?: AbortSignal) => Promise<FetchedPage>;
 
 export interface ResolvedAddress {
   address: string;
@@ -198,7 +201,7 @@ export function createSafeFetcher(options: SafeFetchOptions = {}): PageFetcher {
   const allowed = options.isAllowedAddress ?? isPublicAddress;
   const lookup = guardedLookup(options.resolve ?? defaultResolve, allowed);
 
-  return async (rawUrl) => {
+  return async (rawUrl, signal) => {
     const deadline = Date.now() + timeoutMs;
     let url = parsePublicUrl(rawUrl, allowedPorts);
     for (let hop = 0; ; hop++) {
@@ -207,6 +210,7 @@ export function createSafeFetcher(options: SafeFetchOptions = {}): PageFetcher {
         allowed,
         maxBytes,
         remainingMs: deadline - Date.now(),
+        signal,
       });
       if (res.kind === 'page') return res.page;
       if (hop >= maxRedirects) throw new FetchError('too_many_redirects', 'Too many redirects');
@@ -224,9 +228,14 @@ function requestOnce(
     allowed: (ip: string) => boolean;
     maxBytes: number;
     remainingMs: number;
+    signal?: AbortSignal;
   },
 ): Promise<HopResult> {
   return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) {
+      reject(new FetchError('timeout', 'Fetch cancelled'));
+      return;
+    }
     if (opts.remainingMs <= 0) {
       reject(new FetchError('timeout', 'Fetch timed out'));
       return;
@@ -295,10 +304,16 @@ function requestOnce(
       req.destroy();
       finish(() => reject(new FetchError('timeout', 'Fetch timed out')));
     }, opts.remainingMs);
+    const onAbort = () => {
+      req.destroy();
+      finish(() => reject(new FetchError('timeout', 'Fetch cancelled')));
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
     function finish(settle: () => void) {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
       settle();
     }
 
