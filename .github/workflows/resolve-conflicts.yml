@@ -33,9 +33,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          main=$(gh api "repos/$REPO/commits/main" --jq .sha)
           prs='[]'
           for n in $(gh api "repos/$REPO/pulls?state=open&per_page=100" \
               --jq ".[] | select(.head.repo.full_name == \"$REPO\" and (.draft | not)) | .number"); do
+            # Skip a PR this workflow already gave up on at its current head and main,
+            # so an unresolved conflict gets one comment, not one per hour.
+            head=$(gh api "repos/$REPO/pulls/$n" --jq .head.sha)
+            marker="<!-- resolve-conflicts:$head:$main -->"
+            # Only this workflow's own comments count (claude[bot]); read all pages first so
+            # grep -q can't SIGPIPE gh under pipefail.
+            bodies=$(gh api --paginate "repos/$REPO/issues/$n/comments?per_page=100" \
+              --jq '.[] | select(.user.login == "claude[bot]") | .body')
+            if grep -qF "$marker" <<<"$bodies"; then
+              echo "PR #$n: already reported at this head and main; skipping"
+              continue
+            fi
             # GitHub works out mergeability lazily after main moves, so ask until it answers.
             state=unknown
             for _ in 1 2 3 4 5 6; do
@@ -75,11 +88,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ matrix.pr }}
-        run: echo "ref=$(gh api "repos/$REPO/pulls/$PR" --jq .head.ref)" >> "$GITHUB_OUTPUT"
+        run: |
+          gh api "repos/$REPO/pulls/$PR" --jq '"ref=\(.head.ref)", "sha=\(.head.sha)"' >> "$GITHUB_OUTPUT"
+          echo "main=$(gh api "repos/$REPO/commits/main" --jq .sha)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           ref: ${{ steps.pr.outputs.ref }}
           fetch-depth: 0
+          # Install scripts from the PR branch run below; don't leave a write token on disk.
+          # claude-code-action sets up its own credentials for the push.
+          persist-credentials: false
       # Toolchains so Claude can run the same checks CI runs after resolving.
       - uses: pnpm/action-setup@v6
         if: hashFiles('pnpm-lock.yaml') != ''
@@ -98,7 +116,10 @@ jobs:
           prompt: |
             PR #${{ matrix.pr }} in ${{ github.repository }} (branch `${{ steps.pr.outputs.ref }}`, checked out)
             has merge conflicts with main. Follow CLAUDE.md.
-            1. Run `git fetch origin main && git merge origin/main`.
+            1. Run `git fetch origin main && git merge origin/main`. If it says "Already up to
+               date", stop: someone fixed it already. If any conflicted file is under
+               `.github/workflows/`, abort (this job can't push workflow changes) and comment
+               as described at the end.
             2. Resolve every conflict. Main's side is already reviewed and merged, so keep it,
                then keep the PR's change on top of it. When both sides add things (routes,
                imports, deps, strings), keep both. For pnpm-lock.yaml, take main's version
@@ -110,6 +131,8 @@ jobs:
                Never rebase, amend or force-push.
             If you can't resolve a conflict with confidence, run `git merge --abort`, push
             nothing, and comment on PR #${{ matrix.pr }} naming the files and what needs a decision.
+            End that comment with this exact line, so the workflow doesn't ask again:
+            <!-- resolve-conflicts:${{ steps.pr.outputs.sha }}:${{ steps.pr.outputs.main }} -->
           claude_args: |
             --model claude-opus-5-5
             --max-turns 60
