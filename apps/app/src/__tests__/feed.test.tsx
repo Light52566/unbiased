@@ -29,6 +29,8 @@ describe('Feed screen', () => {
     expect(await screen.findByText('Story 1')).toBeTruthy();
     expect(screen.getByText('Meclis bütçeyi kabul etti')).toBeTruthy();
     expect(screen.getByText(/^TR · tr · /)).toBeTruthy();
+    // Tests run as a dev build with no EXPO_PUBLIC_DEMO, so there is no sample banner.
+    expect(screen.queryByText(en.demoBanner)).toBeNull();
   });
 
   it('loads the next page with the cursor when the end of the list is reached', async () => {

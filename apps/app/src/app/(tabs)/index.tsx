@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { demoMode } from '@/api/client';
 import { openStory } from '@/feed/openStory';
 import { useFeed } from '@/feed/useFeed';
 import { useTheme } from '@/theme/useTheme';
@@ -98,6 +99,24 @@ export default function FeedScreen() {
       onEndReachedThreshold={0.5}
       refreshing={refreshing}
       onRefresh={onRefresh}
+      ListHeaderComponent={
+        demoMode ? (
+          <Text
+            accessibilityRole="text"
+            style={[
+              styles.banner,
+              {
+                color: colors.text,
+                borderColor: colors.primary,
+                fontSize: fontSize.sm,
+                padding: spacing.sm,
+              },
+            ]}
+          >
+            {t('feed.demoBanner')}
+          </Text>
+        ) : undefined
+      }
       ListEmptyComponent={message(t('feed.empty'))}
       ListFooterComponent={footer}
     />
@@ -108,4 +127,5 @@ const styles = StyleSheet.create({
   fill: { flexGrow: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   button: { borderWidth: 1, borderRadius: 8, paddingVertical: 8 },
+  banner: { borderWidth: 1, borderRadius: 8 },
 });
