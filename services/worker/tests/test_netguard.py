@@ -1,5 +1,6 @@
 import ipaddress
 import socket
+from collections.abc import Awaitable, Callable
 
 import pytest
 
@@ -37,7 +38,7 @@ def test_public_addresses(address: str) -> None:
     assert is_public_address(ipaddress.ip_address(address))
 
 
-def resolver(answers: list[str]):
+def resolver(answers: list[str]) -> Callable[[str, int], Awaitable[list[str]]]:
     async def resolve(host: str, port: int) -> list[str]:
         return answers
 
