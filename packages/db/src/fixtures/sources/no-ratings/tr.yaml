@@ -1,0 +1,18 @@
+# Test fixture: the same made-up outlets as valid/tr.yaml with every prior rating removed.
+# prior_ratings is optional; a list without any must still load and seed (#132, #246).
+sources:
+  - name: Örnek Gazete
+    homepage: https://ornek-gazete.example.com.tr/
+    feed_url: https://ornek-gazete.example.com.tr/rss
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: Örnek Medya Grubu
+  - name: Örnek Gazete English
+    homepage: https://en.ornek-gazete.example.com.tr/
+    feed_url: null
+    kind: digital
+    country: TR
+    language: en
+    owner: null
+    prior_ratings: []

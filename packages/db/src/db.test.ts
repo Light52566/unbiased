@@ -134,6 +134,27 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
     }
   });
 
+  it('seeds a list with no prior ratings, clearing ratings that were removed', async () => {
+    const fixture = (name: string) =>
+      fileURLToPath(new URL(`./fixtures/sources/${name}/`, import.meta.url));
+    const urls = loadSourceLists(fixture('no-ratings')).map((s) => s.homepage);
+    try {
+      await seed(url, { sourcesDir: fixture('valid') });
+      const result = await seed(url, { sourcesDir: fixture('no-ratings') });
+      assert.equal(result.sources, urls.length);
+      const rows = await conn.db.select().from(sources).where(inArray(sources.url, urls));
+      assert.equal(rows.length, urls.length);
+      for (const row of rows) assert.deepEqual(row.priorRatings, [], row.url);
+    } finally {
+      await conn.db.delete(sources).where(
+        inArray(
+          sources.url,
+          loadSourceLists(fixture('valid')).map((s) => s.homepage),
+        ),
+      );
+    }
+  });
+
   it('keeps one row when a list switches between spellings of a homepage', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sources-'));
     const host = `respelled-${run}.example.com.tr`;
