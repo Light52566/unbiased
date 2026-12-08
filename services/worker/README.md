@@ -14,4 +14,10 @@ Fetch step (`worker.fetch`): `FeedFetcher` polls each source's RSS/Atom feed eve
 minutes with ETag/Last-Modified, checks robots.txt (user agent `UnbiasedBot`), backs off on
 errors and hands raw items and per-source fetch status to a `FetchStore`.
 
+Extract step (`worker.extract`): `Extractor` turns a raw item into an `Article`. It pulls the
+full text with trafilatura only when the source is not `summary_only` and robots.txt allows the
+page; otherwise it keeps the feed's title and summary. Language is detected with py3langid
+(falling back to the feed's language when unsure), the URL is canonicalised, and an
+`ArticleStore` drops duplicates by canonical URL or content hash (syndicated copies collapse).
+
 Env vars: `REDIS_URL`, `DATABASE_URL` (see `/.env.example`).

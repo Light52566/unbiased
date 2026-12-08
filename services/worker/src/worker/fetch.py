@@ -40,6 +40,9 @@ class Source:
     #: BCP 47 tag of the source's main language; used when the feed does not say.
     language: str
     interval_minutes: int = 30
+    #: Store only the feed's title and summary, never the article's full text
+    #: (for publishers that do not allow full-text storage).
+    summary_only: bool = False
 
     @property
     def interval(self) -> timedelta:
@@ -242,6 +245,13 @@ class FeedFetcher:
         if state.last_modified:
             headers["If-Modified-Since"] = state.last_modified
         return headers
+
+    async def allowed(self, url: str) -> bool:
+        """Whether robots.txt lets us fetch `url`; False when robots.txt is unreachable."""
+        try:
+            return await self._allowed(url, self.clock())
+        except _RobotsUnavailable:
+            return False
 
     async def _allowed(self, url: str, now: datetime) -> bool:
         parts = urlsplit(url)
