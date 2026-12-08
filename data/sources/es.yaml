@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=./schema.json
+#
+# Spain starter sources (issue #14, EU launch).
+#
+# Ordered roughly left to right by widely cited placement. The groupings are curation
+# notes for reviewers, not scores; prior_ratings stay empty until each rating can be
+# recorded with its URL and retrieval date.
+#
+# Language editions of the same outlet are separate entries (see README.md).
+sources:
+  # ── Left / centre-left ────────────────────────────────────────────────────────────
+  - name: elDiario.es
+    homepage: https://www.eldiario.es/
+    feed_url: https://www.eldiario.es/rss/
+    kind: digital
+    country: ES
+    language: es
+    owner: Diario de Prensa Digital (staff and partners)
+  - name: El País
+    homepage: https://elpais.com/
+    feed_url: https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada
+    kind: newspaper
+    country: ES
+    language: es
+    owner: PRISA
+  - name: El País (English)
+    homepage: https://english.elpais.com/
+    feed_url: https://feeds.elpais.com/mrss-s/pages/ep/site/english.elpais.com/portada
+    kind: newspaper
+    country: ES
+    language: en
+    owner: PRISA
+
+  # ── Centre ────────────────────────────────────────────────────────────────────────
+  - name: La Vanguardia
+    homepage: https://www.lavanguardia.com/
+    feed_url: https://www.lavanguardia.com/rss/home.xml
+    kind: newspaper
+    country: ES
+    language: es
+    owner: Grupo Godó
+
+  # ── Centre-right / right ──────────────────────────────────────────────────────────
+  - name: El Mundo
+    homepage: https://www.elmundo.es/
+    feed_url: https://e00-elmundo.uecdn.es/elmundo/rss/portada.xml
+    kind: newspaper
+    country: ES
+    language: es
+    owner: Unidad Editorial (RCS MediaGroup)
+  - name: ABC
+    homepage: https://www.abc.es/
+    feed_url: https://www.abc.es/rss/2.0/portada/
+    kind: newspaper
+    country: ES
+    language: es
+    owner: Vocento

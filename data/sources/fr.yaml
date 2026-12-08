@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=./schema.json
+#
+# France starter sources (issue #14, EU launch).
+#
+# Ordered roughly left to right by widely cited placement. The groupings are curation
+# notes for reviewers, not scores; prior_ratings stay empty until each rating can be
+# recorded with its URL and retrieval date.
+#
+# Language editions of the same outlet are separate entries (see README.md).
+sources:
+  # ── Left / centre-left ────────────────────────────────────────────────────────────
+  - name: Libération
+    homepage: https://www.liberation.fr/
+    feed_url: https://www.liberation.fr/arc/outboundfeeds/rss/?outputType=xml
+    kind: newspaper
+    country: FR
+    language: fr
+    owner: Fonds de dotation pour une presse indépendante
+  - name: Le Monde
+    homepage: https://www.lemonde.fr/
+    feed_url: https://www.lemonde.fr/rss/une.xml
+    kind: newspaper
+    country: FR
+    language: fr
+    owner: Groupe Le Monde
+
+  # ── Centre / public service ───────────────────────────────────────────────────────
+  - name: franceinfo
+    homepage: https://www.francetvinfo.fr/
+    feed_url: https://www.francetvinfo.fr/titres.rss
+    kind: public_broadcaster
+    country: FR
+    language: fr
+    owner: France Télévisions (state-owned)
+  - name: France 24
+    homepage: https://www.france24.com/fr/
+    feed_url: https://www.france24.com/fr/rss
+    kind: public_broadcaster
+    country: FR
+    language: fr
+    owner: France Médias Monde (state-owned)
+  - name: France 24 (English)
+    homepage: https://www.france24.com/en/
+    feed_url: https://www.france24.com/en/rss
+    kind: public_broadcaster
+    country: FR
+    language: en
+    owner: France Médias Monde (state-owned)
+  # Pan-European channel; registered in Lyon, with much of its newsroom in Brussels.
+  - name: Euronews
+    homepage: https://www.euronews.com/
+    feed_url: https://www.euronews.com/rss?format=mrss&level=theme&name=news
+    kind: broadcaster
+    country: FR
+    language: en
+    owner: Alpac Capital
+
+  # ── Centre-right / right ──────────────────────────────────────────────────────────
+  - name: Le Point
+    homepage: https://www.lepoint.fr/
+    feed_url: https://www.lepoint.fr/rss.xml
+    kind: magazine
+    country: FR
+    language: fr
+    owner: Artémis (Pinault family)
+  - name: Le Figaro
+    homepage: https://www.lefigaro.fr/
+    feed_url: https://www.lefigaro.fr/rss/figaro_actualites.xml
+    kind: newspaper
+    country: FR
+    language: fr
+    owner: Groupe Dassault

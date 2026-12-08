@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=./schema.json
+#
+# EU-wide English-language starter sources (issue #14), filed under Belgium because
+# these outlets are based in Brussels and cover the EU institutions.
+#
+# Country files for the largest EU languages sit next to this one (de, fr, es, it, pl).
+# Comments group outlets only to help reviewers see the spread. They are not scores, and
+# third-party ratings go in `prior_ratings` only with a citable URL.
+sources:
+  - name: Politico Europe
+    homepage: https://www.politico.eu/
+    feed_url: https://www.politico.eu/feed/
+    kind: digital
+    country: BE
+    language: en
+    owner: Axel Springer
+  - name: Euractiv
+    homepage: https://www.euractiv.com/
+    feed_url: https://www.euractiv.com/feed/
+    kind: digital
+    country: BE
+    language: en
+    owner: Euractiv Media Network
+  - name: EUobserver
+    homepage: https://euobserver.com/
+    feed_url: https://euobserver.com/rss
+    kind: digital
+    country: BE
+    language: en
+    owner: EUobserver (independent, reader-funded)
+  - name: The Brussels Times
+    homepage: https://www.brusselstimes.com/
+    feed_url: https://www.brusselstimes.com/feed
+    kind: digital
+    country: BE
+    language: en
+    owner: Brussels Times (independent)
