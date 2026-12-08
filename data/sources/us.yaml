@@ -1,0 +1,173 @@
+# yaml-language-server: $schema=./schema.json
+# United States starter list for the predefined source picker (#13).
+# Ordered roughly left to right by the outlet's widely cited media-bias placement.
+# Those groupings are only for reviewing the spread. They are not stored ratings:
+# prior_ratings are left empty until we confirm MBFC/AllSides licensing and record
+# each rating with its URL and retrieval date.
+sources:
+  # --- Left ---
+  - name: HuffPost
+    homepage: https://www.huffpost.com/
+    feed_url: https://www.huffpost.com/section/front-page/feed
+    kind: digital
+    country: US
+    language: en
+    owner: BuzzFeed, Inc.
+
+  - name: Mother Jones
+    homepage: https://www.motherjones.com/
+    feed_url: https://www.motherjones.com/feed/
+    kind: magazine
+    country: US
+    language: en
+    owner: Foundation for National Progress
+
+  - name: Vox
+    homepage: https://www.vox.com/
+    feed_url: https://www.vox.com/rss/index.xml
+    kind: digital
+    country: US
+    language: en
+    owner: Vox Media
+
+  # --- Lean left ---
+  - name: The New York Times
+    homepage: https://www.nytimes.com/
+    feed_url: https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml
+    kind: newspaper
+    country: US
+    language: en
+    owner: The New York Times Company
+
+  - name: The Washington Post
+    homepage: https://www.washingtonpost.com/
+    feed_url: https://feeds.washingtonpost.com/rss/national
+    kind: newspaper
+    country: US
+    language: en
+    owner: Nash Holdings
+
+  - name: NPR
+    homepage: https://www.npr.org/
+    feed_url: https://feeds.npr.org/1001/rss.xml
+    kind: public_broadcaster
+    country: US
+    language: en
+    owner: National Public Radio, Inc.
+
+  - name: CBS News
+    homepage: https://www.cbsnews.com/
+    feed_url: https://www.cbsnews.com/latest/rss/main
+    kind: broadcaster
+    country: US
+    language: en
+    owner: Paramount Skydance
+
+  - name: Politico
+    homepage: https://www.politico.com/
+    feed_url: https://rss.politico.com/politics-news.xml
+    kind: digital
+    country: US
+    language: en
+    owner: Axel Springer
+
+  # --- Center (wires first) ---
+  # AP and Reuters publish no official public RSS feed; ingestion for them needs
+  # another route (licensed API or sitemap), so feed_url is null for now.
+  - name: Associated Press
+    homepage: https://apnews.com/
+    feed_url: null
+    kind: news_agency
+    country: US
+    language: en
+    owner: The Associated Press (not-for-profit cooperative)
+
+  - name: Reuters
+    homepage: https://www.reuters.com/
+    feed_url: null
+    kind: news_agency
+    country: US
+    language: en
+    owner: Thomson Reuters
+
+  - name: United Press International
+    homepage: https://www.upi.com/
+    feed_url: https://rss.upi.com/news/top_news.rss
+    kind: news_agency
+    country: US
+    language: en
+    owner: News World Communications
+
+  - name: The Hill
+    homepage: https://thehill.com/
+    feed_url: https://thehill.com/feed/
+    kind: digital
+    country: US
+    language: en
+    owner: Nexstar Media Group
+
+  - name: The Wall Street Journal (news)
+    homepage: https://www.wsj.com/
+    feed_url: https://feeds.content.dowjones.io/public/rss/RSSUSnews
+    kind: newspaper
+    country: US
+    language: en
+    owner: News Corp (Dow Jones)
+
+  # --- Lean right ---
+  - name: Reason
+    homepage: https://reason.com/
+    feed_url: https://reason.com/feed/
+    kind: magazine
+    country: US
+    language: en
+    owner: Reason Foundation
+
+  - name: New York Post
+    homepage: https://nypost.com/
+    feed_url: https://nypost.com/feed/
+    kind: newspaper
+    country: US
+    language: en
+    owner: News Corp
+
+  - name: Washington Examiner
+    homepage: https://www.washingtonexaminer.com/
+    feed_url: https://www.washingtonexaminer.com/feed
+    kind: magazine
+    country: US
+    language: en
+    owner: Clarity Media Group
+
+  - name: Fox News
+    homepage: https://www.foxnews.com/
+    feed_url: https://moxie.foxnews.com/google-publisher/latest.xml
+    kind: broadcaster
+    country: US
+    language: en
+    owner: Fox Corporation
+
+  # --- Right ---
+  - name: Newsmax
+    homepage: https://www.newsmax.com/
+    feed_url: https://www.newsmax.com/rss/Newsfront/16/
+    kind: broadcaster
+    country: US
+    language: en
+    owner: Newsmax Media
+
+  - name: The Federalist
+    homepage: https://thefederalist.com/
+    feed_url: https://thefederalist.com/feed/
+    kind: digital
+    country: US
+    language: en
+    owner: FDRLST Media
+
+  - name: Breitbart News
+    homepage: https://www.breitbart.com/
+    feed_url: https://feeds.feedburner.com/breitbart
+    kind: digital
+    country: US
+    language: en
+    owner: Breitbart News Network
