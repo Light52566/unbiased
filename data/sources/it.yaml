@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=./schema.json
+#
+# Italy starter sources (issue #14, EU launch).
+#
+# Ordered roughly left to right by widely cited placement. The groupings are curation
+# notes for reviewers, not scores; prior_ratings stay empty until each rating can be
+# recorded with its URL and retrieval date.
+sources:
+  # ── Left / centre-left ────────────────────────────────────────────────────────────
+  - name: Il Fatto Quotidiano
+    homepage: https://www.ilfattoquotidiano.it/
+    feed_url: https://www.ilfattoquotidiano.it/feed/
+    kind: newspaper
+    country: IT
+    language: it
+    owner: Società Editoriale Il Fatto
+  - name: la Repubblica
+    homepage: https://www.repubblica.it/
+    feed_url: https://www.repubblica.it/rss/homepage/rss2.0.xml
+    kind: newspaper
+    country: IT
+    language: it
+    owner: GEDI Gruppo Editoriale
+
+  # ── Centre ────────────────────────────────────────────────────────────────────────
+  - name: ANSA
+    homepage: https://www.ansa.it/
+    feed_url: https://www.ansa.it/sito/ansait_rss.xml
+    kind: news_agency
+    country: IT
+    language: it
+    owner: ANSA (cooperative of Italian publishers)
+  - name: Corriere della Sera
+    homepage: https://www.corriere.it/
+    feed_url: https://xml2.corriereobjects.it/rss/homepage.xml
+    kind: newspaper
+    country: IT
+    language: it
+    owner: RCS MediaGroup (Cairo Communication)
+
+  # ── Centre-right / right ──────────────────────────────────────────────────────────
+  - name: Il Sole 24 Ore
+    homepage: https://www.ilsole24ore.com/
+    feed_url: https://www.ilsole24ore.com/rss/italia.xml
+    kind: newspaper
+    country: IT
+    language: it
+    owner: Confindustria
+  - name: il Giornale
+    homepage: https://www.ilgiornale.it/
+    feed_url: https://www.ilgiornale.it/feed.xml
+    kind: newspaper
+    country: IT
+    language: it
+    owner: Angelucci family
