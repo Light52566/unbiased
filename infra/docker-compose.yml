@@ -73,8 +73,13 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-unbiased}:${POSTGRES_PASSWORD:-unbiased}@db:5432/${POSTGRES_DB:-unbiased}
       REDIS_URL: redis://redis:6379
+      HF_HOME: /home/worker/.cache/huggingface
     ports:
       - "${WORKER_PORT:-8000}:8000"
+    volumes:
+      # BGE-M3 (~2 GB) downloads here on the first embed run; the volume keeps it across
+      # restarts and rebuilds. Clear it with `docker volume rm unbiased_hf-cache`.
+      - hf-cache:/home/worker/.cache/huggingface
     depends_on:
       db:
         condition: service_healthy
@@ -84,3 +89,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  hf-cache:
