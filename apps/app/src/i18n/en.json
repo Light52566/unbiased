@@ -8,8 +8,15 @@
     "score": "Score",
     "saved": "Saved"
   },
+  "feed": {
+    "loading": "Loading stories",
+    "empty": "No stories to show yet. Check back soon.",
+    "error": "Couldn't load stories. Check your connection and try again.",
+    "retry": "Try again",
+    "openHint": "Opens the story at its source",
+    "demoBanner": "Sample stories: this build isn't connected to a server, so these headlines are made up."
+  },
   "placeholder": {
-    "feed": "Your balanced news feed will appear here.",
     "events": "Coverage of the same event, side by side, will appear here.",
     "score": "Score any article's bias here.",
     "saved": "Stories you save will appear here."

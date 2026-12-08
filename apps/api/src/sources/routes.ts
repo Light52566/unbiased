@@ -12,10 +12,8 @@ export interface SourceRouteDeps {
 
 export const ApiErrorSchema = z
   .object({
-    error: z.object({
-      code: z.string().openapi({ example: 'blocked_address' }),
-      message: z.string(),
-    }),
+    error: z.string().openapi({ example: 'blocked_address' }),
+    message: z.string(),
   })
   .openapi('ApiError');
 
@@ -90,10 +88,11 @@ const addRoute = createRoute({
   },
 });
 
-export const apiError = (code: string, message: string) => ({ error: { code, message } });
+// Same flat shape as the API's other errors: { error: code, message }.
+export const apiError = (code: string, message: string) => ({ error: code, message });
 
 export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
-  const unconfigured = apiError('unconfigured', 'Sources are unavailable: no database');
+  const unconfigured = apiError('unavailable', 'Sources are unavailable: no database');
 
   app.openapi(listRoute, async (c) => {
     if (!deps.sources) return c.json(unconfigured, 503);

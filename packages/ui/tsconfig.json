@@ -1,0 +1,9 @@
+{
+  "extends": "@unbiased/config/tsconfig/react.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "sourceMap": false,
+    "types": ["jest", "react"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

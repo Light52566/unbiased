@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { resources, setLocale, supportedLocales, type Locale } from '@/i18n';
 import { useTheme } from '@/theme/useTheme';
@@ -10,7 +10,13 @@ export default function SettingsScreen() {
   const current = i18n.resolvedLanguage as Locale;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, padding: spacing.lg }]}>
+    // On iOS the native header floats over the screen; automatic insets keep the
+    // content below it instead of hiding the first rows behind it.
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={{ padding: spacing.lg }}
+    >
       <Text
         accessibilityRole="header"
         style={{ color: colors.text, fontSize: fontSize.lg, marginBottom: spacing.sm }}
@@ -46,7 +52,7 @@ export default function SettingsScreen() {
           );
         })}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 

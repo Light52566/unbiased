@@ -60,14 +60,33 @@ jobs:
         run: |
           if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; fi
           if [ -f services/worker/pyproject.toml ]; then (cd services/worker && uv sync --all-extras --dev); fi
+      # claude-code-action refuses to run code from a PR whose author it can't
+      # confirm has write access, and the agents' own claude[bot] PRs fail that
+      # check. A branch in this repo can only be pushed by someone with write
+      # access, so code from same-repo PRs is trusted; fork PRs stay restricted.
+      - name: Trust code only from same-repo PRs
+        id: trust
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          head="$HEAD_REPO"
+          if [ -z "$head" ] && [ -n "$PR" ]; then
+            head=$(gh api "repos/$REPO/pulls/$PR" --jq .head.repo.full_name)
+          fi
+          if [ -z "$head" ] || [ "$head" = "$REPO" ]; then restrict=false; else restrict=true; fi
+          echo "restrict=$restrict" >> "$GITHUB_OUTPUT"
       - uses: anthropics/claude-code-action@v1
         with:
+          restrict_untrusted_prs: ${{ steps.trust.outputs.restrict }}
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           track_progress: ${{ github.event_name == 'pull_request' }}
           use_sticky_comment: true
-          # PRs from the implementer agent are opened by claude[bot]; without this the action refuses to run.
-          allowed_bots: claude[bot]
+          # PRs from the implementer agent are opened by claude[bot], and its pushes can come from github-actions[bot]; without this the action refuses to run.
+          allowed_bots: claude[bot],github-actions[bot]
           additional_permissions: |
             actions: read
           prompt: |

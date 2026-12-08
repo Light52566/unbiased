@@ -1,8 +1,131 @@
+import type { Article } from '@unbiased/shared';
+import { StoryCard } from '@unbiased/ui';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { PlaceholderScreen } from '@/components/PlaceholderScreen';
+import { demoMode } from '@/api/client';
+import { openStory } from '@/feed/openStory';
+import { useFeed } from '@/feed/useFeed';
+import { useTheme } from '@/theme/useTheme';
 
 export default function FeedScreen() {
-  const { t } = useTranslation();
-  return <PlaceholderScreen title={t('tabs.feed')} message={t('placeholder.feed')} />;
+  const { t, i18n } = useTranslation();
+  const theme = useTheme();
+  const { colors, spacing, fontSize } = theme;
+  const feed = useFeed();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await feed.refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const message = (text: string, onRetry?: () => void) => (
+    <View style={[styles.center, { padding: spacing.lg, gap: spacing.md }]}>
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center' }}>
+        {text}
+      </Text>
+      {onRetry ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRetry}
+          style={[styles.button, { borderColor: colors.primary, paddingHorizontal: spacing.md }]}
+        >
+          <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('feed.retry')}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  if (feed.isPending) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator accessibilityLabel={t('feed.loading')} color={colors.primary} />
+      </View>
+    );
+  }
+
+  if (feed.isError && !feed.data) {
+    return (
+      <View style={[styles.fill, { backgroundColor: colors.background }]}>
+        {message(t('feed.error'), () => void feed.refetch())}
+      </View>
+    );
+  }
+
+  const articles = feed.data.pages.flatMap((page) => page.items);
+
+  const footer = feed.isFetchingNextPage ? (
+    <ActivityIndicator
+      accessibilityLabel={t('feed.loading')}
+      color={colors.primary}
+      style={{ padding: spacing.md }}
+    />
+  ) : feed.isFetchNextPageError ? (
+    message(t('feed.error'), () => void feed.fetchNextPage())
+  ) : undefined;
+
+  const renderItem = ({ item }: { item: Article }) => (
+    <StoryCard
+      article={item}
+      locale={i18n.language}
+      colors={colors}
+      accessibilityHint={t('feed.openHint')}
+      onPress={() => openStory(item.url)}
+    />
+  );
+
+  return (
+    <FlatList
+      testID="feed-list"
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={[
+        { padding: spacing.md, gap: spacing.md },
+        articles.length === 0 && styles.fill,
+      ]}
+      data={articles}
+      keyExtractor={(item) => item.id}
+      renderItem={renderItem}
+      onEndReached={() => {
+        if (feed.hasNextPage && !feed.isFetchingNextPage && !feed.isFetchNextPageError) {
+          void feed.fetchNextPage();
+        }
+      }}
+      onEndReachedThreshold={0.5}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      ListHeaderComponent={
+        demoMode ? (
+          <Text
+            accessibilityRole="text"
+            style={[
+              styles.banner,
+              {
+                color: colors.text,
+                borderColor: colors.primary,
+                fontSize: fontSize.sm,
+                padding: spacing.sm,
+              },
+            ]}
+          >
+            {t('feed.demoBanner')}
+          </Text>
+        ) : undefined
+      }
+      ListEmptyComponent={message(t('feed.empty'))}
+      ListFooterComponent={footer}
+    />
+  );
 }
+
+const styles = StyleSheet.create({
+  fill: { flexGrow: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  button: { borderWidth: 1, borderRadius: 8, paddingVertical: 8 },
+  banner: { borderWidth: 1, borderRadius: 8 },
+});

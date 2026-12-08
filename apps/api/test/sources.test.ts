@@ -252,7 +252,7 @@ describe('GET /sources', () => {
   it('rejects a malformed country code with 400', async () => {
     const res = await app.request('/sources?country=turkey');
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: { code: 'invalid_request' } });
+    expect(await res.json()).toMatchObject({ error: 'invalid_request' });
   });
 
   it('answers 503 without a database', async () => {
@@ -326,7 +326,7 @@ describe('POST /sources', () => {
     });
     const res = await post(app, { url: 'https://x.example/rss', country: 'DE' });
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ error: { code: 'language_required' } });
+    expect(await res.json()).toMatchObject({ error: 'language_required' });
   });
 
   it.each([['not a url'], ['ftp://example.com/feed'], ['file:///etc/passwd']])(
@@ -336,7 +336,7 @@ describe('POST /sources', () => {
       const app = createApp({ version: 'x', checkDb: async () => 'ok', sources: store });
       const res = await post(app, { url, country: 'US' });
       expect(res.status).toBe(422);
-      expect(await res.json()).toMatchObject({ error: { code: 'invalid_url' } });
+      expect(await res.json()).toMatchObject({ error: 'invalid_url' });
       expect(store.rows).toHaveLength(0);
     },
   );
@@ -352,7 +352,7 @@ describe('POST /sources', () => {
     const app = createApp({ version: 'x', checkDb: async () => 'ok', sources: store });
     const res = await post(app, { url, country: 'US' });
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ error: { code: 'blocked_address' } });
+    expect(await res.json()).toMatchObject({ error: 'blocked_address' });
     expect(store.rows).toHaveLength(0);
   });
 
@@ -360,7 +360,7 @@ describe('POST /sources', () => {
     const { app } = setup({ 'https://blog.example/': page(HTML_NO_LINK) });
     const res = await post(app, { url: 'https://blog.example/', country: 'US' });
     expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ error: { code: 'no_feed' } });
+    expect(await res.json()).toMatchObject({ error: 'no_feed' });
   });
 
   it('validates the body before fetching anything', async () => {
