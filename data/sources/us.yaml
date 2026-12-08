@@ -75,6 +75,7 @@ sources:
   # --- Center (wires first) ---
   # AP and Reuters publish no official public RSS feed; their feed_url is their
   # public Google News sitemap instead (#131, see README.md "News sitemaps").
+  # Their terms forbid republishing, so store only titles and links (summary_only).
   - name: Associated Press
     homepage: https://apnews.com/
     feed_url: https://apnews.com/news-sitemap-content.xml
@@ -82,6 +83,7 @@ sources:
     country: US
     language: en
     owner: The Associated Press (not-for-profit cooperative)
+    summary_only: true
 
   - name: Reuters
     homepage: https://www.reuters.com/
@@ -90,6 +92,7 @@ sources:
     country: US
     language: en
     owner: Thomson Reuters
+    summary_only: true
 
   - name: United Press International
     homepage: https://www.upi.com/
