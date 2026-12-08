@@ -7,9 +7,11 @@
   Following RFC 9309, a 4xx robots.txt allows everything and an unreachable one
   (5xx, timeout) blocks the fetch.
 
-Storage is behind the `FetchStore` protocol; `MemoryFetchStore` is used in tests.
+Storage is behind the `FetchStore` protocol: `MemoryFetchStore` for tests,
+`worker.store.PostgresFetchStore` in production.
 """
 
+import asyncio
 import calendar
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
@@ -29,6 +31,8 @@ MIN_INTERVAL = timedelta(minutes=15)
 MAX_INTERVAL = timedelta(minutes=60)
 MAX_BACKOFF = timedelta(hours=6)
 ROBOTS_TTL = timedelta(hours=24)
+#: How many feeds `fetch_due` requests at once.
+DEFAULT_CONCURRENCY = 8
 
 
 @dataclass(frozen=True)
@@ -96,6 +100,10 @@ class FetchResult:
 
 
 class FetchStore(Protocol):
+    async def list_sources(self) -> list[Source]:
+        """Every source that has a feed to poll."""
+        ...
+
     async def get_state(self, source_id: str) -> FetchState | None: ...
 
     async def save_state(self, source_id: str, state: FetchState) -> None: ...
@@ -107,8 +115,12 @@ class FetchStore(Protocol):
 
 @dataclass
 class MemoryFetchStore:
+    sources: list[Source] = field(default_factory=list)
     states: dict[str, FetchState] = field(default_factory=dict)
     items: dict[tuple[str, str], RawItem] = field(default_factory=dict)
+
+    async def list_sources(self) -> list[Source]:
+        return list(self.sources)
 
     async def get_state(self, source_id: str) -> FetchState | None:
         return self.states.get(source_id)
@@ -175,22 +187,34 @@ class FeedFetcher:
         *,
         user_agent: str = USER_AGENT,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        max_concurrency: int = DEFAULT_CONCURRENCY,
     ) -> None:
+        if max_concurrency < 1:
+            raise ValueError("max_concurrency must be at least 1")
         self.client = client
         self.store = store
         self.user_agent = user_agent
         self.clock = clock
+        self.max_concurrency = max_concurrency
         self._robots: dict[str, tuple[datetime, RobotFileParser]] = {}
 
     async def fetch_due(self, sources: Iterable[Source]) -> list[FetchResult]:
-        """Fetch every source whose next fetch time has come."""
-        results = []
-        for source in sources:
-            state = await self.store.get_state(source.id)
-            if state and state.next_fetch_at and state.next_fetch_at > self.clock():
-                continue
-            results.append(await self.fetch_source(source, state))
-        return results
+        """Fetch every source whose next fetch time has come.
+
+        Up to `max_concurrency` sources are fetched at once, so one slow feed does not
+        hold up the rest. Results keep the order of `sources`.
+        """
+        limit = asyncio.Semaphore(self.max_concurrency)
+
+        async def fetch_if_due(source: Source) -> FetchResult | None:
+            async with limit:
+                state = await self.store.get_state(source.id)
+                if state and state.next_fetch_at and state.next_fetch_at > self.clock():
+                    return None
+                return await self.fetch_source(source, state)
+
+        results = await asyncio.gather(*(fetch_if_due(s) for s in sources))
+        return [r for r in results if r is not None]
 
     async def fetch_source(self, source: Source, state: FetchState | None = None) -> FetchResult:
         state = state or await self.store.get_state(source.id) or FetchState()

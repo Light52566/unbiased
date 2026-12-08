@@ -4,6 +4,7 @@ import {
   char,
   check,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -44,6 +45,8 @@ export const sources = pgTable(
     ownership: text('ownership'),
     /** RSS or Atom feed URL, when the outlet has one. */
     feedUrl: text('feed_url'),
+    /** How often the worker polls feed_url, 15 to 60 minutes. */
+    fetchIntervalMinutes: integer('fetch_interval_minutes').notNull().default(30),
     /** newspaper, broadcaster, news_agency, … (see SOURCE_KINDS in source-list.ts). */
     kind: text('kind'),
     /** Third-party ratings from the curated lists, each with its rater and URL. */
@@ -55,6 +58,54 @@ export const sources = pgTable(
     uniqueIndex('sources_url_key').on(t.url),
     index('sources_country_language_idx').on(t.country, t.language),
     check('sources_country_check', sql`${t.country} ~ '^[A-Z]{2}$'`),
+    check('sources_fetch_interval_minutes_check', sql`${t.fetchIntervalMinutes} BETWEEN 15 AND 60`),
+  ],
+);
+
+/** Feed fetch state of one source, kept between worker runs (worker.fetch.FetchState). */
+export const sourceFetchState = pgTable(
+  'source_fetch_state',
+  {
+    sourceId: uuid('source_id')
+      .primaryKey()
+      .references(() => sources.id, { onDelete: 'cascade' }),
+    etag: text('etag'),
+    lastModified: text('last_modified'),
+    lastFetchedAt: timestamp('last_fetched_at', { withTimezone: true }),
+    nextFetchAt: timestamp('next_fetch_at', { withTimezone: true }),
+    /** ok, not_modified, http_error, timeout, … (worker.fetch.FetchStatus). */
+    lastStatus: text('last_status'),
+    lastHttpStatus: integer('last_http_status'),
+    lastError: text('last_error'),
+    consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+  },
+  (t) => [index('source_fetch_state_next_fetch_idx').on(t.nextFetchAt)],
+);
+
+/** Feed entries as fetched, before extraction. One row per source and feed guid. */
+export const rawItems = pgTable(
+  'raw_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => sources.id, { onDelete: 'cascade' }),
+    /** Feed-provided id, or the link when the feed has none. */
+    guid: text('guid').notNull(),
+    url: text('url').notNull(),
+    title: text('title').notNull(),
+    summary: text('summary'),
+    /** BCP 47 tag from the feed, or the source's language. */
+    language: text('language').notNull(),
+    /** ISO 3166-1 alpha-2, upper case. */
+    country: char('country', { length: 2 }).notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('raw_items_source_guid_key').on(t.sourceId, t.guid),
+    index('raw_items_published_idx').on(t.publishedAt),
+    check('raw_items_country_check', sql`${t.country} ~ '^[A-Z]{2}$'`),
   ],
 );
 
