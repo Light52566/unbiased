@@ -8,6 +8,9 @@ ARG EXPO_PUBLIC_API_URL=/api
 ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL
 COPY . .
 RUN pnpm install --frozen-lockfile
+# Workspace packages (e.g. @unbiased/shared) export ./dist, which .dockerignore
+# excludes; build the app's dependencies so Metro can resolve them.
+RUN pnpm turbo run build --filter='app^...'
 RUN cd apps/app && npx expo export --platform web --output-dir /out
 
 FROM caddy:2-alpine
