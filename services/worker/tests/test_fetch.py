@@ -295,3 +295,132 @@ def test_backoff_doubles_and_is_capped() -> None:
     assert backoff(interval, 1) == timedelta(minutes=60)
     assert backoff(interval, 3) == timedelta(minutes=240)
     assert backoff(interval, 50) == MAX_BACKOFF
+
+
+def redirect(location: str, code: int = 301) -> Handler:
+    return lambda request: httpx.Response(code, headers={"Location": location})
+
+
+def robots(text: str) -> Handler:
+    return lambda request: httpx.Response(200, text=text)
+
+
+DISALLOW_BOT = "User-agent: UnbiasedBot\nDisallow: /\n"
+TR_HTTP = replace(TR, feed_url="http://haber.example.com.tr/atom.xml")
+
+
+def chain(prefix: str, suffix: str, length: int) -> dict[str, Handler]:
+    """`length` redirects, each pointing at the next: prefix0suffix -> prefix1suffix -> ..."""
+    return {f"{prefix}{i}{suffix}": redirect(f"{prefix}{i + 1}{suffix}") for i in range(length)}
+
+
+async def test_redirected_robots_that_disallows_the_bot_blocks_the_feed() -> None:
+    # Regression for #107: a 3xx robots.txt used to be read as "allow everything".
+    server = Server(
+        {
+            "https://news.example.com/robots.txt": redirect("https://www.example.com/robots.txt"),
+            "https://www.example.com/robots.txt": robots(DISALLOW_BOT),
+            EN.feed_url: feed("en_rss.xml"),
+        }
+    )
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(EN)
+
+    assert result.status is FetchStatus.BLOCKED_BY_ROBOTS
+    assert server.feed_requests() == []
+
+
+async def test_robots_with_too_many_redirects_blocks_the_feed() -> None:
+    server = Server(
+        {
+            **chain("https://news.example.com/r", "/robots.txt", 10),
+            "https://news.example.com/robots.txt": redirect(
+                "https://news.example.com/r0/robots.txt"
+            ),
+            EN.feed_url: feed("en_rss.xml"),
+        }
+    )
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(EN)
+
+    assert result.status is FetchStatus.ROBOTS_UNAVAILABLE
+    # The first request plus five redirects, then it stops.
+    assert len([r for r in server.requests if r.url.path.endswith("/robots.txt")]) == 6
+    assert server.feed_requests() == []
+
+
+async def test_robots_redirect_to_non_http_scheme_blocks_the_feed() -> None:
+    server = Server(
+        {
+            "https://news.example.com/robots.txt": redirect("file:///etc/robots.txt"),
+            EN.feed_url: feed("en_rss.xml"),
+        }
+    )
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(EN)
+
+    assert result.status is FetchStatus.ROBOTS_UNAVAILABLE
+    assert server.feed_requests() == []
+
+
+async def test_turkish_feed_redirect_to_https_is_fetched_and_robots_checked_there() -> None:
+    server = Server({TR_HTTP.feed_url: redirect(TR.feed_url), TR.feed_url: feed("tr_atom.xml")})
+    store = MemoryFetchStore()
+    result = await make_fetcher(server, store, [NOW]).fetch_source(TR_HTTP)
+
+    assert result.status is FetchStatus.OK
+    assert result.new_items == 2
+    assert {i.language for i in store.items.values()} == {"tr"}
+    robots_urls = [str(r.url) for r in server.requests if r.url.path == "/robots.txt"]
+    assert robots_urls == [
+        "http://haber.example.com.tr/robots.txt",
+        "https://haber.example.com.tr/robots.txt",
+    ]
+
+
+@pytest.mark.parametrize("follow_redirects", [False, True])
+async def test_feed_redirect_to_origin_that_disallows_the_bot_is_blocked(
+    follow_redirects: bool,
+) -> None:
+    # Production shares one client with follow_redirects=True; the fetcher must not
+    # let httpx follow feed redirects past robots.txt.
+    target = "https://cdn.example.net/haber/atom.xml"
+    server = Server(
+        {
+            TR_HTTP.feed_url: redirect(target, 302),
+            "https://cdn.example.net/robots.txt": robots(DISALLOW_BOT),
+            target: feed("tr_atom.xml"),
+        }
+    )
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(server), follow_redirects=follow_redirects
+    )
+    store = MemoryFetchStore()
+    result = await FeedFetcher(client, store, clock=lambda: NOW).fetch_source(TR_HTTP)
+
+    assert result.status is FetchStatus.BLOCKED_BY_ROBOTS
+    assert target not in [str(r.url) for r in server.requests]
+    assert store.items == {}
+
+
+@pytest.mark.parametrize(
+    "target", ["file:///etc/passwd", "ftp://haber.example.com.tr/atom.xml", "gopher://x/"]
+)
+async def test_feed_redirect_to_non_http_scheme_is_rejected(target: str) -> None:
+    server = Server({TR_HTTP.feed_url: redirect(target)})
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(TR_HTTP)
+
+    assert result.status is FetchStatus.HTTP_ERROR
+    assert "scheme" in (result.state.last_error or "")
+    assert [str(r.url) for r in server.feed_requests()] == [TR_HTTP.feed_url]
+
+
+async def test_feed_with_too_many_redirects_is_an_error() -> None:
+    server = Server(
+        {
+            **chain("https://news.example.com/f", ".xml", 10),
+            EN.feed_url: redirect("https://news.example.com/f0.xml"),
+        }
+    )
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(EN)
+
+    assert result.status is FetchStatus.HTTP_ERROR
+    assert "redirects" in (result.state.last_error or "")
+    assert len(server.feed_requests()) == 6
