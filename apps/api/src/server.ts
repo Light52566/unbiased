@@ -1,6 +1,7 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { makeGetArticle } from './articles.js';
+import { parseCorsOrigins } from './cors.js';
 import { connect, makeDbCheck } from './db.js';
 import { makeListFeed } from './feed.js';
 import { clientAddress, envInt } from './rate-limit.js';
@@ -20,6 +21,7 @@ const app = createApp({
     windowMs: envInt(process.env.SOURCES_RATE_WINDOW_SECONDS, 60) * 1000,
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
   },
+  corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
 });
 const port = Number(process.env.PORT ?? 3000);
 

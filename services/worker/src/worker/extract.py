@@ -4,6 +4,8 @@
   (`Source.summary_only` is false) and robots.txt lets us fetch the page.
   Otherwise the article keeps just the feed's title and summary. Pages are only
   fetched from public addresses, checked on every redirect hop (see `netguard`).
+  A redirect to another origin (scheme, host, port) is also checked against that
+  origin's robots.txt; hops within one origin are not re-checked.
   A timeout, network error, 5xx or 429 raises `PageFetchError` instead, so the
   item can be retried rather than stored without text.
 - Language is detected from the text with py3langid. Short or ambiguous text falls
@@ -219,6 +221,12 @@ def is_transient_status(status: int) -> bool:
     return status >= 500 or status in _TRANSIENT_4XX
 
 
+def _origin(url: str) -> tuple[str, str]:
+    """Scheme and lower-cased host[:port] of `url`: the scope of one robots.txt."""
+    parts = urlsplit(url)
+    return parts.scheme.lower(), parts.netloc.lower()
+
+
 class Extractor:
     def __init__(
         self,
@@ -273,6 +281,7 @@ class Extractor:
             return None
         if not await self.allowed(url):
             return None
+        checked_origin = _origin(url)
         for hop in range(MAX_REDIRECTS + 1):
             if hop:
                 try:
@@ -280,6 +289,12 @@ class Extractor:
                 except BlockedURL as exc:
                     log.warning("not following redirect to %s: %s", url, exc)
                     return None
+                # robots.txt is per origin: a hop to another one needs its own check.
+                if _origin(url) != checked_origin:
+                    if not await self.allowed(url):
+                        log.info("not following redirect to %s: disallowed by robots.txt", url)
+                        return None
+                    checked_origin = _origin(url)
             try:
                 response = await self.client.get(
                     url, headers={"User-Agent": self.user_agent}, follow_redirects=False

@@ -10,6 +10,9 @@
   URLs. robots.txt redirects are followed as RFC 9309 asks; more hops, or a bad
   target, block the fetch like an unreachable robots.txt. Each feed redirect hop is
   checked against the robots.txt of its own origin before it is requested.
+- A feed that only moved permanently (every hop a 301 or 308) and then answered
+  successfully gets its `feed_url` updated to the final URL, unless another source
+  already polls that URL. Temporary redirects (302, 303, 307) leave it alone.
 
 Storage is behind the `FetchStore` protocol: `MemoryFetchStore` for tests,
 `worker.store.PostgresFetchStore` in production.
@@ -41,6 +44,8 @@ ROBOTS_TTL = timedelta(hours=24)
 #: Redirect hops followed for robots.txt (RFC 9309 asks for at least five) and feeds.
 MAX_REDIRECTS = 5
 REDIRECT_SCHEMES = frozenset({"http", "https"})
+#: Redirects that mean the feed has moved for good.
+PERMANENT_REDIRECTS = frozenset({301, 308})
 #: How many feeds `fetch_due` requests at once.
 DEFAULT_CONCURRENCY = 8
 
@@ -111,6 +116,8 @@ class FetchResult:
     status: FetchStatus
     new_items: int
     state: FetchState
+    #: The source's new `feed_url` when this fetch found it had moved permanently.
+    moved_to: str | None = None
 
 
 class FetchStore(Protocol):
@@ -129,6 +136,14 @@ class FetchStore(Protocol):
     async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
         """Up to `limit` items not yet extracted and not deferred, oldest fetch first,
         with their source."""
+        ...
+
+    async def move_feed(self, source_id: str, old_url: str, new_url: str) -> bool:
+        """Change the source's `feed_url` from `old_url` to `new_url`; whether it changed.
+
+        Nothing changes when another source already has `new_url` (feed URLs are
+        unique, #152) or the source's `feed_url` is no longer `old_url`.
+        """
         ...
 
     async def mark_extracted(self, item: RawItem) -> None: ...
@@ -170,6 +185,15 @@ class MemoryFetchStore:
 
     async def list_sources(self) -> list[Source]:
         return list(self.sources)
+
+    async def move_feed(self, source_id: str, old_url: str, new_url: str) -> bool:
+        if any(s.feed_url == new_url for s in self.sources):
+            return False
+        for i, s in enumerate(self.sources):
+            if s.id == source_id and s.feed_url == old_url:
+                self.sources[i] = replace(s, feed_url=new_url)
+                return True
+        return False
 
     async def get_state(self, source_id: str) -> FetchState | None:
         return self.states.get(source_id)
@@ -313,8 +337,9 @@ class FeedFetcher:
         state = state or await self.store.get_state(source.id) or FetchState()
         now = self.clock()
         status, http_status, error, new_items = FetchStatus.OK, None, None, 0
+        moved_to = None
         try:
-            response = await self._get_feed(source.feed_url, self._headers(state), now)
+            response, moved_to = await self._get_feed(source.feed_url, self._headers(state), now)
             if response is None:
                 status = FetchStatus.BLOCKED_BY_ROBOTS
             else:
@@ -344,7 +369,25 @@ class FeedFetcher:
 
         state = _next_state(source, state, now, status, http_status, error)
         await self.store.save_state(source.id, state)
-        return FetchResult(source.id, status, new_items, state)
+        if moved_to and status in (FetchStatus.OK, FetchStatus.NOT_MODIFIED):
+            moved_to = await self._move_feed(source, moved_to)
+        else:
+            moved_to = None
+        return FetchResult(source.id, status, new_items, state, moved_to)
+
+    async def _move_feed(self, source: Source, new_url: str) -> str | None:
+        """Point `source` at `new_url`; the new URL, or None if it was not moved."""
+        try:
+            moved = await self.store.move_feed(source.id, source.feed_url, new_url)
+        except Exception:
+            # The feed itself was fetched fine; the move is retried on the next fetch.
+            log.exception("could not move feed of source %s to %s", source.id, new_url)
+            return None
+        if not moved:
+            log.info("feed of source %s moved to %s, already in use", source.id, new_url)
+            return None
+        log.info("feed of source %s moved permanently to %s", source.id, new_url)
+        return new_url
 
     async def _record_unexpected_error(
         self, source: Source, state: FetchState | None, error: Exception
@@ -360,16 +403,23 @@ class FeedFetcher:
 
     async def _get_feed(
         self, url: str, headers: dict[str, str], now: datetime
-    ) -> httpx.Response | None:
-        """GET a feed, following redirects; None if robots.txt disallows any hop."""
+    ) -> tuple[httpx.Response | None, str | None]:
+        """GET a feed, following redirects; no response if robots.txt disallows any hop.
+
+        Also returns the final URL when every hop was a permanent redirect (the feed
+        has moved), else None.
+        """
+        moved_to, permanent = None, True
         for _ in range(MAX_REDIRECTS + 1):
             if not await self._allowed(url, now):
-                return None
+                return None, None
             # The shared client may follow redirects itself; that would skip robots.txt.
             response = await self.client.get(url, headers=headers, follow_redirects=False)
             target = _redirect_target(response)
             if target is None:
-                return response
+                return response, moved_to
+            permanent = permanent and response.status_code in PERMANENT_REDIRECTS
+            moved_to = target if permanent else None
             url = target
         raise _BadRedirect(f"more than {MAX_REDIRECTS} redirects")
 

@@ -502,6 +502,124 @@ async def test_feed_with_too_many_redirects_is_an_error() -> None:
     assert len(server.feed_requests()) == 6
 
 
+TR_NEW = "https://haber.example.com.tr/rss/atom.xml"
+
+
+def moved_server(*hops: tuple[str, int], final: Handler | None = None) -> Server:
+    """TR_HTTP redirects through `hops` (target, status); the last target serves `final`."""
+    routes: dict[str, Handler] = {}
+    url = TR_HTTP.feed_url
+    for target, code in hops:
+        routes[url] = redirect(target, code)
+        url = target
+    routes[url] = final or feed("tr_atom.xml")
+    return Server(routes)
+
+
+@pytest.mark.parametrize(
+    "hops",
+    [
+        [(TR_NEW, 301)],
+        [(TR_NEW, 308)],
+        [(TR.feed_url, 301), (TR_NEW, 308)],
+    ],
+)
+async def test_permanent_redirect_moves_the_turkish_feed(hops: list[tuple[str, int]]) -> None:
+    server = moved_server(*hops)
+    store = MemoryFetchStore(sources=[TR_HTTP])
+    fetcher = make_fetcher(server, store, [NOW])
+
+    result = await fetcher.fetch_source(TR_HTTP)
+
+    assert (result.status, result.new_items, result.moved_to) == (FetchStatus.OK, 2, TR_NEW)
+    assert {i.language for i in store.items.values()} == {"tr"}
+    [source] = await store.list_sources()
+    assert source == replace(TR_HTTP, feed_url=TR_NEW)
+
+    # The next fetch goes straight to the new URL, with no redirect.
+    server.requests.clear()
+    again = await fetcher.fetch_source(source)
+    assert again.status is FetchStatus.NOT_MODIFIED
+    assert again.moved_to is None
+    assert [str(r.url) for r in server.feed_requests()] == [TR_NEW]
+
+
+@pytest.mark.parametrize(
+    "hops",
+    [
+        [(TR_NEW, 302)],
+        [(TR_NEW, 303)],
+        [(TR_NEW, 307)],
+        # Any temporary hop in the chain means the feed has not moved for good.
+        [(TR.feed_url, 301), (TR_NEW, 302)],
+        [(TR.feed_url, 307), (TR_NEW, 301)],
+    ],
+)
+async def test_temporary_redirect_keeps_the_feed_url(hops: list[tuple[str, int]]) -> None:
+    store = MemoryFetchStore(sources=[TR_HTTP])
+    result = await make_fetcher(moved_server(*hops), store, [NOW]).fetch_source(TR_HTTP)
+
+    assert (result.status, result.new_items, result.moved_to) == (FetchStatus.OK, 2, None)
+    assert store.sources == [TR_HTTP]
+
+
+def not_a_feed(request: httpx.Request) -> httpx.Response:
+    # Unclosed, so feedparser reports it as malformed.
+    return httpx.Response(200, text="<html>Sayfa taşındı")
+
+
+@pytest.mark.parametrize(
+    ("final", "expected"),
+    [
+        (status(404), FetchStatus.HTTP_ERROR),
+        (status(503), FetchStatus.HTTP_ERROR),
+        (not_a_feed, FetchStatus.PARSE_ERROR),
+    ],
+)
+async def test_permanent_redirect_to_a_failing_url_keeps_the_feed_url(
+    final: Handler, expected: FetchStatus
+) -> None:
+    store = MemoryFetchStore(sources=[TR_HTTP])
+    server = moved_server((TR_NEW, 301), final=final)
+    result = await make_fetcher(server, store, [NOW]).fetch_source(TR_HTTP)
+
+    assert (result.status, result.moved_to) == (expected, None)
+    assert store.sources == [TR_HTTP]
+
+
+async def test_permanent_redirect_to_an_origin_that_disallows_the_bot_keeps_the_feed_url() -> None:
+    target = "https://cdn.example.net/haber/atom.xml"
+    server = moved_server((target, 301))
+    server.routes["https://cdn.example.net/robots.txt"] = robots(DISALLOW_BOT)
+    store = MemoryFetchStore(sources=[TR_HTTP])
+    result = await make_fetcher(server, store, [NOW]).fetch_source(TR_HTTP)
+
+    assert (result.status, result.moved_to) == (FetchStatus.BLOCKED_BY_ROBOTS, None)
+    assert store.sources == [TR_HTTP]
+
+
+async def test_permanent_redirect_to_a_feed_another_source_has_keeps_the_feed_url() -> None:
+    # Feed URLs are unique (#152, #153): two sources must not end up polling one feed.
+    other = replace(TR, id="tr-2", feed_url=TR_NEW)
+    store = MemoryFetchStore(sources=[TR_HTTP, other])
+    result = await make_fetcher(moved_server((TR_NEW, 301)), store, [NOW]).fetch_source(TR_HTTP)
+
+    assert (result.status, result.moved_to) == (FetchStatus.OK, None)
+    assert store.sources == [TR_HTTP, other]
+
+
+async def test_failure_to_move_the_feed_does_not_fail_the_fetch() -> None:
+    class BrokenMoveStore(MemoryFetchStore):
+        async def move_feed(self, source_id: str, old_url: str, new_url: str) -> bool:
+            raise RuntimeError("database down")
+
+    store = BrokenMoveStore(sources=[TR_HTTP])
+    result = await make_fetcher(moved_server((TR_NEW, 301)), store, [NOW]).fetch_source(TR_HTTP)
+
+    assert (result.status, result.new_items, result.moved_to) == (FetchStatus.OK, 2, None)
+    assert store.states[TR_HTTP.id] == result.state
+
+
 @pytest.mark.parametrize("source", [EN, TR])
 async def test_feed_redirect_without_location_is_an_error(source: Source) -> None:
     server = Server({source.feed_url: status(302)})
