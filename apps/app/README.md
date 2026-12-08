@@ -39,6 +39,8 @@ code changes; otherwise OTA updates could reach builds that can't run them.
 
 ```
 src/app/           routes (Expo Router); (tabs)/ holds Feed (/), Events, Score, Saved
+src/api/           API client (from @unbiased/shared) and the TanStack Query client
+src/feed/          feed filter and useFeed() (infinite query over GET /feed)
 src/components/    shared app components
 src/theme/         light and dark design tokens, useTheme()
 src/i18n/          UI strings (en, tr); never hard-code text in components

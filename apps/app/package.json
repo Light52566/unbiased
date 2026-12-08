@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.18",
+    "@tanstack/react-query": "^5.108.6",
     "@unbiased/shared": "workspace:*",
+    "@unbiased/ui": "workspace:*",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
     "expo-linking": "~58.0.17",
