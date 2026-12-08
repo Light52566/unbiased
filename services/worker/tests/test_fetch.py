@@ -423,6 +423,19 @@ async def test_robots_redirect_to_non_http_scheme_blocks_the_feed() -> None:
     assert server.feed_requests() == []
 
 
+@pytest.mark.parametrize("source", [EN, TR])
+async def test_robots_redirect_without_location_blocks_the_feed(source: Source) -> None:
+    # A 3xx robots.txt with no Location must not be parsed as an empty (allow-all) file.
+    origin = source.feed_url.rsplit("/", 1)[0]
+    fixture = "tr_atom.xml" if source is TR else "en_rss.xml"
+    server = Server({f"{origin}/robots.txt": status(302), source.feed_url: feed(fixture)})
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(source)
+
+    assert result.status is FetchStatus.ROBOTS_UNAVAILABLE
+    assert result.state.last_error == "robots.txt: HTTP 302"
+    assert server.feed_requests() == []
+
+
 async def test_turkish_feed_redirect_to_https_is_fetched_and_robots_checked_there() -> None:
     server = Server({TR_HTTP.feed_url: redirect(TR.feed_url), TR.feed_url: feed("tr_atom.xml")})
     store = MemoryFetchStore()
@@ -605,3 +618,14 @@ async def test_failure_to_move_the_feed_does_not_fail_the_fetch() -> None:
 
     assert (result.status, result.new_items, result.moved_to) == (FetchStatus.OK, 2, None)
     assert store.states[TR_HTTP.id] == result.state
+
+
+@pytest.mark.parametrize("source", [EN, TR])
+async def test_feed_redirect_without_location_is_an_error(source: Source) -> None:
+    server = Server({source.feed_url: status(302)})
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(source)
+
+    assert result.status is FetchStatus.HTTP_ERROR
+    assert result.state.last_http_status == 302
+    assert result.state.last_error == "HTTP 302"
+    assert [str(r.url) for r in server.feed_requests()] == [source.feed_url]
