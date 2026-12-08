@@ -9,6 +9,7 @@ dependencies = [
     "fastapi>=0.115",
     "feedparser>=6.0.14",
     "httpx>=0.29.0",
+    "psycopg[binary,pool]>=3.2",
     "py3langid>=0.3",
     "pydantic-settings>=2.6",
     "trafilatura>=2.0",

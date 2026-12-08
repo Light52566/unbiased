@@ -7,7 +7,14 @@ import { AXIS_IDS } from '@unbiased/shared';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 
 import { migrationsFolder } from './migrate.ts';
-import { articleScores, articles, EMBEDDING_DIMENSIONS, sources } from './schema.ts';
+import {
+  articleScores,
+  articles,
+  EMBEDDING_DIMENSIONS,
+  rawItems,
+  sourceFetchState,
+  sources,
+} from './schema.ts';
 import { axisSeed } from './seed.ts';
 
 describe('article_scores', () => {
@@ -43,6 +50,33 @@ describe('sources', () => {
     for (const name of ['country', 'language', 'ownership', 'is_curated']) {
       assert.ok(names.includes(name), `missing column ${name}`);
     }
+  });
+});
+
+describe('fetch tables', () => {
+  it('give sources a fetch interval limited to 15..60 minutes', () => {
+    const { columns, checks } = getTableConfig(sources);
+    const interval = columns.find((c) => c.name === 'fetch_interval_minutes');
+    assert.ok(interval?.notNull);
+    assert.ok(checks.some((c) => c.name === 'sources_fetch_interval_minutes_check'));
+  });
+
+  it('keep one raw item per source and guid, with language and country', () => {
+    const { columns, indexes } = getTableConfig(rawItems);
+    const unique = indexes.find((i) => i.config.name === 'raw_items_source_guid_key');
+    assert.ok(unique?.config.unique);
+    assert.deepEqual(
+      unique.config.columns.map((c) => ('name' in c ? c.name : '')),
+      ['source_id', 'guid'],
+    );
+    const byName = new Map(columns.map((c) => [c.name, c]));
+    assert.ok(byName.get('language')?.notNull);
+    assert.ok(byName.get('country')?.notNull);
+  });
+
+  it('keep one fetch state row per source', () => {
+    const { columns } = getTableConfig(sourceFetchState);
+    assert.ok(columns.find((c) => c.name === 'source_id')?.primary);
   });
 });
 

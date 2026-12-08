@@ -15,6 +15,13 @@
       "when": 1796683393764,
       "tag": "0001_sources_feed_kind_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796743397999,
+      "tag": "0002_fetch_state_raw_items",
+      "breakpoints": true
     }
   ]
 }

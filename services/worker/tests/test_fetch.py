@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -252,6 +253,35 @@ async def test_fetch_due_skips_sources_not_yet_due() -> None:
     store.states["tr"] = FetchState(next_fetch_at=NOW + timedelta(minutes=5))
     results = await make_fetcher(server, store, [NOW]).fetch_due([EN, TR])
     assert [r.source_id for r in results] == ["en"]
+
+
+async def test_fetch_due_runs_a_bounded_number_of_fetches_at_once() -> None:
+    sources = [replace(EN, id=f"s{i}", feed_url=f"https://s{i}.example.com/rss") for i in range(6)]
+    body = (FEEDS / "en_rss.xml").read_bytes()
+    in_flight, peak = 0, 0
+
+    async def slow_feed(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight, peak
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return httpx.Response(200, content=body)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(slow_feed))
+    fetcher = FeedFetcher(client, MemoryFetchStore(), clock=lambda: NOW, max_concurrency=3)
+    results = await fetcher.fetch_due(sources)
+
+    assert [r.source_id for r in results] == [s.id for s in sources]
+    assert all(r.status is FetchStatus.OK for r in results)
+    assert peak == 3
+
+
+def test_max_concurrency_must_be_positive() -> None:
+    with pytest.raises(ValueError, match="max_concurrency"):
+        FeedFetcher(httpx.AsyncClient(), MemoryFetchStore(), max_concurrency=0)
 
 
 @pytest.mark.parametrize(("minutes", "expected"), [(5, 15), (30, 30), (240, 60)])
