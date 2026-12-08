@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { clientAddress, envInt } from '../src/rate-limit.js';
+import { Hono } from 'hono';
+import { clientAddress, envInt, rateLimit } from '../src/rate-limit.js';
 import { FetchError, type PageFetcher } from '../src/sources/safe-fetch.js';
 
 const RSS = '<rss version="2.0"><channel><title>X</title><language>tr</language></channel></rss>';
@@ -59,6 +60,45 @@ describe('POST /sources rate limit', () => {
       const res = await app.request('/sources', { headers: { 'x-client': 'a' } });
       expect(res.status).toBe(503);
     }
+  });
+});
+
+describe('rateLimit key cap', () => {
+  const make = (maxKeys: number) => {
+    const t = 1_000;
+    const limiter = rateLimit({
+      limit: 1,
+      windowMs: 60_000,
+      clientKey: (c) => c.req.query('k') ?? 'anon',
+      now: () => t,
+      maxKeys,
+    });
+    const app = new Hono();
+    app.use('*', limiter);
+    app.get('/', (c) => c.text('ok'));
+    const hit = (client: string) => app.request(`/?k=${encodeURIComponent(client)}`);
+    return { limiter, hit };
+  };
+
+  it('never tracks more than maxKeys clients, even when all windows are live', async () => {
+    const { limiter, hit } = make(5);
+    for (let i = 0; i < 20; i++) {
+      expect((await hit(`client-${i}`)).status).toBe(200);
+      expect(limiter.size()).toBeLessThanOrEqual(5);
+    }
+    expect(limiter.size()).toBe(5);
+  });
+
+  it('evicts the oldest window first', async () => {
+    const { hit } = make(2);
+    // Non-ASCII client keys: a custom clientKey may return any string.
+    expect((await hit('istanbul-ı')).status).toBe(200);
+    expect((await hit('istanbul-ı')).status).toBe(429);
+    expect((await hit('ankara-ş')).status).toBe(200);
+    expect((await hit('ankara-ş')).status).toBe(429);
+    await hit('izmir-ğ'); // Cap reached: 'istanbul-ı' (oldest) is evicted.
+    expect((await hit('istanbul-ı')).status).toBe(200);
+    expect((await hit('izmir-ğ')).status).toBe(429); // Newer windows are kept.
   });
 });
 
