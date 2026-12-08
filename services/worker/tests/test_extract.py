@@ -11,6 +11,7 @@ from worker.extract import (
     Extractor,
     ExtractStatus,
     MemoryArticleStore,
+    PageFetchError,
     build_article,
     canonical_url,
     content_hash,
@@ -223,6 +224,84 @@ async def test_missing_page_falls_back_to_summary() -> None:
 
     assert result.status is ExtractStatus.NEW
     assert result.article.text is None
+
+
+TR_PAGE = "https://haber.example.com.tr/politika/butce"
+TR_SUMMARY = "Genel Kurul'da görüşmeler gece yarısına kadar sürecek."
+
+
+def failing_extractor(
+    failure: int | httpx.HTTPError, store: MemoryArticleStore, blocked: frozenset[str] = frozenset()
+) -> Extractor:
+    """Extractor whose page fetch returns status `failure` or raises it."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if isinstance(failure, httpx.HTTPError):
+            raise failure
+        return httpx.Response(failure)
+
+    async def allowed(url: str) -> bool:
+        return url not in blocked
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return Extractor(client, store, allowed=allowed, resolve=fake_resolve)
+
+
+TRANSIENT_FAILURES = [
+    503,
+    500,
+    429,
+    408,
+    httpx.ReadTimeout("timed out"),
+    httpx.ConnectError("connection refused"),
+]
+
+
+@pytest.mark.parametrize("failure", TRANSIENT_FAILURES)
+async def test_transient_page_failure_raises_and_stores_nothing(
+    failure: int | httpx.HTTPError,
+) -> None:
+    store = MemoryArticleStore()
+    tr = source("tr", language="tr")
+    with pytest.raises(PageFetchError):
+        await failing_extractor(failure, store).extract_item(
+            item(tr, TR_PAGE, "Meclis'te bütçe görüşmeleri başladı", TR_SUMMARY), tr
+        )
+    assert store.by_url == {}
+
+
+@pytest.mark.parametrize("failure", TRANSIENT_FAILURES)
+async def test_transient_page_failure_falls_back_when_not_retrying(
+    failure: int | httpx.HTTPError,
+) -> None:
+    tr = source("tr", language="tr")
+    result = await failing_extractor(failure, MemoryArticleStore()).extract_item(
+        item(tr, TR_PAGE, "Meclis'te bütçe görüşmeleri başladı", TR_SUMMARY),
+        tr,
+        retry_transient=False,
+    )
+    assert result.status is ExtractStatus.NEW
+    assert result.article.text is None
+    assert result.article.summary == TR_SUMMARY
+    assert result.article.language == "tr"
+
+
+@pytest.mark.parametrize(
+    ("failure", "blocked"), [(404, False), (410, False), (403, False), (503, True)]
+)
+async def test_permanent_page_failure_keeps_the_summary(failure: int, blocked: bool) -> None:
+    # A robots.txt block wins even over a server that would answer 503.
+    tr = source("tr", language="tr")
+    extractor = failing_extractor(
+        failure, MemoryArticleStore(), frozenset({TR_PAGE}) if blocked else frozenset()
+    )
+    result = await extractor.extract_item(
+        item(tr, TR_PAGE, "Meclis'te bütçe görüşmeleri başladı", TR_SUMMARY), tr
+    )
+    assert result.status is ExtractStatus.NEW
+    assert result.article.text is None
+    assert result.article.summary == TR_SUMMARY
+    assert result.article.language == "tr"
 
 
 def test_canonical_url_normalisation() -> None:

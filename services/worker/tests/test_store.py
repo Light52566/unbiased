@@ -2,7 +2,7 @@
 Postgres implementations, plus the fetch-then-extract job end to end."""
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -21,7 +21,7 @@ from worker.fetch import (
     RawItem,
     Source,
 )
-from worker.jobs import fetch_feeds
+from worker.jobs import MAX_EXTRACT_ATTEMPTS, extract_pending, fetch_feeds
 from worker.store import PostgresArticleStore, PostgresFetchStore
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -224,6 +224,7 @@ async def test_fetch_job_fetches_only_due_sources(backend: Backend) -> None:
         "new_items": 4,
         "new_articles": 4,
         "duplicate_articles": 0,
+        "extract_deferred": 0,
         "extract_failed": 0,
     }
     assert later.feed_url not in requested
@@ -309,6 +310,83 @@ async def test_fetch_job_extracts_turkish_articles_once(backend: Backend) -> Non
     # Nothing left to extract on the next run.
     for key in ("fetched", "new_items", "new_articles", "duplicate_articles"):
         assert (await fetch_feeds(ctx))[key] == 0
+
+
+def flaky_tr_page(statuses: list[int]) -> Any:
+    """Serves the Turkish article page with each status in turn, then 200."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404)  # no robots.txt: everything is allowed
+        status = statuses.pop(0) if statuses else 200
+        if status != 200:
+            return httpx.Response(status)
+        return httpx.Response(200, content=(FIXTURES / "pages" / "tr_butce.html").read_bytes())
+
+    return handle
+
+
+async def test_transient_page_failure_defers_the_item(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    await backend.store.add_items([item(source, "1")])
+    ctx, _ = job_context(backend, flaky_tr_page([503]))
+
+    summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta(hours=1))
+
+    assert (summary["extract_deferred"], summary["new_articles"]) == (1, 0)
+    assert await backend.stored_texts() == []
+    # Not due again until the delay has passed.
+    assert await backend.store.pending_items(10) == []
+
+
+async def test_deferred_item_gets_its_text_on_retry(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    raw = item(source, "1")
+    await backend.store.add_items([raw])
+    ctx, _ = job_context(backend, flaky_tr_page([503, 429]))
+
+    for _ in range(2):
+        summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+        assert summary["extract_deferred"] == 1
+    assert await backend.store.pending_items(10) == [(replace(raw, extract_attempts=2), source)]
+
+    summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+
+    assert summary["new_articles"] == 1
+    [text] = await backend.stored_texts()
+    assert text is not None
+    assert "bütçe" in text.casefold()
+    assert await backend.store.pending_items(10) == []
+
+
+async def test_last_attempt_keeps_the_summary(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    await backend.store.add_items([item(source, "1")])
+    ctx, _ = job_context(backend, flaky_tr_page([503] * 10))
+
+    runs = [
+        await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+        for _ in range(MAX_EXTRACT_ATTEMPTS)
+    ]
+
+    assert [r["extract_deferred"] for r in runs] == [1] * (MAX_EXTRACT_ATTEMPTS - 1) + [0]
+    assert runs[-1]["new_articles"] == 1
+    assert await backend.stored_texts() == [None]
+    assert await backend.store.pending_items(10) == []
+
+
+async def test_missing_page_is_extracted_without_retry(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    await backend.store.add_items(
+        [item(source, "1", "Bütçe görüşmeleri başladı"), item(source, "2", "Faiz kararı açıklandı")]
+    )
+    ctx, _ = job_context(backend, flaky_tr_page([404, 410]))
+
+    summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+
+    assert (summary["new_articles"], summary["extract_deferred"]) == (2, 0)
+    assert await backend.stored_texts() == [None, None]
+    assert await backend.store.pending_items(10) == []
 
 
 async def test_fetch_job_stores_no_text_for_summary_only_source(backend: Backend) -> None:
