@@ -8,6 +8,8 @@ ARG EXPO_PUBLIC_API_URL=/api
 ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL
 COPY . .
 RUN pnpm install --frozen-lockfile
+# The app imports built workspace packages (@unbiased/shared exports dist/), so build them first.
+RUN pnpm --filter "app^..." run --if-present build
 RUN cd apps/app && npx expo export --platform web --output-dir /out
 
 FROM caddy:2-alpine
