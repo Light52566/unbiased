@@ -16,21 +16,27 @@ sources:
     owner: Axel Springer
   - name: Euractiv
     homepage: https://www.euractiv.com/
-    feed_url: https://www.euractiv.com/feed/
+    # https://www.euractiv.com/feed/ redirects to https://www.rapporteur.com/feed/, a
+    # different site (Check feeds run 48181513261). Not adopted; the worker skips
+    # Euractiv until a current Euractiv feed is found (#245).
+    feed_url: null
     kind: digital
     country: BE
     language: en
     owner: Euractiv Media Network
   - name: EUobserver
     homepage: https://euobserver.com/
-    feed_url: https://euobserver.com/rss
+    feed_url: https://euobserver.com/feed/
     kind: digital
     country: BE
     language: en
     owner: EUobserver (independent, reader-funded)
   - name: The Brussels Times
     homepage: https://www.brusselstimes.com/
-    feed_url: https://www.brusselstimes.com/feed
+    # https://www.brusselstimes.com/feed answers HTML, not a feed (Check feeds run
+    # 48181513261). No current feed address is known with confidence, so the worker
+    # skips The Brussels Times (#245).
+    feed_url: null
     kind: digital
     country: BE
     language: en

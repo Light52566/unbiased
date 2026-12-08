@@ -48,7 +48,10 @@ sources:
     owner: Confindustria
   - name: il Giornale
     homepage: https://www.ilgiornale.it/
-    feed_url: https://www.ilgiornale.it/feed.xml
+    # https://www.ilgiornale.it/feed.xml answers HTTP 404 (Check feeds run
+    # 48181513261). No current feed address is known with confidence, so the worker
+    # skips il Giornale until someone finds it (#245).
+    feed_url: null
     kind: newspaper
     country: IT
     language: it
