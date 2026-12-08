@@ -14,6 +14,10 @@ RUN uv sync --frozen --no-dev --group embed --no-editable
 
 FROM python:3.12-slim
 RUN useradd --create-home --uid 10001 worker
+# Hugging Face cache (BGE-M3, ~2 GB). Created here and owned by `worker` so a named volume
+# mounted on it (infra/docker-compose.yml) starts writable and keeps the model across restarts.
+ENV HF_HOME=/home/worker/.cache/huggingface
+RUN mkdir -p "$HF_HOME" && chown -R worker:worker /home/worker/.cache
 WORKDIR /app
 COPY --from=build --chown=worker:worker /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
