@@ -117,17 +117,63 @@ export function findFeedLinks(page: FetchedPage): string[] {
   return links;
 }
 
+/** Raised when the whole discovery runs past its deadline. */
+export class DiscoveryTimeoutError extends Error {
+  constructor(readonly deadlineMs: number) {
+    super(`Feed discovery took longer than ${deadlineMs} ms`);
+    this.name = 'DiscoveryTimeoutError';
+  }
+}
+
 /** Maximum feed candidates fetched per discovery, to bound the work one request can cause. */
 export const MAX_CANDIDATES = 5;
+
+/** Default deadline for one whole discovery, every fetch included. */
+export const DEFAULT_DISCOVERY_DEADLINE_MS = 10_000;
+
+export interface DiscoverOptions {
+  /** One deadline for the whole discovery, not per fetch. */
+  deadlineMs?: number;
+}
 
 /**
  * Find and validate the feed for a URL the user gave us. The URL may be the
  * feed itself or any page of the site. Throws {@link DiscoveryError} when no
- * feed is found and {@link FetchError} when the URL itself cannot be fetched.
+ * feed is found, {@link FetchError} when the URL itself cannot be fetched and
+ * {@link DiscoveryTimeoutError} when the deadline passes; in-flight fetches are
+ * then cancelled through their abort signal.
  */
 export async function discoverFeed(
   inputUrl: string,
   fetchPage: PageFetcher,
+  options: DiscoverOptions = {},
+): Promise<DiscoveredFeed> {
+  const deadlineMs = options.deadlineMs ?? DEFAULT_DISCOVERY_DEADLINE_MS;
+  const controller = new AbortController();
+  let onDeadline!: (err: DiscoveryTimeoutError) => void;
+  const expired = new Promise<never>((_, reject) => (onDeadline = reject));
+  expired.catch(() => {}); // Only observed through the race below.
+  const timer = setTimeout(() => {
+    controller.abort();
+    onDeadline(new DiscoveryTimeoutError(deadlineMs));
+  }, deadlineMs);
+
+  // The race enforces the deadline even if a fetcher ignores the signal.
+  const fetchWithin = (url: string) => Promise.race([fetchPage(url, controller.signal), expired]);
+  try {
+    return await discoverWith(inputUrl, fetchWithin);
+  } catch (err) {
+    if (controller.signal.aborted) throw new DiscoveryTimeoutError(deadlineMs);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+async function discoverWith(
+  inputUrl: string,
+  fetchPage: (url: string) => Promise<FetchedPage>,
 ): Promise<DiscoveredFeed> {
   const page = await fetchPage(inputUrl);
   if (isFeed(page)) return { feedUrl: page.url, ...readFeedMeta(page) };
@@ -145,6 +191,7 @@ export async function discoverFeed(
     } catch (err) {
       // A blocked hop is a hard stop: never fall through to other guesses.
       if (err instanceof FetchError && err.code === 'blocked_address') throw err;
+      if (err instanceof DiscoveryTimeoutError) throw err;
       continue;
     }
     if (isFeed(feed)) return { feedUrl: feed.url, ...readFeedMeta(feed) };
