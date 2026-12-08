@@ -2,10 +2,17 @@
   "expo": {
     "name": "Unbiased",
     "slug": "unbiased",
+    "owner": "light52566",
     "scheme": "unbiased",
     "version": "0.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/9155f989-4877-4126-aedf-36949af31813"
+    },
     "ios": {
       "bundleIdentifier": "app.unbiased",
       "supportsTablet": true
@@ -20,6 +27,11 @@
     "plugins": ["expo-router", "expo-status-bar"],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "9155f989-4877-4126-aedf-36949af31813"
+      }
     }
   }
 }

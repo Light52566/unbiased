@@ -19,6 +19,22 @@ pnpm --filter app start     # then press w (web), i (iOS simulator) or a (Androi
 | `typecheck` | `tsc --noEmit`                                              |
 | `build`     | Static web export to `dist/` (same as the web Docker image) |
 
+## EAS (builds and updates)
+
+The app is linked to the Expo project `light52566/unbiased` (`expo.extra.eas.projectId`
+in `app.json`). `eas.json` has three build profiles, each tied to the update channel of
+the same name:
+
+| Profile       | Channel       | Used by                                                       |
+| ------------- | ------------- | ------------------------------------------------------------- |
+| `development` | `development` | internal test builds                                          |
+| `preview`     | `preview`     | internal builds for testers                                   |
+| `production`  | `production`  | store builds (`release.yml`); OTA on merge to `main` (Deploy) |
+
+Pull requests that touch the app publish an update to branch `pr-<number>` (App preview
+workflow). `runtimeVersion` follows the app `version`, so bump `version` whenever native
+code changes; otherwise OTA updates could reach builds that can't run them.
+
 ## Layout
 
 ```
