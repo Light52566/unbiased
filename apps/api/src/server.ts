@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
+import { makeGetArticle } from './articles.js';
 import { connect, makeDbCheck } from './db.js';
 import { makeListFeed } from './feed.js';
 import { clientAddress, envInt } from './rate-limit.js';
@@ -11,6 +12,7 @@ const app = createApp({
   version: resolveVersion(),
   checkDb: makeDbCheck(sql),
   listFeed: sql ? makeListFeed(sql) : undefined,
+  getArticle: sql ? makeGetArticle(sql) : undefined,
   sources: sql ? createPgSourceStore(sql) : undefined,
   discoveryDeadlineMs: envInt(process.env.SOURCES_DISCOVERY_TIMEOUT_MS, 10_000),
   sourcesRateLimit: {
