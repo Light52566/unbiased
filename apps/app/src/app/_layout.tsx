@@ -1,11 +1,15 @@
+import { QueryClientProvider } from '@tanstack/react-query';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { makeQueryClient } from '@/api/queryClient';
 import '@/i18n';
 import { useTheme } from '@/theme/useTheme';
 
 export default function RootLayout() {
+  const [queryClient] = useState(makeQueryClient);
   const theme = useTheme();
   const { t } = useTranslation();
   const base = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
@@ -22,11 +26,16 @@ export default function RootLayout() {
   };
 
   return (
-    <ThemeProvider value={navTheme}>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="settings" options={{ headerShown: true, title: t('settings.title') }} />
-      </Stack>
-      <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
-    </ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider value={navTheme}>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen
+            name="settings"
+            options={{ headerShown: true, title: t('settings.title') }}
+          />
+        </Stack>
+        <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
+      </ThemeProvider>
+    </QueryClientProvider>
   );
 }

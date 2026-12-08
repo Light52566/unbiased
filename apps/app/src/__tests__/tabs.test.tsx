@@ -7,6 +7,7 @@ import SavedScreen from '@/app/(tabs)/saved';
 import ScoreScreen from '@/app/(tabs)/score';
 import RootLayout from '@/app/_layout';
 import { resources } from '@/i18n';
+import { mockFeedPages } from '@/test-utils/mockFeed';
 
 jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
@@ -22,11 +23,13 @@ const routes = {
 };
 
 describe('app shell', () => {
+  beforeEach(() => mockFeedPages({ items: [], nextCursor: null }));
+
   it('opens on the Feed tab and shows all four tabs', async () => {
     const view = await renderRouter(routes, { initialUrl: '/' });
 
     expect(view).toHavePathname('/');
-    expect(await screen.findByText('Your balanced news feed will appear here.')).toBeTruthy();
+    expect(await screen.findByText(resources.en.feed.empty)).toBeTruthy();
     for (const label of ['Feed', 'Events', 'Score', 'Saved']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }

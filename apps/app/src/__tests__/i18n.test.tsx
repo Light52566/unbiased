@@ -14,6 +14,7 @@ import SettingsScreen from '@/app/settings';
 import { getLocales } from 'expo-localization';
 
 import { detectLocale, i18n, resources, setLocale, supportedLocales } from '@/i18n';
+import { mockFeedPages } from '@/test-utils/mockFeed';
 
 // The device reports Turkish; jest.mock is hoisted above the imports, so i18n
 // initialises with this locale.
@@ -39,6 +40,9 @@ const device = (...locales: { languageCode: string | null; languageTag: string }
 const tr = resources.tr;
 const en = resources.en;
 
+// The Feed tab loads stories; an empty feed keeps these tests off the network.
+beforeEach(() => mockFeedPages({ items: [], nextCursor: null }));
+
 afterEach(async () => {
   await act(() => setLocale('tr'));
 });
@@ -51,7 +55,7 @@ describe('device locale tr', () => {
   it('renders the tabs in Turkish', async () => {
     await renderRouter(routes, { initialUrl: '/' });
 
-    expect(await screen.findByText(tr.placeholder.feed)).toBeTruthy();
+    expect(await screen.findByText(tr.feed.empty)).toBeTruthy();
     for (const label of Object.values(tr.tabs)) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }

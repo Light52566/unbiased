@@ -8,8 +8,14 @@
     "score": "Puan",
     "saved": "Kaydedilenler"
   },
+  "feed": {
+    "loading": "Haberler yükleniyor",
+    "empty": "Henüz gösterilecek haber yok. Daha sonra tekrar bakın.",
+    "error": "Haberler yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "retry": "Tekrar dene",
+    "openHint": "Haberi kaynağında açar"
+  },
   "placeholder": {
-    "feed": "Dengeli haber akışınız burada görünecek.",
     "events": "Aynı olayın farklı kaynaklardaki haberleri burada yan yana görünecek.",
     "score": "Herhangi bir haberin yanlılığını burada puanlayın.",
     "saved": "Kaydettiğiniz haberler burada görünecek."
