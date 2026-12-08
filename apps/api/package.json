@@ -17,6 +17,7 @@
     "@unbiased/shared": "workspace:*",
     "hono": "^4.13.23",
     "postgres": "^4.2.0",
+    "tldts": "^6.1.86",
     "zod": "^4.6.7"
   },
   "devDependencies": {

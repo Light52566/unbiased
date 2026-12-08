@@ -1,10 +1,14 @@
 import { LanguageTagSchema } from '@unbiased/shared';
+import { getDomain } from 'tldts';
 import { FetchError, type FetchedPage, type PageFetcher } from './safe-fetch.js';
 
 export interface DiscoveredFeed {
   /** URL of the RSS/Atom feed. */
   feedUrl: string;
-  /** Homepage of the outlet: the feed's own site link, else the feed's origin. */
+  /**
+   * Homepage of the outlet: the feed's own site link when it is on the feed's
+   * registrable domain, else the feed's origin.
+   */
   siteUrl: string;
   /** Feed title, when present. */
   title: string | null;
@@ -74,6 +78,20 @@ function absoluteHttpUrl(href: string | undefined, base: string): string | null 
   }
 }
 
+/** Registrable domain (eTLD+1) of a host, or the host itself for IPs and bare suffixes. */
+function siteOf(host: string): string {
+  return getDomain(host, { allowPrivateDomains: true }) ?? host;
+}
+
+/**
+ * True when a feed may speak for `declared` as its homepage: both URLs share a
+ * registrable domain. Private suffixes (`github.io`, `blogspot.com`) count as
+ * public, so one tenant cannot claim another's site.
+ */
+export function sameSite(declared: string, feedUrl: string): boolean {
+  return siteOf(new URL(declared).hostname) === siteOf(new URL(feedUrl).hostname);
+}
+
 /** Title, language and site link of a feed. Text before the first item/entry is the channel. */
 export function readFeedMeta(page: FetchedPage): Omit<DiscoveredFeed, 'feedUrl'> {
   const head = page.body.split(/<(?:item|entry)\b/i)[0]!;
@@ -96,8 +114,9 @@ export function readFeedMeta(page: FetchedPage): Omit<DiscoveredFeed, 'feedUrl'>
   }
 
   const titleText = title ? decodeText(title) : '';
+  const declared = absoluteHttpUrl(site?.trim(), page.url);
   return {
-    siteUrl: absoluteHttpUrl(site?.trim(), page.url) ?? new URL(page.url).origin + '/',
+    siteUrl: declared && sameSite(declared, page.url) ? declared : new URL(page.url).origin + '/',
     title: titleText || null,
     language: normalizeLanguage(language ? decodeText(language) : undefined),
   };

@@ -103,6 +103,27 @@ describe('feed parsing', () => {
     });
   });
 
+  it("ignores a declared site on another domain and falls back to the feed's origin", () => {
+    const body = RSS_EN.replace('https://news.example.com/', 'https://realnews.com/');
+    const meta = readFeedMeta({ url: 'https://evil.example/rss', contentType: '', body });
+    expect(meta.siteUrl).toBe('https://evil.example/');
+  });
+
+  it('keeps a declared site on the same registrable domain as the feed', () => {
+    const body = ATOM_TR.replace(
+      'href="https://gazete.example.com.tr/"',
+      'href="https://www.gazete.com.tr/gundem"',
+    );
+    const meta = readFeedMeta({ url: 'https://rss.gazete.com.tr/atom.xml', contentType: '', body });
+    expect(meta.siteUrl).toBe('https://www.gazete.com.tr/gundem');
+  });
+
+  it('treats sibling hosts under a shared public suffix as different sites', () => {
+    const body = RSS_EN.replace('https://news.example.com/', 'https://realnews.github.io/');
+    const meta = readFeedMeta({ url: 'https://evil.github.io/feed.xml', contentType: '', body });
+    expect(meta.siteUrl).toBe('https://evil.github.io/');
+  });
+
   it('finds alternate feed links in HTML and resolves them against the page URL', () => {
     expect(
       findFeedLinks({
@@ -354,6 +375,17 @@ describe('POST /sources', () => {
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ error: 'blocked_address' });
     expect(store.rows).toHaveLength(0);
+  });
+
+  it("does not let a feed claim another outlet's site URL", async () => {
+    const claimsRealNews = RSS_EN.replace('https://news.example.com/', 'https://realnews.com/');
+    const { app, store } = setup({
+      'https://evil.example/rss': page(claimsRealNews, 'application/rss+xml'),
+    });
+    const res = await post(app, { url: 'https://evil.example/rss', country: 'US' });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ url: 'https://evil.example/' });
+    expect(store.rows.map((r) => r.url)).toEqual(['https://evil.example/']);
   });
 
   it('rejects a site without a feed with 422 no_feed', async () => {
