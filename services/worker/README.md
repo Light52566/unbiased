@@ -38,3 +38,9 @@ comparing only vectors of the same version. The model needs the `embed` dependen
 tests use stored real vectors (`tests/make_embedding_fixture.py` regenerates them).
 
 Env vars: `REDIS_URL`, `DATABASE_URL` (see `/.env.example`).
+
+Postgres tests: tests that need Postgres are skipped when `DATABASE_URL` is unset. When it is
+set, `tests/conftest.py` creates a throwaway database on that server, applies the Drizzle
+migrations and drops it afterwards, so the role in `DATABASE_URL` needs the `CREATEDB`
+privilege (CI's role has it). If a local role lacks it, grant it as a superuser with
+`ALTER ROLE <role> CREATEDB;`.
