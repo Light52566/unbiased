@@ -104,10 +104,21 @@ describe('feed parsing', () => {
     });
   });
 
-  it("ignores a declared site on another domain and falls back to the feed's origin", () => {
+  it('ignores a declared site on another domain and falls back to the feed URL', () => {
     const body = RSS_EN.replace('https://news.example.com/', 'https://realnews.com/');
     const meta = readFeedMeta({ url: 'https://evil.example/rss', contentType: '', body });
-    expect(meta.siteUrl).toBe('https://evil.example/');
+    expect(meta.siteUrl).toBe('https://evil.example/rss');
+  });
+
+  it('gives each feed on a shared feed host its own site URL', () => {
+    const read = (url: string, body: string) =>
+      readFeedMeta({ url, contentType: '', body }).siteUrl;
+    expect(read('https://feeds.feedburner.example/a', RSS_EN)).toBe(
+      'https://feeds.feedburner.example/a',
+    );
+    expect(read('https://feeds.feedburner.example/b', ATOM_TR)).toBe(
+      'https://feeds.feedburner.example/b',
+    );
   });
 
   it('keeps a declared site on the same registrable domain as the feed', () => {
@@ -122,7 +133,7 @@ describe('feed parsing', () => {
   it('treats sibling hosts under a shared public suffix as different sites', () => {
     const body = RSS_EN.replace('https://news.example.com/', 'https://realnews.github.io/');
     const meta = readFeedMeta({ url: 'https://evil.github.io/feed.xml', contentType: '', body });
-    expect(meta.siteUrl).toBe('https://evil.github.io/');
+    expect(meta.siteUrl).toBe('https://evil.github.io/feed.xml');
   });
 
   it('finds alternate feed links in HTML and resolves them against the page URL', () => {
@@ -463,8 +474,32 @@ describe('POST /sources', () => {
     });
     const res = await post(app, { url: 'https://evil.example/rss', country: 'US' });
     expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({ url: 'https://evil.example/' });
-    expect(store.rows.map((r) => r.url)).toEqual(['https://evil.example/']);
+    expect(await res.json()).toMatchObject({ url: 'https://evil.example/rss' });
+    expect(store.rows.map((r) => r.url)).toEqual(['https://evil.example/rss']);
+  });
+
+  it('stores two feeds from one shared feed host as two sources, once each', async () => {
+    const enFeed = 'https://feeds.feedburner.example/example-news';
+    const trFeed = 'https://feeds.feedburner.example/ornek-gazete';
+    const { app, store } = setup({
+      // Each feed declares its outlet on another domain, as feedburner feeds do.
+      [enFeed]: page(RSS_EN, 'application/rss+xml'),
+      [trFeed]: page(ATOM_TR, 'application/atom+xml'),
+    });
+    const en = await post(app, { url: enFeed, country: 'US' });
+    const tr = await post(app, { url: trFeed, country: 'TR' });
+    expect(en.status).toBe(201);
+    expect(tr.status).toBe(201);
+    expect(await tr.json()).toMatchObject({ name: 'Örnek Gazete – Gündem', language: 'tr' });
+    expect(store.rows.map((r) => [r.url, r.feedUrl])).toEqual([
+      [enFeed, enFeed],
+      [trFeed, trFeed],
+    ]);
+
+    const again = await post(app, { url: trFeed, country: 'TR' });
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as Source).id).toBe(store.rows[1]!.id);
+    expect(store.rows).toHaveLength(2);
   });
 
   it('rejects a site without a feed with 422 no_feed', async () => {

@@ -8,10 +8,13 @@ const sql = url ? connect(url) : undefined;
 const suffix = Math.random().toString(36).slice(2);
 const siteUrl = `https://pg-test-${suffix}.example.com.tr/`;
 const feedUrl = `${siteUrl}rss`;
+// Two feeds on one shared feed host: discovery stores each feed URL as its site URL.
+const sharedHost = `https://feeds-${suffix}.feedburner.example/`;
+const sharedFeeds = [`${sharedHost}ornek-gazete`, `${sharedHost}example-news`];
 
 describe.skipIf(!sql)('createPgSourceStore (Postgres)', () => {
   afterAll(async () => {
-    await sql!`delete from sources where url = ${siteUrl}`;
+    await sql!`delete from sources where url in ${sql!([siteUrl, ...sharedFeeds])}`;
     await sql!.end({ timeout: 1 });
   });
 
@@ -41,5 +44,20 @@ describe.skipIf(!sql)('createPgSourceStore (Postgres)', () => {
     expect(tr.map((s) => s.id)).toContain(first.source.id);
     const us = await store.list({ country: 'US' });
     expect(us.map((s) => s.id)).not.toContain(first.source.id);
+  });
+
+  it('keeps two feeds from one shared host as two rows', async () => {
+    const store = createPgSourceStore(sql!);
+    const add = (url: string, name: string, country: string, language: string) =>
+      store.addUserSource({ name, url, feedUrl: url, country, language });
+    const tr = await add(sharedFeeds[0]!, 'Örnek Gazete', 'TR', 'tr');
+    const en = await add(sharedFeeds[1]!, 'Example News', 'US', 'en');
+    expect([tr.created, en.created]).toEqual([true, true]);
+    expect(tr.source.id).not.toBe(en.source.id);
+
+    const again = await add(sharedFeeds[0]!, 'Other', 'TR', 'tr');
+    expect(again).toEqual({ source: tr.source, created: false });
+    const rows = await sql!`select id from sources where url in ${sql!(sharedFeeds)}`;
+    expect(rows).toHaveLength(2);
   });
 });
