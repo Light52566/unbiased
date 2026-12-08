@@ -1,6 +1,6 @@
 import type { FeedPage, Source } from '@unbiased/shared';
 import { router } from 'expo-router';
-import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
 import { apiBaseUrl } from '@/api/client';
 import { DEMO_SOURCES, demoFeedPage } from '@/api/demo';
@@ -150,6 +150,29 @@ describe('region on a Turkish device', () => {
     expect(await screen.findByText('Story 1')).toBeTruthy();
     expect(feedUrls(fetchMock).at(-1)).toBe(`${apiBaseUrl}/feed?sourceIds=${wire.id}&limit=20`);
     expect(screen.queryByText(firstRunText('Türkiye'))).toBeNull();
+  });
+
+  it('says so when the default sources fail, and applies them on retry', async () => {
+    const fetchMock = mockApi();
+    let sourceFailures = 2; // the query client retries once
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.startsWith(`${apiBaseUrl}/sources`) && sourceFailures-- > 0) {
+        throw new TypeError('fetch failed');
+      }
+      return answer(url);
+    });
+    const notice = tr.feed.defaultsFailed.replace('{{region}}', 'Türkiye');
+    await renderRouter(routes, { initialUrl: '/' });
+
+    expect(await screen.findByText(notice, {}, { timeout: 5000 })).toBeTruthy();
+    expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?limit=20`]);
+
+    await fireEvent.press(screen.getByRole('button', { name: tr.feed.retry }));
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+    expect(await screen.findByText('Story 1')).toBeTruthy();
+    expect(screen.getByText(firstRunText('Türkiye'))).toBeTruthy();
+    expect(feedUrls(fetchMock).at(-1)).toBe(`${apiBaseUrl}/feed?sourceIds=${haber.id}&limit=20`);
   });
 
   it('takes any other country by code', async () => {

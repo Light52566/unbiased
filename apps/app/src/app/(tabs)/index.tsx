@@ -18,7 +18,8 @@ export default function FeedScreen() {
   const theme = useTheme();
   const { colors, spacing, fontSize } = theme;
   const regionName = useRegionName();
-  const { loaded, ready, prefs, defaults, region, chosen } = useDefaultSources();
+  const { loaded, ready, prefs, defaults, region, chosen, sources, defaultsFailed } =
+    useDefaultSources();
   const filter = feedFilterFor(prefs, defaults);
   const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null });
   const [refreshing, setRefreshing] = useState(false);
@@ -74,7 +75,10 @@ export default function FeedScreen() {
   if (feed.isError && !feed.data) {
     return (
       <View style={[styles.fill, { backgroundColor: colors.background }]}>
-        {message(t('feed.error'), () => void feed.refetch())}
+        {message(t('feed.error'), () => {
+          if (defaultsFailed) void sources.refetch();
+          void feed.refetch();
+        })}
       </View>
     );
   }
@@ -121,7 +125,7 @@ export default function FeedScreen() {
       refreshing={refreshing}
       onRefresh={onRefresh}
       ListHeaderComponent={
-        demoMode || firstRun ? (
+        demoMode || firstRun || defaultsFailed ? (
           <View style={{ gap: spacing.md }}>
             {demoMode ? (
               <Text
@@ -130,6 +134,16 @@ export default function FeedScreen() {
               >
                 {t('feed.demoBanner')}
               </Text>
+            ) : null}
+            {defaultsFailed ? (
+              <View style={[styles.banner, banner, { gap: spacing.sm }]}>
+                <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+                  {t('feed.defaultsFailed', { region: regionName(region) })}
+                </Text>
+                <View style={styles.row}>
+                  {button(t('feed.retry'), () => void sources.refetch())}
+                </View>
+              </View>
             ) : null}
             {firstRun ? (
               <View style={[styles.banner, banner, { gap: spacing.sm }]}>

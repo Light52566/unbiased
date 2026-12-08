@@ -16,7 +16,8 @@
     "openHint": "Haberi açar",
     "demoBanner": "Örnek haberler: Bu sürüm bir sunucuya bağlı değil, bu başlıklar gerçek değil.",
     "noSources": "Tüm kaynakları kapattınız, bu yüzden gösterilecek haber yok.",
-    "chooseSources": "Kaynak seç"
+    "chooseSources": "Kaynak seç",
+    "defaultsFailed": "{{region}} için varsayılan kaynaklar yüklenemedi, bu yüzden tüm kaynaklardan haberler gösteriliyor."
   },
   "sources": {
     "title": "Haber kaynakları",

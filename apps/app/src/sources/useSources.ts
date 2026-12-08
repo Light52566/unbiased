@@ -29,7 +29,8 @@ export function useRegion() {
 /**
  * `useRegion` plus the region's predefined list from GET /sources (`defaults`, see
  * `defaultSourceIds`). `ready` is false until the choice is read and, when the predefined
- * list is in use, the sources have loaded; if they fail, every source stands in.
+ * list is in use, the sources have loaded; if they fail, every source stands in and
+ * `defaultsFailed` is true so the feed can say so and offer `sources.refetch()`.
  */
 export function useDefaultSources() {
   const current = useRegion();
@@ -38,7 +39,9 @@ export function useDefaultSources() {
     ? defaultSourceIds(sources.data, current.prefs.custom, current.region)
     : null;
   const ready = current.loaded && (current.prefs.selectedIds !== null || !sources.isPending);
-  return { ...current, sources, defaults, ready };
+  const defaultsFailed =
+    current.loaded && current.prefs.selectedIds === null && sources.isError && !sources.data;
+  return { ...current, sources, defaults, ready, defaultsFailed };
 }
 
 /** POST /sources, then remember the source on this device and switch it on. */
