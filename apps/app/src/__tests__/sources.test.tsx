@@ -78,17 +78,26 @@ describe('Source picker', () => {
     expect(screen.getByText(en.sources.predefinedOn)).toBeTruthy();
   });
 
-  it('switching a source off keeps the others on and saves the choice on the device', async () => {
+  it('starts with the sources of the device region (US) on, the rest off', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/sources' });
     await screen.findByText('Örnek Haber');
 
-    await fireEvent(screen.getByRole('switch', { name: 'Örnek Haber' }), 'valueChange', false);
+    expect(screen.getByRole('switch', { name: 'Sample Daily' }).props.value).toBe(true);
     expect(screen.getByRole('switch', { name: 'Örnek Haber' }).props.value).toBe(false);
+    expect(screen.getByRole('switch', { name: 'Sample Wire' }).props.value).toBe(false);
+  });
+
+  it('switching a source on keeps the region defaults on and saves the choice', async () => {
+    mockApi();
+    await renderRouter(routes, { initialUrl: '/sources' });
+    await screen.findByText('Örnek Haber');
+
+    await fireEvent(screen.getByRole('switch', { name: 'Örnek Haber' }), 'valueChange', true);
+    expect(screen.getByRole('switch', { name: 'Örnek Haber' }).props.value).toBe(true);
     expect(screen.getByRole('switch', { name: 'Sample Daily' }).props.value).toBe(true);
     expect(screen.getByText(en.sources.custom.replace('{{count}}', '2'))).toBeTruthy();
-    expect(await saved()).toMatchObject({ selectedIds: expect.not.arrayContaining([haber.id]) });
-    expect((await saved())?.selectedIds).toHaveLength(2);
+    expect((await saved())?.selectedIds).toEqual([daily.id, haber.id]);
   });
 
   it('going back to the predefined list switches everything on again', async () => {
@@ -113,12 +122,12 @@ describe('Source picker', () => {
     expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?sourceIds=${sourceIds}&limit=20`]);
   });
 
-  it('with no saved choice the feed asks for every source', async () => {
+  it("with no saved choice the feed asks for the device region's curated sources", async () => {
     const fetchMock = mockApi();
     await renderRouter(routes, { initialUrl: '/' });
 
     expect(await screen.findByText('Story 1')).toBeTruthy();
-    expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?limit=20`]);
+    expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?sourceIds=${daily.id}&limit=20`]);
   });
 
   it('adds a source by URL with POST /sources and switches it on', async () => {

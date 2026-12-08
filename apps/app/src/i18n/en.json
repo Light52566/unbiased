@@ -22,7 +22,7 @@
     "title": "News sources",
     "intro": "Pick the outlets your feed draws from, or add your own.",
     "predefined": "Use the predefined list",
-    "predefinedOn": "Your feed uses the predefined list.",
+    "predefinedOn": "Your feed uses the predefined list for your region.",
     "custom": "Your own choice. Sources on: {{count}}",
     "loading": "Loading sources",
     "error": "Couldn't load sources. Check your connection and try again.",
@@ -62,5 +62,16 @@
     "title": "Settings",
     "language": "Language",
     "sources": "News sources"
+  },
+  "region": {
+    "title": "Region",
+    "intro": "Your region picks the default news sources for your feed.",
+    "eu": "European Union",
+    "other": "Another country",
+    "countryLabel": "Country code",
+    "countryPlaceholder": "DE",
+    "firstRun": "Showing the default sources for {{region}}, based on your device settings.",
+    "keep": "Keep",
+    "change": "Change region"
   }
 }
