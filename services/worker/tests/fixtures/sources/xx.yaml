@@ -1,0 +1,36 @@
+sources:
+  - name: Example News
+    homepage: https://news.example.com/
+    feed_url: https://news.example.com/rss.xml
+    kind: newspaper
+    country: US
+    language: en
+    owner: null
+  - name: Örnek Haber
+    homepage: https://haber.example.com.tr/
+    feed_url: https://haber.example.com.tr/atom.xml
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: null
+  - name: Wire Without Feed
+    homepage: https://wire.example.com/
+    feed_url: null
+    kind: news_agency
+    country: US
+    language: en
+    owner: null
+  - name: Dead Feed
+    homepage: https://dead.example.com/
+    feed_url: https://dead.example.com/feed
+    kind: digital
+    country: US
+    language: en
+    owner: null
+  - name: Empty Feed
+    homepage: https://empty.example.com/
+    feed_url: https://empty.example.com/feed
+    kind: digital
+    country: US
+    language: en
+    owner: null

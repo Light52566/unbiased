@@ -20,6 +20,10 @@ page; otherwise it keeps the feed's title and summary. Language is detected with
 (falling back to the feed's language when unsure), the URL is canonicalised, and an
 `ArticleStore` drops duplicates by canonical URL or content hash (syndicated copies collapse).
 
+Feed check (`worker.feedcheck`): `uv run python -m worker.feedcheck ../../data/sources/us.yaml`
+fetches every non-null `feed_url` in a source list once through `FeedFetcher` and prints the item
+count per outlet; it exits 1 if any feed fails, is blocked by robots.txt or has no items.
+
 The `fetch_feeds` cron job (`worker.jobs`) fetches due feeds, then extracts up to
 `EXTRACT_BATCH` raw items not yet extracted into `articles` (`worker.store.PostgresArticleStore`,
 which also never stores text for `summary_only` sources).
