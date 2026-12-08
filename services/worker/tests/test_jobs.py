@@ -1,7 +1,7 @@
 import pytest
 
 from worker.config import Settings
-from worker.jobs import FETCH_EVERY_MINUTES, WorkerSettings, fetch_feeds, ping
+from worker.jobs import FETCH_EVERY_MINUTES, WorkerSettings, embed_articles, fetch_feeds, ping
 
 
 async def test_ping_job_returns_pong() -> None:
@@ -10,10 +10,16 @@ async def test_ping_job_returns_pong() -> None:
 
 def test_worker_settings_register_jobs() -> None:
     assert ping in WorkerSettings.functions
-    [job] = WorkerSettings.cron_jobs
-    assert job.coroutine is fetch_feeds
-    assert job.minute == set(range(0, 60, FETCH_EVERY_MINUTES))
-    assert job.run_at_startup
+    fetch, embed = WorkerSettings.cron_jobs
+    assert fetch.coroutine is fetch_feeds
+    assert fetch.minute == set(range(0, 60, FETCH_EVERY_MINUTES))
+    assert fetch.run_at_startup
+    assert embed.coroutine is embed_articles
+    assert embed.minute == set(range(2, 60, FETCH_EVERY_MINUTES))
+
+
+async def test_embed_job_skips_without_an_embedder() -> None:
+    assert await embed_articles({"embedder": None}) == {"embedded": 0}
 
 
 def test_redis_url_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:

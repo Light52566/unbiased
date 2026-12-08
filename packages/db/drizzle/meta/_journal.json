@@ -29,6 +29,13 @@
       "when": 1796745281765,
       "tag": "0003_articles_text_hash_summary_only",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796764874885,
+      "tag": "0004_articles_embedding_model",
+      "breakpoints": true
     }
   ]
 }

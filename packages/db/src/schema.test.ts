@@ -36,6 +36,13 @@ describe('articles', () => {
     assert.equal(EMBEDDING_DIMENSIONS, 1024);
   });
 
+  it('records which model produced the embedding', () => {
+    const { columns } = getTableConfig(articles);
+    const model = columns.find((c) => c.name === 'embedding_model');
+    assert.equal(model?.getSQLType(), 'text');
+    assert.ok(!model?.notNull);
+  });
+
   it('has an HNSW cosine index on embedding', () => {
     const { indexes } = getTableConfig(articles);
     const hnsw = indexes.find((i) => i.config.method === 'hnsw');

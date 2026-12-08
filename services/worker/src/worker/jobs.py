@@ -1,10 +1,11 @@
 """Background job runner (arq on Redis).
 
 Run with: `uv run arq worker.jobs.WorkerSettings`.
-Later pipeline jobs (embed, score, cluster) are added here by later issues.
+Later pipeline jobs (score, cluster) are added here by later issues.
 """
 
 import asyncio
+import importlib.util
 import logging
 from datetime import timedelta
 from typing import Any, ClassVar
@@ -15,9 +16,10 @@ from arq.cron import CronJob, cron
 from psycopg_pool import AsyncConnectionPool
 
 from worker.config import get_settings
+from worker.embed import BgeM3Embedder, Embedder, embed_pending
 from worker.extract import Extractor, ExtractStatus
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
-from worker.store import PostgresArticleStore, PostgresFetchStore
+from worker.store import PostgresArticleStore, PostgresEmbedStore, PostgresFetchStore
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,8 @@ HTTP_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 #: Items extracted per run. At 8 pages at once and a 20 s timeout this fits in the
 #: job's time limit even when every page is slow; the rest wait for the next run.
 EXTRACT_BATCH = 100
+#: Articles embedded per run; title + lead on CPU fits well inside the time limit.
+EMBED_BATCH = 128
 
 
 async def ping(ctx: dict[str, Any]) -> str:
@@ -83,6 +87,15 @@ async def fetch_feeds(ctx: dict[str, Any]) -> dict[str, int]:
     }
 
 
+async def embed_articles(ctx: dict[str, Any]) -> dict[str, int]:
+    """Cron job: embed articles with no vector, or one from another model version."""
+    embedder: Embedder | None = ctx["embedder"]
+    if embedder is None:
+        return {"embedded": 0}
+    store = PostgresEmbedStore(ctx["pool"])
+    return {"embedded": await embed_pending(store, embedder, limit=EMBED_BATCH)}
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
     pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
@@ -98,6 +111,12 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["fetcher"] = fetcher
     # Shares the fetcher's robots.txt cache for article pages.
     ctx["extractor"] = Extractor(client, PostgresArticleStore(pool), allowed=fetcher.allowed)
+    # One embedder for the life of the worker keeps the model in memory between runs.
+    ctx["embedder"] = None
+    if importlib.util.find_spec("sentence_transformers"):
+        ctx["embedder"] = BgeM3Embedder()
+    else:
+        log.warning("sentence-transformers missing (uv group `embed`); articles stay unembedded")
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -114,7 +133,13 @@ class WorkerSettings:
             # Finish before the next run; sources cut off are still due next time.
             timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
             run_at_startup=True,
-        )
+        ),
+        cron(
+            embed_articles,
+            # Offset from fetch_feeds so its new articles are usually stored by then.
+            minute=set(range(2, 60, FETCH_EVERY_MINUTES)),
+            timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
+        ),
     ]
     on_startup = startup
     on_shutdown = shutdown
