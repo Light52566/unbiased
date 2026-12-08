@@ -13,7 +13,8 @@
     "empty": "Henüz gösterilecek haber yok. Daha sonra tekrar bakın.",
     "error": "Haberler yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
     "retry": "Tekrar dene",
-    "openHint": "Haberi kaynağında açar"
+    "openHint": "Haberi kaynağında açar",
+    "demoBanner": "Örnek haberler: Bu sürüm bir sunucuya bağlı değil, bu başlıklar gerçek değil."
   },
   "placeholder": {
     "events": "Aynı olayın farklı kaynaklardaki haberleri burada yan yana görünecek.",
