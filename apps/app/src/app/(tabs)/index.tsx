@@ -1,7 +1,7 @@
 import type { Article } from '@unbiased/shared';
 import { StoryCard } from '@unbiased/ui';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -55,6 +55,24 @@ export default function FeedScreen() {
   // First run: the region comes from the device until the reader keeps or changes it.
   const firstRun = loaded && !chosen;
   const banner = { borderColor: colors.primary, padding: spacing.sm };
+  const firstRunCard = firstRun ? (
+    <View style={[styles.banner, banner, { gap: spacing.sm }]}>
+      <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+        {t('region.firstRun', { region: regionName(region) })}
+      </Text>
+      <View style={[styles.row, { gap: spacing.sm }]}>
+        {button(t('region.keep'), () => updateSourcePrefs((p) => setRegion(p, region)))}
+        {button(t('region.change'), () => router.push('/settings'))}
+      </View>
+    </View>
+  ) : null;
+  // Loading and error screens keep the first-run card on top, so the region can be settled there too.
+  const withFirstRun = (body: ReactNode) => (
+    <View style={[styles.fill, { backgroundColor: colors.background }]}>
+      {firstRunCard ? <View style={{ padding: spacing.md }}>{firstRunCard}</View> : null}
+      {body}
+    </View>
+  );
 
   if (ready && filter === null) {
     return (
@@ -65,21 +83,19 @@ export default function FeedScreen() {
   }
 
   if (feed.isPending) {
-    return (
-      <View style={[styles.center, { backgroundColor: colors.background }]}>
+    return withFirstRun(
+      <View style={styles.center}>
         <ActivityIndicator accessibilityLabel={t('feed.loading')} color={colors.primary} />
-      </View>
+      </View>,
     );
   }
 
   if (feed.isError && !feed.data) {
-    return (
-      <View style={[styles.fill, { backgroundColor: colors.background }]}>
-        {message(t('feed.error'), () => {
-          if (defaultsFailed) void sources.refetch();
-          void feed.refetch();
-        })}
-      </View>
+    return withFirstRun(
+      message(t('feed.error'), () => {
+        if (defaultsFailed) void sources.refetch();
+        void feed.refetch();
+      }),
     );
   }
 
@@ -145,17 +161,7 @@ export default function FeedScreen() {
                 </View>
               </View>
             ) : null}
-            {firstRun ? (
-              <View style={[styles.banner, banner, { gap: spacing.sm }]}>
-                <Text style={{ color: colors.text, fontSize: fontSize.md }}>
-                  {t('region.firstRun', { region: regionName(region) })}
-                </Text>
-                <View style={[styles.row, { gap: spacing.sm }]}>
-                  {button(t('region.keep'), () => updateSourcePrefs((p) => setRegion(p, region)))}
-                  {button(t('region.change'), () => router.push('/settings'))}
-                </View>
-              </View>
-            ) : null}
+            {firstRunCard}
           </View>
         ) : undefined
       }
