@@ -7,6 +7,8 @@ import {
   createApiClient,
   feedQueryKey,
   feedSearchParams,
+  isSourceErrorCode,
+  SOURCE_ERROR_CODES,
   sourcesQueryKey,
   type ArticleDetail,
   type FeedPage,
@@ -210,5 +212,37 @@ describe('createApiClient().getFeed', () => {
       client.getFeed(),
       (err) => err instanceof ApiError && err.status === undefined,
     );
+  });
+});
+
+describe('source error codes', () => {
+  test('ApiError.code carries rate_limited and discovery_timeout as known codes', async () => {
+    for (const [status, code] of [
+      [429, 'rate_limited'],
+      [504, 'discovery_timeout'],
+    ] as const) {
+      // Turkish message and IDN host: codes are language-independent.
+      const fetchFn = (async () =>
+        Response.json(
+          { error: code, message: 'Lütfen daha sonra tekrar deneyin' },
+          { status },
+        )) as typeof fetch;
+      const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+      await assert.rejects(
+        client.addSource({ url: 'https://gündem.example.com.tr/', country: 'TR', language: 'tr' }),
+        (err) =>
+          err instanceof ApiError &&
+          err.status === status &&
+          isSourceErrorCode(err.code) &&
+          err.code === code,
+      );
+    }
+  });
+
+  test('isSourceErrorCode rejects unknown codes', () => {
+    assert.equal(isSourceErrorCode('made_up'), false);
+    assert.equal(isSourceErrorCode(undefined), false);
+    assert.ok(SOURCE_ERROR_CODES.includes('rate_limited'));
+    assert.ok(SOURCE_ERROR_CODES.includes('discovery_timeout'));
   });
 });
