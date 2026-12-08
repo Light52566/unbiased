@@ -41,7 +41,11 @@ jobs:
             # so an unresolved conflict gets one comment, not one per hour.
             head=$(gh api "repos/$REPO/pulls/$n" --jq .head.sha)
             marker="<!-- resolve-conflicts:$head:$main -->"
-            if gh api "repos/$REPO/issues/$n/comments?per_page=100" --jq '.[].body' | grep -qF "$marker"; then
+            # Only this workflow's own comments count (claude[bot]); read all pages first so
+            # grep -q can't SIGPIPE gh under pipefail.
+            bodies=$(gh api --paginate "repos/$REPO/issues/$n/comments?per_page=100" \
+              --jq '.[] | select(.user.login == "claude[bot]") | .body')
+            if grep -qF "$marker" <<<"$bodies"; then
               echo "PR #$n: already reported at this head and main; skipping"
               continue
             fi
