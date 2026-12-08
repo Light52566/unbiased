@@ -1,0 +1,172 @@
+import type { ArticleDetail } from '@unbiased/shared';
+import { formatPublishedAt } from '@unbiased/ui';
+import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { Linking } from 'react-native';
+
+import { apiBaseUrl } from '@/api/client';
+import TabsLayout from '@/app/(tabs)/_layout';
+import FeedScreen from '@/app/(tabs)/index';
+import RootLayout from '@/app/_layout';
+import StoryScreen from '@/app/story/[id]';
+import { resources, setLocale } from '@/i18n';
+import { makeArticle, mockFeedPages } from '@/test-utils/mockFeed';
+
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
+}));
+
+const routes = {
+  _layout: RootLayout,
+  '(tabs)/_layout': TabsLayout,
+  '(tabs)/index': FeedScreen,
+  'story/[id]': StoryScreen,
+};
+const en = resources.en.story;
+const tr = resources.tr.story;
+
+function makeDetail(n: number, overrides: Partial<ArticleDetail> = {}): ArticleDetail {
+  const article = makeArticle(n);
+  return {
+    ...article,
+    summary: `Summary ${n}`,
+    source: { id: article.sourceId, name: 'Example Times', url: 'https://example.com' },
+    ...overrides,
+  };
+}
+
+type Reply = ArticleDetail | number | Error;
+
+/** Replaces global fetch: each article request gets the next reply (the last one repeats). */
+function mockArticle(...replies: Reply[]) {
+  let call = 0;
+  const fetchMock = jest.fn(async (_url: string) => {
+    const reply = replies[Math.min(call++, replies.length - 1)]!;
+    if (reply instanceof Error) throw reply;
+    if (typeof reply === 'number') {
+      return { ok: false, status: reply, json: async () => ({ error: 'x' }) } as Response;
+    }
+    return { ok: true, status: 200, json: async () => reply } as Response;
+  });
+  global.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+const storyUrl = (n: number) => `/story/${makeArticle(n).id}`;
+
+afterEach(async () => {
+  await act(() => setLocale('en'));
+});
+
+describe('Story screen', () => {
+  it('opens from a feed card and shows title, summary, source and date', async () => {
+    mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    openURL.mockClear();
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText('Story 1');
+
+    const fetchMock = mockArticle(makeDetail(1));
+    await fireEvent.press(screen.getByText('Story 1'));
+
+    expect(screen).toHavePathname(storyUrl(1));
+    expect(await screen.findByText('Summary 1')).toBeTruthy();
+    expect(screen.getByText('Story 1')).toBeTruthy();
+    const date = formatPublishedAt('2026-12-07T09:00:00.000Z', 'en');
+    expect(screen.getByText(`Example Times · ${date}`)).toBeTruthy();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(`${apiBaseUrl}/articles/${makeArticle(1).id}`);
+    // The card no longer jumps straight to the browser.
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it('opens the original from the read button', async () => {
+    mockArticle(makeDetail(1));
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    openURL.mockClear();
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    await fireEvent.press(await screen.findByText('Read on Example Times'));
+
+    expect(openURL).toHaveBeenCalledWith('https://example.com/story/1');
+  });
+
+  it('does not offer or open a link that is not http or https', async () => {
+    mockArticle(makeDetail(1, { url: 'javascript:alert(1)' }));
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    openURL.mockClear();
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    await screen.findByText('Summary 1');
+
+    expect(screen.queryByText('Read on Example Times')).toBeNull();
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it('leaves the summary out when there is none', async () => {
+    mockArticle(makeDetail(1, { summary: null }));
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    expect(await screen.findByText('Read on Example Times')).toBeTruthy();
+    expect(screen.queryByText('Summary 1')).toBeNull();
+  });
+
+  it('shows not found for a missing story, without retrying', async () => {
+    const fetchMock = mockArticle(404);
+    await renderRouter(routes, { initialUrl: storyUrl(9) });
+
+    expect(await screen.findByText(en.notFound)).toBeTruthy();
+    expect(screen.queryByText(en.retry)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the error state and refetches on retry', async () => {
+    const fetchMock = mockArticle(
+      new TypeError('fetch failed'),
+      new TypeError('fetch failed'), // the query client retries once
+      makeDetail(1),
+    );
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    expect(await screen.findByText(en.error, {}, { timeout: 5000 })).toBeTruthy();
+    await fireEvent.press(screen.getByText(en.retry));
+
+    expect(await screen.findByText('Summary 1')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows a Turkish story with Turkish UI strings and date', async () => {
+    await act(() => setLocale('tr'));
+    mockArticle(
+      makeDetail(2, {
+        title: 'Meclis bütçeyi kabul etti',
+        summary: 'Bütçe uzun bir oturumun ardından onaylandı.',
+        language: 'tr',
+        country: 'TR',
+        source: {
+          id: makeArticle(2).sourceId,
+          name: 'Örnek Haber',
+          url: 'https://example.com.tr',
+        },
+      }),
+    );
+    await renderRouter(routes, { initialUrl: storyUrl(2) });
+
+    expect(await screen.findByText('Meclis bütçeyi kabul etti')).toBeTruthy();
+    expect(screen.getByText('Bütçe uzun bir oturumun ardından onaylandı.')).toBeTruthy();
+    const date = formatPublishedAt('2026-12-07T09:00:00.000Z', 'tr');
+    expect(screen.getByText(`Örnek Haber · ${date}`)).toBeTruthy();
+    expect(screen.getByText('Örnek Haber sitesinde oku')).toBeTruthy();
+  });
+
+  it('shows Turkish not-found and error strings', async () => {
+    await act(() => setLocale('tr'));
+    mockArticle(404);
+    await renderRouter(routes, { initialUrl: storyUrl(9) });
+    expect(await screen.findByText(tr.notFound)).toBeTruthy();
+    screen.unmount();
+
+    mockArticle(500);
+    await renderRouter(routes, { initialUrl: storyUrl(8) });
+    expect(await screen.findByText(tr.error, {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText(tr.retry)).toBeTruthy();
+  });
+});

@@ -1,11 +1,11 @@
 import type { Article } from '@unbiased/shared';
 import { StoryCard } from '@unbiased/ui';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { demoMode } from '@/api/client';
-import { openStory } from '@/feed/openStory';
 import { useFeed } from '@/feed/useFeed';
 import { useTheme } from '@/theme/useTheme';
 
@@ -76,7 +76,7 @@ export default function FeedScreen() {
       locale={i18n.language}
       colors={colors}
       accessibilityHint={t('feed.openHint')}
-      onPress={() => openStory(item.url)}
+      onPress={() => router.push({ pathname: '/story/[id]', params: { id: item.id } })}
     />
   );
 

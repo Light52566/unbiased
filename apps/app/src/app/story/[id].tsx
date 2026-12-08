@@ -1,0 +1,107 @@
+import { formatPublishedAt } from '@unbiased/ui';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { useTranslation } from 'react-i18next';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { isWebUrl, openStory } from '@/feed/openStory';
+import { isNotFound, useArticle } from '@/story/useArticle';
+import { useTheme } from '@/theme/useTheme';
+
+export default function StoryScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { t, i18n } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const article = useArticle(id);
+
+  const header = <Stack.Screen options={{ title: article.data?.source.name ?? '' }} />;
+
+  if (article.isPending) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        {header}
+        <ActivityIndicator accessibilityLabel={t('story.loading')} color={colors.primary} />
+      </View>
+    );
+  }
+
+  if (article.isError) {
+    const notFound = isNotFound(article.error);
+    return (
+      <View
+        style={[
+          styles.center,
+          { backgroundColor: colors.background, padding: spacing.lg, gap: spacing.md },
+        ]}
+      >
+        {header}
+        <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center' }}>
+          {notFound ? t('story.notFound') : t('story.error')}
+        </Text>
+        {notFound ? null : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void article.refetch()}
+            style={[
+              styles.outline,
+              {
+                borderColor: colors.primary,
+                borderRadius: radius.md,
+                paddingHorizontal: spacing.md,
+              },
+            ]}
+          >
+            <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('story.retry')}</Text>
+          </Pressable>
+        )}
+      </View>
+    );
+  }
+
+  const story = article.data;
+  const canOpen = isWebUrl(story.url);
+
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
+    >
+      {header}
+      <Text
+        accessibilityRole="header"
+        style={{ color: colors.text, fontSize: fontSize.xl, fontWeight: '700' }}
+      >
+        {story.title}
+      </Text>
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+        {[story.source.name, formatPublishedAt(story.publishedAt, i18n.language)].join(' · ')}
+      </Text>
+      {story.summary ? (
+        <Text style={{ color: colors.text, fontSize: fontSize.md, lineHeight: 24 }}>
+          {story.summary}
+        </Text>
+      ) : null}
+      {canOpen ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityHint={t('story.readHint')}
+          onPress={() => openStory(story.url)}
+          style={[
+            styles.button,
+            { backgroundColor: colors.primary, borderRadius: radius.md, padding: spacing.md },
+          ]}
+        >
+          <Text style={{ color: colors.background, fontSize: fontSize.md, fontWeight: '600' }}>
+            {t('story.readOn', { source: story.source.name })}
+          </Text>
+        </Pressable>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  outline: { borderWidth: 1, paddingVertical: 8 },
+  button: { alignItems: 'center' },
+});

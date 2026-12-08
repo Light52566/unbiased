@@ -38,6 +38,10 @@ export default function RootLayout() {
               headerBackButtonDisplayMode: 'minimal',
             }}
           />
+          <Stack.Screen
+            name="story/[id]"
+            options={{ headerShown: true, title: '', headerBackButtonDisplayMode: 'minimal' }}
+          />
         </Stack>
         <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
       </ThemeProvider>
