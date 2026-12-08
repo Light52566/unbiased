@@ -18,7 +18,7 @@ export interface SourceStore {
   list(query: SourceQuery): Promise<Source[]>;
   /** Source whose site URL or feed URL matches, if any. */
   findByUrl(url: string, feedUrl: string): Promise<Source | undefined>;
-  /** Insert a user-added (non-curated) source. Returns `created: false` if the URL already exists. */
+  /** Insert a user-added (non-curated) source. Returns `created: false` if the site or feed URL already exists. */
   addUserSource(source: NewUserSource): Promise<{ source: Source; created: boolean }>;
 }
 
@@ -66,14 +66,16 @@ export function createPgSourceStore(sql: Sql): SourceStore {
     },
 
     async addUserSource(s) {
+      // No conflict target: a clash on either sources_url_key or sources_feed_url_key
+      // (e.g. a concurrent POST for the same feed under another site URL) is skipped.
       const [row] = await sql<SourceRow[]>`
         insert into sources (name, url, feed_url, country, language, is_curated)
         values (${s.name}, ${s.url}, ${s.feedUrl}, ${s.country}, ${s.language}, false)
-        on conflict (url) do nothing
+        on conflict do nothing
         returning id, name, url, country, language, ownership, is_curated`;
       if (row) return { source: toSource(row), created: true };
       const existing = await this.findByUrl(s.url, s.feedUrl);
-      if (!existing) throw new Error('source conflicted on url but was not found');
+      if (!existing) throw new Error('source conflicted on url or feed_url but was not found');
       return { source: existing, created: false };
     },
   };
