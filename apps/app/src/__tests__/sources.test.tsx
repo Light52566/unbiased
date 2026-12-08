@@ -100,6 +100,26 @@ describe('Source picker', () => {
     expect((await saved())?.selectedIds).toEqual([daily.id, haber.id]);
   });
 
+  it('keeps the switches off-limits until the saved choice has loaded', async () => {
+    await save({ selectedIds: [haber.id], custom: [] });
+    let finishRead!: () => void;
+    const stored = await readStored();
+    jest
+      .mocked(readStored)
+      .mockImplementationOnce(() => new Promise((resolve) => (finishRead = () => resolve(stored))));
+    mockApi();
+    await renderRouter(routes, { initialUrl: '/sources' });
+    await screen.findByText('Örnek Haber');
+
+    expect(screen.getByRole('switch', { name: 'Örnek Haber' }).props.disabled).toBe(true);
+
+    await act(async () => finishRead());
+    const haberSwitch = screen.getByRole('switch', { name: 'Örnek Haber' });
+    expect(haberSwitch.props.disabled).toBe(false);
+    expect(haberSwitch.props.value).toBe(true);
+    expect(screen.getByRole('switch', { name: 'Sample Daily' }).props.value).toBe(false);
+  });
+
   it('going back to the predefined list switches everything on again', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/sources' });

@@ -94,4 +94,40 @@ describe('saved source choice', () => {
       custom: [custom],
     });
   });
+
+  it('applies a change made before the saved choice has loaded on top of it', async () => {
+    // The device holds a choice with a Turkish source the reader added.
+    const custom = source(9, { isCurated: false, country: 'TR', language: 'tr' });
+    const storage = jest.requireMock('@/sources/storage') as {
+      readStored: jest.Mock;
+      writeStored: jest.Mock;
+    };
+    await storage.writeStored(JSON.stringify({ selectedIds: [a.id, custom.id], custom: [custom] }));
+    resetSourcePrefsMemory(); // cold start
+
+    // The disk read is slow; the reader flips a switch before it finishes.
+    let finishRead!: () => void;
+    const stored = await storage.readStored();
+    storage.readStored.mockImplementationOnce(
+      () => new Promise((resolve) => (finishRead = () => resolve(stored))),
+    );
+    const loading = loadSourcePrefs();
+    updateSourcePrefs((p) => toggleSource(p, b.id, ids));
+    finishRead();
+    await loading;
+    await waitFor(async () =>
+      expect(JSON.parse((await storage.readStored()) as string)).toEqual({
+        selectedIds: [a.id, custom.id, b.id],
+        custom: [custom],
+      }),
+    );
+
+    resetSourcePrefsMemory();
+    const { result } = await renderHook(() => useSourcePrefs());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.prefs).toEqual({
+      selectedIds: [a.id, custom.id, b.id],
+      custom: [custom],
+    });
+  });
 });
