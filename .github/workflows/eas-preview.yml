@@ -57,6 +57,10 @@ jobs:
         run: pnpm turbo run build --filter='app^...'
       - if: steps.gate.outputs.ready == 'true'
         uses: expo/expo-github-action/preview@v9
+        env:
+          # Phones can't reach localhost, so previews talk to the beta server's API.
+          # Empty when PUBLIC_URL is unset; the app then falls back to its default.
+          EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_URL && format('{0}/api', vars.PUBLIC_URL) || '' }}
         with:
           working-directory: apps/app
           command: eas update --auto --branch pr-${{ github.event.pull_request.number }}
