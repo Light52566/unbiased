@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { Source } from '@unbiased/shared';
 import { describe, expect, it } from 'vitest';
+// app.js first: it loads @hono/zod-openapi, which must extend zod before shared schemas load.
 import { buildOpenApiDocument, createApp } from '../src/app.js';
+import { SOURCE_ERROR_CODES, type Source } from '@unbiased/shared';
+import { ApiErrorSchema } from '../src/sources/routes.js';
 import {
   discoverFeed,
   DiscoveryError,
@@ -593,5 +595,55 @@ describe('OpenAPI', () => {
     expect(doc.paths?.['/sources']?.get).toBeDefined();
     expect(doc.paths?.['/sources']?.post?.responses?.['201']).toBeDefined();
     expect(doc.components?.schemas?.Source).toBeDefined();
+  });
+
+  it('lists rate_limited and discovery_timeout as known ApiError codes', () => {
+    const doc = buildOpenApiDocument();
+    const apiError = doc.components?.schemas?.ApiError as {
+      properties: { error: { enum?: string[] } };
+    };
+    const codes = apiError.properties.error.enum;
+    expect(codes).toEqual(expect.arrayContaining(['rate_limited', 'discovery_timeout']));
+    expect(codes).toEqual([...SOURCE_ERROR_CODES]);
+  });
+});
+
+describe('ApiErrorSchema', () => {
+  it('accepts every known code and rejects unknown ones', () => {
+    for (const code of SOURCE_ERROR_CODES) {
+      expect(ApiErrorSchema.safeParse({ error: code, message: 'x' }).success).toBe(true);
+    }
+    expect(ApiErrorSchema.safeParse({ error: 'made_up', message: 'x' }).success).toBe(false);
+  });
+
+  it('validates real 504 discovery_timeout and 429 rate_limited responses', async () => {
+    const app = createApp({
+      version: 'x',
+      checkDb: async () => 'ok',
+      sources: new MemoryStore(),
+      fetchPage: () => new Promise(() => {}), // Never answers: discovery hits its deadline.
+      discoveryDeadlineMs: 20,
+      sourcesRateLimit: { limit: 1, clientKey: () => 'one-client' },
+    });
+    const post = () =>
+      app.request('/sources', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        // Non-English fixture: Turkish IDN host, Turkish name.
+        body: JSON.stringify({
+          url: 'https://gündem.example.com.tr/',
+          country: 'TR',
+          language: 'tr',
+          name: 'Gündem Gazetesi',
+        }),
+      });
+
+    const timedOut = await post();
+    expect(timedOut.status).toBe(504);
+    expect(ApiErrorSchema.parse(await timedOut.json()).error).toBe('discovery_timeout');
+
+    const limited = await post();
+    expect(limited.status).toBe(429);
+    expect(ApiErrorSchema.parse(await limited.json()).error).toBe('rate_limited');
   });
 });

@@ -4,7 +4,9 @@ import {
   InvalidUrlError,
   LanguageTagSchema,
   normaliseHomepage,
+  SourceErrorCodeSchema,
   SourceSchema,
+  type SourceErrorCode,
 } from '@unbiased/shared';
 import { discoverFeed, DiscoveryError, DiscoveryTimeoutError } from './discover.js';
 import { FetchError, type PageFetcher } from './safe-fetch.js';
@@ -20,7 +22,12 @@ export interface SourceRouteDeps {
 
 export const ApiErrorSchema = z
   .object({
-    error: z.string().openapi({ example: 'blocked_address' }),
+    error: SourceErrorCodeSchema.openapi({
+      description:
+        'Machine-readable code. `rate_limited` (429): wait for Retry-After. ' +
+        '`discovery_timeout` (504): feed discovery ran past its deadline; retrying may succeed.',
+      example: 'blocked_address',
+    }),
     message: z.string(),
   })
   .openapi('ApiError');
@@ -104,7 +111,7 @@ const addRoute = createRoute({
 });
 
 // Same flat shape as the API's other errors: { error: code, message }.
-export const apiError = (code: string, message: string) => ({ error: code, message });
+export const apiError = (code: SourceErrorCode, message: string) => ({ error: code, message });
 
 export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
   const unconfigured = apiError('unavailable', 'Sources are unavailable: no database');
