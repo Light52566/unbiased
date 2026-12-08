@@ -399,3 +399,26 @@ async def test_fetch_job_stores_no_text_for_summary_only_source(backend: Backend
     assert summary["new_articles"] == 2
     assert not set(TR_PAGES) & set(requested)
     assert await backend.stored_texts() == [None, None]
+
+
+TR_OLD_FEED = "http://haber.example.com.tr/atom.xml"
+
+
+async def test_move_feed_changes_the_feed_url(backend: Backend) -> None:
+    source = await backend.add_source(TR_OLD_FEED, "TR", "tr")
+    assert await backend.store.move_feed(source.id, TR_OLD_FEED, TR_FEED)
+    assert await backend.store.list_sources() == [replace(source, feed_url=TR_FEED)]
+
+
+async def test_move_feed_to_a_url_another_source_has_changes_nothing(backend: Backend) -> None:
+    # Feed URLs are unique (#152, #153).
+    source = await backend.add_source(TR_OLD_FEED, "TR", "tr")
+    other = await backend.add_source(TR_FEED, "TR", "tr")
+    assert not await backend.store.move_feed(source.id, TR_OLD_FEED, TR_FEED)
+    assert await backend.store.list_sources() == [source, other]
+
+
+async def test_move_feed_from_a_stale_url_changes_nothing(backend: Backend) -> None:
+    source = await backend.add_source(TR_OLD_FEED, "TR", "tr")
+    assert not await backend.store.move_feed(source.id, "http://eski.example.com.tr/rss", TR_FEED)
+    assert await backend.store.list_sources() == [source]
