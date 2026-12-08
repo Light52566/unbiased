@@ -37,11 +37,11 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN or apps/app missing; skipping preview"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-          # Still publish without PUBLIC_URL: screens that don't call the API can be
-          # checked on a phone, and API screens show their error state.
-          if [ -z "$PUBLIC_URL" ]; then
-            echo "::warning::PUBLIC_URL is not a repository variable, so this preview has no API (see docs/self-hosting.md)"
+            # Still publish without PUBLIC_URL: screens that don't call the API can be
+            # checked on a phone, and API screens show their error state.
+            if [ -z "$PUBLIC_URL" ]; then
+              echo "::warning::PUBLIC_URL is not a repository variable, so this preview has no API (see docs/self-hosting.md)"
+            fi
           fi
       - if: steps.gate.outputs.ready == 'true'
         uses: pnpm/action-setup@v6
