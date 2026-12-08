@@ -1,5 +1,13 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
-import { CountryCodeSchema, LanguageTagSchema, SourceSchema } from '@unbiased/shared';
+import {
+  CountryCodeSchema,
+  InvalidUrlError,
+  LanguageTagSchema,
+  normaliseHomepage,
+  SourceErrorCodeSchema,
+  SourceSchema,
+  type SourceErrorCode,
+} from '@unbiased/shared';
 import { discoverFeed, DiscoveryError, DiscoveryTimeoutError } from './discover.js';
 import { FetchError, type PageFetcher } from './safe-fetch.js';
 import type { SourceStore } from './store.js';
@@ -14,7 +22,12 @@ export interface SourceRouteDeps {
 
 export const ApiErrorSchema = z
   .object({
-    error: z.string().openapi({ example: 'blocked_address' }),
+    error: SourceErrorCodeSchema.openapi({
+      description:
+        'Machine-readable code. `rate_limited` (429): wait for Retry-After. ' +
+        '`discovery_timeout` (504): feed discovery ran past its deadline; retrying may succeed.',
+      example: 'blocked_address',
+    }),
     message: z.string(),
   })
   .openapi('ApiError');
@@ -98,7 +111,7 @@ const addRoute = createRoute({
 });
 
 // Same flat shape as the API's other errors: { error: code, message }.
-export const apiError = (code: string, message: string) => ({ error: code, message });
+export const apiError = (code: SourceErrorCode, message: string) => ({ error: code, message });
 
 export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
   const unconfigured = apiError('unavailable', 'Sources are unavailable: no database');
@@ -127,7 +140,19 @@ export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
       throw err;
     }
 
-    const existing = await deps.sources.findByUrl(feed.siteUrl, feed.feedUrl);
+    // Same spelling as curated sources (packages/db seed), so a respelled homepage
+    // such as https://Example.com:443 matches https://example.com/.
+    let siteUrl;
+    try {
+      siteUrl = normaliseHomepage(feed.siteUrl);
+    } catch (err) {
+      if (err instanceof InvalidUrlError) {
+        return c.json(apiError('invalid_url', 'The site URL is not a valid URL'), 422);
+      }
+      throw err;
+    }
+
+    const existing = await deps.sources.findByUrl(siteUrl, feed.feedUrl);
     if (existing) return c.json(existing, 200);
 
     const language = body.language ?? feed.language;
@@ -137,11 +162,11 @@ export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
         422,
       );
     }
-    const name = body.name ?? feed.title ?? new URL(feed.siteUrl).hostname;
+    const name = body.name ?? feed.title ?? new URL(siteUrl).hostname;
 
     const { source, created } = await deps.sources.addUserSource({
       name,
-      url: feed.siteUrl,
+      url: siteUrl,
       feedUrl: feed.feedUrl,
       country: body.country,
       language,

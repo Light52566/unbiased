@@ -18,9 +18,9 @@ export default function FeedScreen() {
   const theme = useTheme();
   const { colors, spacing, fontSize } = theme;
   const regionName = useRegionName();
-  const { loaded, ready, prefs, defaults, region, chosen, sources, defaultsFailed } =
+  const { loaded, ready, prefs, defaults, known, region, chosen, sources, defaultsFailed } =
     useDefaultSources();
-  const filter = feedFilterFor(prefs, defaults);
+  const filter = feedFilterFor(prefs, defaults, known);
   const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null });
   const [refreshing, setRefreshing] = useState(false);
 

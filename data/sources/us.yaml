@@ -2,8 +2,8 @@
 # United States starter list for the predefined source picker (#13).
 # Ordered roughly left to right by the outlet's widely cited media-bias placement.
 # Those groupings are only for reviewing the spread. They are not stored ratings:
-# prior_ratings are left empty until we confirm MBFC/AllSides licensing and record
-# each rating with its URL and retrieval date.
+# MBFC/AllSides ratings may go in prior_ratings (#132), but only with the rating page URL
+# and the date it was actually read; see README.md.
 sources:
   # --- Left ---
   - name: HuffPost

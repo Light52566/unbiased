@@ -15,9 +15,11 @@ import {
 
 import {
   groupByCountry,
+  isPredefined,
   isSelected,
   pickerSources,
   resetToPredefined,
+  selectedIds,
   toggleSource,
 } from '@/sources/prefs';
 import { countryName } from '@/sources/region';
@@ -37,7 +39,7 @@ function addErrorKey(error: unknown) {
 export default function SourcesScreen() {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
-  const { loaded, prefs, sources, defaults } = useDefaultSources();
+  const { loaded, prefs, sources, defaults, known } = useDefaultSources();
   const add = useAddSource();
 
   const [url, setUrl] = useState('');
@@ -82,11 +84,13 @@ export default function SourcesScreen() {
     <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
       <Text style={text}>{t('sources.intro')}</Text>
       <Text style={muted}>
-        {prefs.selectedIds === null
+        {isPredefined(prefs)
           ? t('sources.predefinedOn')
-          : t('sources.custom', { count: prefs.selectedIds.length })}
+          : t('sources.custom', {
+              count: (selectedIds(prefs, defaults, known) ?? visibleIds).length,
+            })}
       </Text>
-      {prefs.selectedIds === null ? null : (
+      {isPredefined(prefs) ? null : (
         <Pressable
           accessibilityRole="button"
           onPress={() => updateSourcePrefs(resetToPredefined)}

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { Source } from '@unbiased/shared';
 import { describe, expect, it } from 'vitest';
+// app.js first: it loads @hono/zod-openapi, which must extend zod before shared schemas load.
 import { buildOpenApiDocument, createApp } from '../src/app.js';
+import { SOURCE_ERROR_CODES, type Source } from '@unbiased/shared';
+import { ApiErrorSchema } from '../src/sources/routes.js';
 import {
   discoverFeed,
   DiscoveryError,
@@ -9,6 +11,7 @@ import {
   findFeedLinks,
   normalizeLanguage,
   readFeedMeta,
+  sameSite,
 } from '../src/sources/discover.js';
 import {
   createSafeFetcher,
@@ -152,6 +155,26 @@ describe('feed parsing', () => {
     expect(normalizeLanguage('tr_TR')).toBe('tr');
     expect(normalizeLanguage('english')).toBeNull();
     expect(normalizeLanguage(undefined)).toBeNull();
+  });
+});
+
+describe('sameSite', () => {
+  it('treats localhost as same-site only with itself', () => {
+    expect(sameSite('http://localhost:3000/', 'http://localhost/feed.xml')).toBe(true);
+    expect(sameSite('http://localhost/', 'https://news.example.com/rss')).toBe(false);
+    expect(sameSite('https://news.example.com/', 'http://localhost/rss')).toBe(false);
+  });
+
+  it('compares hosts with no registrable domain exactly', () => {
+    expect(sameSite('http://intranet/', 'http://intranet/rss')).toBe(true);
+    expect(sameSite('http://intranet/', 'http://wiki/rss')).toBe(false);
+    expect(sameSite('http://10.0.0.1/', 'http://10.0.0.1/rss')).toBe(true);
+    expect(sameSite('http://10.0.0.1/', 'http://10.0.0.2/rss')).toBe(false);
+  });
+
+  it('matches internationalized hosts on the same registrable domain', () => {
+    expect(sameSite('https://www.örnek.com.tr/', 'https://haber.örnek.com.tr/rss')).toBe(true);
+    expect(sameSite('https://www.örnek.com.tr/', 'https://haber.ornek.com.tr/rss')).toBe(false);
   });
 });
 
@@ -431,6 +454,49 @@ describe('POST /sources', () => {
     expect(store.rows).toHaveLength(1);
   });
 
+  // Curated rows are stored by the seed as normaliseHomepage(homepage).
+  it.each([
+    ['https://Example.com:443', 'https://example.com/', 'https://example.com/rss'],
+    [
+      'https://News.Example.com:443/en/',
+      'https://news.example.com/en',
+      'https://news.example.com/rss',
+    ],
+    // IDN host: the seed stores punycode.
+    ['https://ÖRNEK.example/tr/', 'https://xn--rnek-4qa.example/tr', 'https://örnek.example/rss'],
+  ])(
+    'returns the curated source when the feed declares %s for %s',
+    async (declared, curatedUrl, feedUrl) => {
+      const rss = ATOM_TR.replace('href="https://gazete.example.com.tr/"', `href="${declared}"`);
+      const { app, store } = setup({ [feedUrl]: page(rss, 'application/atom+xml') });
+      store.rows.push({
+        id: randomUUID(),
+        name: 'Curated',
+        url: curatedUrl,
+        feedUrl: null,
+        country: 'TR',
+        language: 'tr',
+        ownership: null,
+        isCurated: true,
+      });
+      const res = await post(app, { url: feedUrl, country: 'TR' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ url: curatedUrl, isCurated: true });
+      expect(store.rows).toHaveLength(1);
+    },
+  );
+
+  it('stores the normalised site URL', async () => {
+    const rss = ATOM_TR.replace(
+      'href="https://gazete.example.com.tr/"',
+      'href="https://Gazete.Example.com.tr:443/gündem/"',
+    );
+    const { app, store } = setup({ 'https://gazete.example.com.tr/atom.xml': page(rss) });
+    const res = await post(app, { url: 'https://gazete.example.com.tr/atom.xml', country: 'TR' });
+    expect(res.status).toBe(201);
+    expect(store.rows.map((r) => r.url)).toEqual(['https://gazete.example.com.tr/g%C3%BCndem']);
+  });
+
   it('asks for a language when the feed declares none', async () => {
     const { app } = setup({
       'https://x.example/rss': page('<rss version="2.0"><channel><title>X</title></channel></rss>'),
@@ -529,5 +595,55 @@ describe('OpenAPI', () => {
     expect(doc.paths?.['/sources']?.get).toBeDefined();
     expect(doc.paths?.['/sources']?.post?.responses?.['201']).toBeDefined();
     expect(doc.components?.schemas?.Source).toBeDefined();
+  });
+
+  it('lists rate_limited and discovery_timeout as known ApiError codes', () => {
+    const doc = buildOpenApiDocument();
+    const apiError = doc.components?.schemas?.ApiError as {
+      properties: { error: { enum?: string[] } };
+    };
+    const codes = apiError.properties.error.enum;
+    expect(codes).toEqual(expect.arrayContaining(['rate_limited', 'discovery_timeout']));
+    expect(codes).toEqual([...SOURCE_ERROR_CODES]);
+  });
+});
+
+describe('ApiErrorSchema', () => {
+  it('accepts every known code and rejects unknown ones', () => {
+    for (const code of SOURCE_ERROR_CODES) {
+      expect(ApiErrorSchema.safeParse({ error: code, message: 'x' }).success).toBe(true);
+    }
+    expect(ApiErrorSchema.safeParse({ error: 'made_up', message: 'x' }).success).toBe(false);
+  });
+
+  it('validates real 504 discovery_timeout and 429 rate_limited responses', async () => {
+    const app = createApp({
+      version: 'x',
+      checkDb: async () => 'ok',
+      sources: new MemoryStore(),
+      fetchPage: () => new Promise(() => {}), // Never answers: discovery hits its deadline.
+      discoveryDeadlineMs: 20,
+      sourcesRateLimit: { limit: 1, clientKey: () => 'one-client' },
+    });
+    const post = () =>
+      app.request('/sources', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        // Non-English fixture: Turkish IDN host, Turkish name.
+        body: JSON.stringify({
+          url: 'https://gündem.example.com.tr/',
+          country: 'TR',
+          language: 'tr',
+          name: 'Gündem Gazetesi',
+        }),
+      });
+
+    const timedOut = await post();
+    expect(timedOut.status).toBe(504);
+    expect(ApiErrorSchema.parse(await timedOut.json()).error).toBe('discovery_timeout');
+
+    const limited = await post();
+    expect(limited.status).toBe(429);
+    expect(ApiErrorSchema.parse(await limited.json()).error).toBe('rate_limited');
   });
 });

@@ -115,6 +115,26 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
     );
   });
 
+  it('allows one source per feed URL and any number without a feed', async () => {
+    const base = { country: 'TR', language: 'tr', name: 'Örnek Haber' };
+    const site = (n: number) => `https://feed-key-${run}-${n}.example.com.tr/`;
+    const feedUrl = `https://feed-key-${run}.example.com.tr/rss`;
+    try {
+      await conn.db.insert(sources).values([
+        { ...base, url: site(1), feedUrl },
+        { ...base, url: site(2) },
+        { ...base, url: site(3) },
+      ]);
+      await assert.rejects(
+        conn.db.insert(sources).values({ ...base, url: site(4), feedUrl }),
+        (err: unknown) =>
+          /sources_feed_url_key/.test(String((err as { cause?: unknown }).cause ?? err)),
+      );
+    } finally {
+      await conn.db.delete(sources).where(sql`${sources.url} LIKE ${`%feed-key-${run}%`}`);
+    }
+  });
+
   it('seeds curated sources from YAML idempotently', async () => {
     const sourcesDir = fileURLToPath(new URL('./fixtures/sources/valid/', import.meta.url));
     const urls = loadSourceLists(sourcesDir).map((s) => s.homepage);
@@ -131,6 +151,27 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
       assert.equal(tr?.priorRatings[0]?.rater, 'Örnek Medya Gözlemevi');
     } finally {
       await conn.db.delete(sources).where(inArray(sources.url, urls));
+    }
+  });
+
+  it('seeds a list with no prior ratings, clearing ratings that were removed', async () => {
+    const fixture = (name: string) =>
+      fileURLToPath(new URL(`./fixtures/sources/${name}/`, import.meta.url));
+    const urls = loadSourceLists(fixture('no-ratings')).map((s) => s.homepage);
+    try {
+      await seed(url, { sourcesDir: fixture('valid') });
+      const result = await seed(url, { sourcesDir: fixture('no-ratings') });
+      assert.equal(result.sources, urls.length);
+      const rows = await conn.db.select().from(sources).where(inArray(sources.url, urls));
+      assert.equal(rows.length, urls.length);
+      for (const row of rows) assert.deepEqual(row.priorRatings, [], row.url);
+    } finally {
+      await conn.db.delete(sources).where(
+        inArray(
+          sources.url,
+          loadSourceLists(fixture('valid')).map((s) => s.homepage),
+        ),
+      );
     }
   });
 
