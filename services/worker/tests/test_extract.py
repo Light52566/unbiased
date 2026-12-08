@@ -18,7 +18,7 @@ from worker.extract import (
     detect_language,
     extract_html,
 )
-from worker.fetch import RawItem, Source
+from worker.fetch import FeedFetcher, MemoryFetchStore, RawItem, Source
 
 PAGES = Path(__file__).parent / "fixtures" / "pages"
 NOW = datetime(2026, 12, 7, 20, 0, tzinfo=UTC)
@@ -451,6 +451,78 @@ async def test_redirect_loop_gives_up() -> None:
     result = await extractor.extract_item(item(src, a), src)
 
     assert len(requests) == MAX_REDIRECTS + 1
+    assert result.article.text is None
+
+
+TR_URL = "https://haber.example.com.tr/politika/butce"
+
+
+async def test_cross_host_redirect_disallowed_by_robots_is_refused() -> None:
+    extractor, requests, robots_checked = make_extractor(
+        MemoryArticleStore(), blocked=frozenset({TR_URL}), redirects={SHORT: TR_URL}
+    )
+    src = source("haber", "tr")
+    result = await extractor.extract_item(item(src, SHORT, summary="Bütçe özeti"), src)
+
+    assert robots_checked == [SHORT, TR_URL]
+    assert [str(r.url) for r in requests] == [SHORT]
+    assert result.article.text is None
+    assert result.article.summary == "Bütçe özeti"
+
+
+async def test_cross_host_redirect_allowed_by_robots_is_followed() -> None:
+    extractor, requests, robots_checked = make_extractor(
+        MemoryArticleStore(), redirects={SHORT: TR_URL}
+    )
+    src = source("haber", "tr")
+    result = await extractor.extract_item(item(src, SHORT), src)
+
+    assert robots_checked == [SHORT, TR_URL]
+    assert [str(r.url) for r in requests] == [SHORT, TR_URL]
+    assert result.article.text is not None
+    assert result.article.language == "tr"
+
+
+async def test_same_host_redirect_does_not_recheck_robots() -> None:
+    old = "https://haber.example.com.tr/eski/butce"
+    extractor, requests, robots_checked = make_extractor(
+        MemoryArticleStore(), redirects={old: TR_URL}
+    )
+    src = source("haber", "tr")
+    result = await extractor.extract_item(item(src, old), src)
+
+    assert robots_checked == [old]
+    assert [str(r.url) for r in requests] == [old, TR_URL]
+    assert result.article.text is not None
+
+
+async def test_cross_host_redirect_reads_the_target_hosts_robots_txt() -> None:
+    # End to end with the real robots.txt logic from `FeedFetcher`.
+    requests: list[str] = []
+    robots = {"haber.example.com.tr": "User-agent: *\nDisallow: /politika/\n"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if request.url.path == "/robots.txt":
+            body = robots.get(request.url.host)
+            return httpx.Response(200, text=body) if body else httpx.Response(404)
+        if str(request.url) == SHORT:
+            return httpx.Response(301, headers={"Location": TR_URL})
+        return serve(request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    fetcher = FeedFetcher(client, MemoryFetchStore())
+    extractor = Extractor(
+        client, MemoryArticleStore(), allowed=fetcher.allowed, resolve=fake_resolve
+    )
+    src = source("haber", "tr")
+    result = await extractor.extract_item(item(src, SHORT, summary="Bütçe özeti"), src)
+
+    assert requests == [
+        "https://short.example/robots.txt",
+        SHORT,
+        "https://haber.example.com.tr/robots.txt",
+    ]
     assert result.article.text is None
 
 
