@@ -26,15 +26,16 @@ jobs:
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
     steps:
+      # Check out first: the gate looks for the app config in the working tree.
+      - uses: actions/checkout@v7
       - name: Skip when EXPO_TOKEN is not configured
         id: gate
         run: |
-          if [ -z "$EXPO_TOKEN" ] || [ ! -f apps/app/app.json ] && [ ! -f apps/app/app.config.ts ]; then
+          if [ -z "$EXPO_TOKEN" ] || { [ ! -f apps/app/app.json ] && [ ! -f apps/app/app.config.ts ]; }; then
             echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN or apps/app missing; skipping preview"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v7
       - if: steps.gate.outputs.ready == 'true'
         uses: pnpm/action-setup@v6
       - if: steps.gate.outputs.ready == 'true'
