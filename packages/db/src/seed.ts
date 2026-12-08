@@ -4,7 +4,7 @@ import type { AxisId } from '@unbiased/shared';
 import { createDb } from './client.ts';
 import { isMain } from './is-main.ts';
 import { biasAxes, sources } from './schema.ts';
-import { loadSourceLists, sourcesDir, type SourceEntry } from './source-list.ts';
+import { loadSourceLists, normaliseHomepage, sourcesDir, type SourceEntry } from './source-list.ts';
 
 type AxisRow = typeof biasAxes.$inferInsert;
 type SourceRow = typeof sources.$inferInsert;
@@ -49,7 +49,7 @@ export const axisSeed: AxisRow[] = Object.entries(AXES).map(([id, axis]) => ({
 export function sourceRow(entry: SourceEntry): SourceRow {
   return {
     name: entry.name,
-    url: entry.homepage,
+    url: normaliseHomepage(entry.homepage),
     country: entry.country,
     language: entry.language,
     ownership: entry.owner,

@@ -122,8 +122,21 @@ export function parseSourceList(
 }
 
 /**
+ * Canonical spelling of a homepage URL, used for the duplicate check and as the
+ * `sources.url` upsert key: lower-case host (IDN hosts become punycode), no default
+ * port, and no trailing slash on a path. A bare origin keeps its single "/", so
+ * `https://Example.com:443` and `https://example.com/` both become `https://example.com/`.
+ */
+export function normaliseHomepage(homepage: string): string {
+  const url = new URL(homepage);
+  url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+  return url.href;
+}
+
+/**
  * Loads and validates every data/sources/*.yaml file. Throws a SourceListError
- * listing every problem (including duplicate homepages across files).
+ * listing every problem (including duplicate homepages, compared after
+ * normaliseHomepage, within and across files).
  */
 export function loadSourceLists(dir: string = sourcesDir): SourceEntry[] {
   const files = readdirSync(dir)
@@ -137,9 +150,10 @@ export function loadSourceLists(dir: string = sourcesDir): SourceEntry[] {
     problems.push(...result.problems);
     result.sources.forEach((s, i) => {
       const where = `${f}: .sources[${i}]`;
-      const prev = seen.get(s.homepage);
+      const key = normaliseHomepage(s.homepage);
+      const prev = seen.get(key);
       if (prev) problems.push(`${where}.homepage: duplicate of ${prev} (${s.homepage})`);
-      else seen.set(s.homepage, where);
+      else seen.set(key, where);
       all.push(s);
     });
   }
