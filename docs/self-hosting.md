@@ -124,7 +124,7 @@ Repo › Settings › Environments › **beta** › add variables:
 | Variable | Value |
 |---|---|
 | `BETA_RUNNER` | `true`, which turns the deploy on (leave it unset until step 4 is done) |
-| `PUBLIC_URL` | the tunnel URL, e.g. `https://beta.yourdomain.com` |
+| `PUBLIC_URL`. Also add it under Settings › Secrets and variables › Actions › Variables as a repository variable, so PR previews can reach the API | the tunnel URL, e.g. `https://beta.yourdomain.com`. Also add it under Settings › Secrets and variables › Actions › Variables as a repository variable, so PR previews can reach the API |
 | `BETA_DIR` | optional, defaults to `~/unbiased-beta` |
 | `RUN_MIGRATIONS` | `true` to apply database migrations on every deploy (see below) |
 

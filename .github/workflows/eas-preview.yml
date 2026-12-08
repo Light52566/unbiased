@@ -1,7 +1,8 @@
 # Preview of the Expo app on every pull request that touches the app.
 # Publishes an EAS Update to a per-PR branch and comments a QR code, so the
 # change can be opened on a phone (Expo Go / dev build) and on web.
-# Needs the EXPO_TOKEN secret and the PUBLIC_URL variable; skips cleanly without them.
+# Needs the EXPO_TOKEN secret; skips cleanly without it. Set PUBLIC_URL as a repository
+# variable (not only on the beta environment) so previews can reach the API.
 name: App preview (EAS)
 
 on:
@@ -29,14 +30,18 @@ jobs:
     steps:
       # Check out first: the gate looks for the app config in the working tree.
       - uses: actions/checkout@v7
-      - name: Skip when EXPO_TOKEN or PUBLIC_URL is not configured
+      - name: Skip when EXPO_TOKEN is not configured
         id: gate
         run: |
-          # Phones need an absolute API URL, so never publish a preview without PUBLIC_URL.
-          if [ -z "$EXPO_TOKEN" ] || [ -z "$PUBLIC_URL" ] || { [ ! -f apps/app/app.json ] && [ ! -f apps/app/app.config.ts ]; }; then
-            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN, PUBLIC_URL or apps/app missing; skipping preview"
+          if [ -z "$EXPO_TOKEN" ] || { [ ! -f apps/app/app.json ] && [ ! -f apps/app/app.config.ts ]; }; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::EXPO_TOKEN or apps/app missing; skipping preview"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+          # Still publish without PUBLIC_URL: screens that don't call the API can be
+          # checked on a phone, and API screens show their error state.
+          if [ -z "$PUBLIC_URL" ]; then
+            echo "::warning::PUBLIC_URL is not a repository variable, so this preview has no API (see docs/self-hosting.md)"
           fi
       - if: steps.gate.outputs.ready == 'true'
         uses: pnpm/action-setup@v6
@@ -61,7 +66,8 @@ jobs:
         uses: expo/expo-github-action/preview@v9
         env:
           # Phones can't reach localhost, so previews talk to the beta server's API.
-          EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_URL }}/api
+          # Empty without PUBLIC_URL; the gate step warns about it.
+          EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_URL && format('{0}/api', vars.PUBLIC_URL) || '' }}
         with:
           working-directory: apps/app
           command: eas update --auto --branch pr-${{ github.event.pull_request.number }}
