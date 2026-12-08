@@ -2,3 +2,10 @@
 self-hosted-runner:
   labels:
     - unbiased-beta
+
+# actionlint's bundled metadata for claude-code-action@v1 predates the
+# restrict_untrusted_prs input (it is in the action's action.yml).
+paths:
+  .github/workflows/claude*.yml:
+    ignore:
+      - 'input "restrict_untrusted_prs" is not defined'
