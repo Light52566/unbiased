@@ -10,27 +10,43 @@ export interface RateLimitOptions {
   clientKey: (c: Context) => string;
   /** Clock; injectable for tests. */
   now?: () => number;
+  /** Most clients tracked at once; at the cap the oldest window is evicted. */
+  maxKeys?: number;
 }
 
-/** Above this many tracked clients, expired windows are swept before adding another. */
-const SWEEP_THRESHOLD = 10_000;
+/** Default cap on tracked clients. */
+const MAX_KEYS = 10_000;
+
+export type RateLimitMiddleware = MiddlewareHandler & {
+  /** Number of clients currently tracked. */
+  size: () => number;
+};
 
 /**
  * Fixed-window, in-memory rate limit. Over the limit it answers 429 with a
  * `Retry-After` header (seconds until the client's window resets).
  * State is per process: run one API instance, or move this to Redis first.
+ *
+ * At most `maxKeys` clients are tracked. When full, expired windows are
+ * dropped first; if all are still live, the oldest window is evicted (that
+ * client gets a fresh budget on its next request).
  */
-export function rateLimit(options: RateLimitOptions): MiddlewareHandler {
+export function rateLimit(options: RateLimitOptions): RateLimitMiddleware {
   const now = options.now ?? Date.now;
+  const maxKeys = options.maxKeys ?? MAX_KEYS;
+  // Insertion order == window start order (entries are re-inserted on reset),
+  // so the first entry is always the oldest window.
   const windows = new Map<string, { count: number; resetAt: number }>();
 
-  return async (c, next) => {
+  const handler: MiddlewareHandler = async (c, next) => {
     const t = now();
     const key = options.clientKey(c);
     let entry = windows.get(key);
     if (!entry || entry.resetAt <= t) {
-      if (!entry && windows.size >= SWEEP_THRESHOLD) {
-        for (const [k, w] of windows) if (w.resetAt <= t) windows.delete(k);
+      windows.delete(key);
+      for (const [k, w] of windows) {
+        if (w.resetAt > t && windows.size < maxKeys) break;
+        windows.delete(k); // Expired, or the oldest live window when full.
       }
       entry = { count: 0, resetAt: t + options.windowMs };
       windows.set(key, entry);
@@ -42,6 +58,7 @@ export function rateLimit(options: RateLimitOptions): MiddlewareHandler {
     }
     await next();
   };
+  return Object.assign(handler, { size: () => windows.size });
 }
 
 /**
