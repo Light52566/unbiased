@@ -1,4 +1,7 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import { apiError, registerSourceRoutes } from './sources/routes.js';
+import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
+import type { SourceStore } from './sources/store.js';
 
 /** Result of probing the database. `unconfigured` means DATABASE_URL is not set. */
 export type DbStatus = 'ok' | 'down' | 'unconfigured';
@@ -8,6 +11,10 @@ export interface AppDeps {
   version: string;
   /** Probes the database. Must not throw; report failures as `down`. */
   checkDb: () => Promise<DbStatus>;
+  /** Source storage; omit when there is no database (source routes then answer 503). */
+  sources?: SourceStore;
+  /** Fetcher for user-submitted URLs. Defaults to the SSRF-guarded fetcher. */
+  fetchPage?: PageFetcher;
 }
 
 export const HealthSchema = z
@@ -47,7 +54,15 @@ export const OPENAPI_CONFIG = {
 } as const;
 
 export function createApp(deps: AppDeps) {
-  const app = new OpenAPIHono();
+  const app = new OpenAPIHono({
+    // Validation failures share the API's error shape: { error: { code, message } }.
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        const message = result.error.issues[0]?.message ?? 'Invalid request';
+        return c.json(apiError('invalid_request', message), 400);
+      }
+    },
+  });
 
   app.openapi(healthRoute, async (c) => {
     const db = await deps.checkDb();
@@ -59,6 +74,11 @@ export function createApp(deps: AppDeps) {
       },
       200,
     );
+  });
+
+  registerSourceRoutes(app, {
+    sources: deps.sources,
+    fetchPage: deps.fetchPage ?? createSafeFetcher(),
   });
 
   app.doc31('/openapi.json', OPENAPI_CONFIG);

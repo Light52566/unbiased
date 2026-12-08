@@ -1,0 +1,138 @@
+import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { CountryCodeSchema, LanguageTagSchema, SourceSchema } from '@unbiased/shared';
+import { discoverFeed, DiscoveryError } from './discover.js';
+import { FetchError, type PageFetcher } from './safe-fetch.js';
+import type { SourceStore } from './store.js';
+
+export interface SourceRouteDeps {
+  /** Undefined when the database is not configured; routes then answer 503. */
+  sources?: SourceStore;
+  fetchPage: PageFetcher;
+}
+
+export const ApiErrorSchema = z
+  .object({
+    error: z.object({
+      code: z.string().openapi({ example: 'blocked_address' }),
+      message: z.string(),
+    }),
+  })
+  .openapi('ApiError');
+
+const SourceOut = SourceSchema.openapi('Source');
+
+export const SourceListSchema = z.object({ sources: z.array(SourceOut) }).openapi('SourceList');
+
+const SourceQuerySchema = z.object({
+  country: CountryCodeSchema.optional().openapi({
+    param: { name: 'country', in: 'query' },
+    example: 'TR',
+  }),
+  language: LanguageTagSchema.optional().openapi({
+    param: { name: 'language', in: 'query' },
+    example: 'tr',
+  }),
+});
+
+export const AddSourceSchema = z
+  .object({
+    url: z.string().min(1).max(2048).openapi({
+      description: 'RSS/Atom feed URL or any page of the site',
+      example: 'https://www.example.com/',
+    }),
+    country: CountryCodeSchema.openapi({ example: 'TR' }),
+    language: LanguageTagSchema.optional().openapi({
+      description: "Publishing language; defaults to the feed's declared language",
+      example: 'tr',
+    }),
+    name: z.string().trim().min(1).max(200).optional().openapi({
+      description: 'Display name; defaults to the feed title',
+    }),
+  })
+  .strict()
+  .openapi('AddSource');
+
+const json = <T extends z.ZodType>(schema: T, description: string) => ({
+  description,
+  content: { 'application/json': { schema } },
+});
+
+const listRoute = createRoute({
+  method: 'get',
+  path: '/sources',
+  tags: ['sources'],
+  summary: 'List sources, optionally filtered by country and language',
+  request: { query: SourceQuerySchema },
+  responses: {
+    200: json(SourceListSchema, 'Matching sources, curated first'),
+    400: json(ApiErrorSchema, 'Invalid query'),
+    503: json(ApiErrorSchema, 'Database not configured'),
+  },
+});
+
+const addRoute = createRoute({
+  method: 'post',
+  path: '/sources',
+  tags: ['sources'],
+  summary: 'Add a source from a feed or site URL',
+  description:
+    'Discovers the RSS/Atom feed for the URL, validates it and stores a non-curated source. ' +
+    'Only public http(s) hosts are fetched, with size and time limits.',
+  request: {
+    body: { required: true, content: { 'application/json': { schema: AddSourceSchema } } },
+  },
+  responses: {
+    201: json(SourceOut, 'Source created'),
+    200: json(SourceOut, 'A source with this site or feed URL already exists'),
+    400: json(ApiErrorSchema, 'Invalid request body'),
+    422: json(ApiErrorSchema, 'URL rejected, unreachable, or has no feed'),
+    503: json(ApiErrorSchema, 'Database not configured'),
+  },
+});
+
+export const apiError = (code: string, message: string) => ({ error: { code, message } });
+
+export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
+  const unconfigured = apiError('unconfigured', 'Sources are unavailable: no database');
+
+  app.openapi(listRoute, async (c) => {
+    if (!deps.sources) return c.json(unconfigured, 503);
+    const sources = await deps.sources.list(c.req.valid('query'));
+    return c.json({ sources }, 200);
+  });
+
+  app.openapi(addRoute, async (c) => {
+    if (!deps.sources) return c.json(unconfigured, 503);
+    const body = c.req.valid('json');
+
+    let feed;
+    try {
+      feed = await discoverFeed(body.url, deps.fetchPage);
+    } catch (err) {
+      if (err instanceof FetchError) return c.json(apiError(err.code, err.message), 422);
+      if (err instanceof DiscoveryError) return c.json(apiError('no_feed', err.message), 422);
+      throw err;
+    }
+
+    const existing = await deps.sources.findByUrl(feed.siteUrl, feed.feedUrl);
+    if (existing) return c.json(existing, 200);
+
+    const language = body.language ?? feed.language;
+    if (!language) {
+      return c.json(
+        apiError('language_required', 'The feed does not declare a language; send `language`'),
+        422,
+      );
+    }
+    const name = body.name ?? feed.title ?? new URL(feed.siteUrl).hostname;
+
+    const { source, created } = await deps.sources.addUserSource({
+      name,
+      url: feed.siteUrl,
+      feedUrl: feed.feedUrl,
+      country: body.country,
+      language,
+    });
+    return c.json(source, created ? 201 : 200);
+  });
+}

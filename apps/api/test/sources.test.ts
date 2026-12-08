@@ -1,0 +1,387 @@
+import { randomUUID } from 'node:crypto';
+import type { Source } from '@unbiased/shared';
+import { describe, expect, it } from 'vitest';
+import { buildOpenApiDocument, createApp } from '../src/app.js';
+import {
+  discoverFeed,
+  DiscoveryError,
+  findFeedLinks,
+  normalizeLanguage,
+  readFeedMeta,
+} from '../src/sources/discover.js';
+import {
+  createSafeFetcher,
+  FetchError,
+  type FetchedPage,
+  type PageFetcher,
+} from '../src/sources/safe-fetch.js';
+import type { NewUserSource, SourceStore } from '../src/sources/store.js';
+
+const RSS_EN = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+  <title>Example News &amp; Views</title>
+  <link>https://news.example.com/</link>
+  <language>en-us</language>
+  <item><title>First story</title><link>https://news.example.com/a</link></item>
+</channel></rss>`;
+
+const ATOM_TR = `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="tr">
+  <title><![CDATA[Örnek Gazete – Gündem]]></title>
+  <link rel="self" href="https://gazete.example.com.tr/atom.xml"/>
+  <link href="https://gazete.example.com.tr/"/>
+  <entry><title>Haber başlığı</title></entry>
+</feed>`;
+
+const HTML_WITH_LINK = `<!doctype html><html lang="en"><head>
+  <title>Example News</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="alternate" type="application/rss+xml" title="RSS" href="/rss/latest.xml">
+</head><body>Hello</body></html>`;
+
+const HTML_NO_LINK = '<!doctype html><html><head><title>Blog</title></head><body></body></html>';
+
+/** Fetcher that serves a fixed map of URLs and 404s everything else. */
+function fakeFetcher(pages: Record<string, Omit<FetchedPage, 'url'> & { url?: string }>) {
+  const calls: string[] = [];
+  const fetchPage: PageFetcher = async (url) => {
+    calls.push(url);
+    const page = pages[url];
+    if (!page) throw new FetchError('http_error', 'Upstream answered 404');
+    return { url, ...page };
+  };
+  return { fetchPage, calls };
+}
+
+const page = (body: string, contentType = 'text/html') => ({ body, contentType });
+
+class MemoryStore implements SourceStore {
+  rows: (Source & { feedUrl: string | null })[] = [];
+  async list({ country, language }: { country?: string; language?: string }) {
+    return this.rows
+      .filter((r) => (!country || r.country === country) && (!language || r.language === language))
+      .map(({ feedUrl: _feedUrl, ...s }) => s);
+  }
+  async findByUrl(url: string, feedUrl: string) {
+    const row = this.rows.find((r) => r.url === url || r.feedUrl === feedUrl);
+    if (!row) return undefined;
+    const { feedUrl: _feedUrl, ...s } = row;
+    return s;
+  }
+  async addUserSource(s: NewUserSource) {
+    const existing = await this.findByUrl(s.url, s.feedUrl);
+    if (existing) return { source: existing, created: false };
+    const row = { id: randomUUID(), ownership: null, isCurated: false, ...s };
+    this.rows.push(row);
+    const { feedUrl: _feedUrl, ...source } = row;
+    return { source, created: true };
+  }
+}
+
+describe('feed parsing', () => {
+  it('reads title, site link and language from RSS', () => {
+    expect(
+      readFeedMeta({ url: 'https://news.example.com/rss', contentType: '', body: RSS_EN }),
+    ).toEqual({
+      title: 'Example News & Views',
+      siteUrl: 'https://news.example.com/',
+      language: 'en',
+    });
+  });
+
+  it('reads a Turkish Atom feed (CDATA title, xml:lang, alternate link)', () => {
+    expect(
+      readFeedMeta({
+        url: 'https://gazete.example.com.tr/atom.xml',
+        contentType: '',
+        body: ATOM_TR,
+      }),
+    ).toEqual({
+      title: 'Örnek Gazete – Gündem',
+      siteUrl: 'https://gazete.example.com.tr/',
+      language: 'tr',
+    });
+  });
+
+  it('finds alternate feed links in HTML and resolves them against the page URL', () => {
+    expect(
+      findFeedLinks({
+        url: 'https://news.example.com/world/',
+        contentType: '',
+        body: HTML_WITH_LINK,
+      }),
+    ).toEqual(['https://news.example.com/rss/latest.xml']);
+  });
+
+  it('normalizes declared languages to a primary subtag', () => {
+    expect(normalizeLanguage('en-US')).toBe('en');
+    expect(normalizeLanguage('TR')).toBe('tr');
+    expect(normalizeLanguage('tr_TR')).toBe('tr');
+    expect(normalizeLanguage('english')).toBeNull();
+    expect(normalizeLanguage(undefined)).toBeNull();
+  });
+});
+
+describe('discoverFeed', () => {
+  it('accepts a direct feed URL', async () => {
+    const { fetchPage, calls } = fakeFetcher({
+      'https://news.example.com/rss': page(RSS_EN, 'application/rss+xml'),
+    });
+    const feed = await discoverFeed('https://news.example.com/rss', fetchPage);
+    expect(feed).toMatchObject({
+      feedUrl: 'https://news.example.com/rss',
+      siteUrl: 'https://news.example.com/',
+      language: 'en',
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('accepts a feed served with a generic content type and a byte-order mark', async () => {
+    const { fetchPage } = fakeFetcher({
+      'https://x.example/f': page('﻿' + RSS_EN, 'text/plain'),
+    });
+    expect((await discoverFeed('https://x.example/f', fetchPage)).feedUrl).toBe(
+      'https://x.example/f',
+    );
+  });
+
+  it('follows the <link rel="alternate"> advertised by a site page', async () => {
+    const { fetchPage } = fakeFetcher({
+      'https://news.example.com/': page(HTML_WITH_LINK),
+      'https://news.example.com/rss/latest.xml': page(RSS_EN, 'application/rss+xml'),
+    });
+    const feed = await discoverFeed('https://news.example.com/', fetchPage);
+    expect(feed.feedUrl).toBe('https://news.example.com/rss/latest.xml');
+    expect(feed.title).toBe('Example News & Views');
+  });
+
+  it('falls back to common feed paths when the page advertises none', async () => {
+    const { fetchPage, calls } = fakeFetcher({
+      'https://gazete.example.com.tr/haberler/': page(HTML_NO_LINK),
+      'https://gazete.example.com.tr/atom.xml': page(ATOM_TR, 'application/atom+xml'),
+    });
+    const feed = await discoverFeed('https://gazete.example.com.tr/haberler/', fetchPage);
+    expect(feed).toMatchObject({
+      feedUrl: 'https://gazete.example.com.tr/atom.xml',
+      language: 'tr',
+    });
+    expect(calls.at(-1)).toBe('https://gazete.example.com.tr/atom.xml');
+  });
+
+  it('throws DiscoveryError when no feed exists, after a bounded number of fetches', async () => {
+    const { fetchPage, calls } = fakeFetcher({ 'https://blog.example/': page(HTML_NO_LINK) });
+    await expect(discoverFeed('https://blog.example/', fetchPage)).rejects.toBeInstanceOf(
+      DiscoveryError,
+    );
+    expect(calls.length).toBeLessThanOrEqual(6);
+  });
+
+  it('does not treat an HTML page that mentions <rss> as a feed', async () => {
+    const { fetchPage } = fakeFetcher({
+      'https://blog.example/': page('<html><body>&lt;rss&gt; <rss>not really</rss></body></html>'),
+    });
+    await expect(discoverFeed('https://blog.example/', fetchPage)).rejects.toBeInstanceOf(
+      DiscoveryError,
+    );
+  });
+
+  it('stops immediately when an advertised feed points at a private address', async () => {
+    const real = createSafeFetcher({ resolve: async () => [{ address: '10.0.0.1', family: 4 }] });
+    const { fetchPage: fake, calls } = fakeFetcher({
+      'https://evil.example/': page(
+        '<link rel="alternate" type="application/rss+xml" href="http://169.254.169.254/feed">',
+      ),
+    });
+    const fetchPage: PageFetcher = (url) =>
+      url.startsWith('https://evil.example/') ? fake(url) : real(url);
+    const err = await discoverFeed('https://evil.example/', fetchPage).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(FetchError);
+    expect((err as FetchError).code).toBe('blocked_address');
+    expect(calls).toEqual(['https://evil.example/']);
+  });
+});
+
+describe('GET /sources', () => {
+  const store = new MemoryStore();
+  store.rows.push(
+    {
+      id: randomUUID(),
+      name: 'Gazete',
+      url: 'https://g.example.com.tr/',
+      country: 'TR',
+      language: 'tr',
+      ownership: null,
+      isCurated: true,
+      feedUrl: null,
+    },
+    {
+      id: randomUUID(),
+      name: 'TR English',
+      url: 'https://e.example.com.tr/',
+      country: 'TR',
+      language: 'en',
+      ownership: null,
+      isCurated: true,
+      feedUrl: null,
+    },
+    {
+      id: randomUUID(),
+      name: 'US Daily',
+      url: 'https://us.example.com/',
+      country: 'US',
+      language: 'en',
+      ownership: null,
+      isCurated: false,
+      feedUrl: null,
+    },
+  );
+  const app = createApp({ version: 'x', checkDb: async () => 'ok', sources: store });
+
+  it('lists all sources without filters', async () => {
+    const res = await app.request('/sources');
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { sources: Source[] }).sources).toHaveLength(3);
+  });
+
+  it('filters by country and language', async () => {
+    const res = await app.request('/sources?country=TR&language=tr');
+    const body = (await res.json()) as { sources: Source[] };
+    expect(body.sources.map((s) => s.name)).toEqual(['Gazete']);
+  });
+
+  it('rejects a malformed country code with 400', async () => {
+    const res = await app.request('/sources?country=turkey');
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: 'invalid_request' } });
+  });
+
+  it('answers 503 without a database', async () => {
+    const res = await createApp({ version: 'x', checkDb: async () => 'unconfigured' }).request(
+      '/sources',
+    );
+    expect(res.status).toBe(503);
+  });
+});
+
+describe('POST /sources', () => {
+  const post = (app: ReturnType<typeof createApp>, body: unknown) =>
+    app.request('/sources', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  const setup = (pages: Parameters<typeof fakeFetcher>[0] = {}) => {
+    const store = new MemoryStore();
+    const { fetchPage, calls } = fakeFetcher(pages);
+    return {
+      store,
+      calls,
+      app: createApp({ version: 'x', checkDb: async () => 'ok', sources: store, fetchPage }),
+    };
+  };
+
+  it('discovers the feed from a site URL and stores a non-curated source', async () => {
+    const { app, store } = setup({
+      'https://news.example.com/': page(HTML_WITH_LINK),
+      'https://news.example.com/rss/latest.xml': page(RSS_EN, 'application/rss+xml'),
+    });
+    const res = await post(app, { url: 'https://news.example.com/', country: 'US' });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({
+      name: 'Example News & Views',
+      url: 'https://news.example.com/',
+      country: 'US',
+      language: 'en',
+      isCurated: false,
+    });
+    expect(store.rows[0]).toMatchObject({ feedUrl: 'https://news.example.com/rss/latest.xml' });
+  });
+
+  it('takes language and name from the body over the feed', async () => {
+    const { app } = setup({ 'https://gazete.example.com.tr/atom.xml': page(ATOM_TR) });
+    const res = await post(app, {
+      url: 'https://gazete.example.com.tr/atom.xml',
+      country: 'TR',
+      language: 'tr',
+      name: 'Örnek',
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ name: 'Örnek', language: 'tr', country: 'TR' });
+  });
+
+  it('returns the existing source with 200 instead of duplicating it', async () => {
+    const { app, store } = setup({ 'https://news.example.com/rss': page(RSS_EN) });
+    const first = await post(app, { url: 'https://news.example.com/rss', country: 'US' });
+    const second = await post(app, { url: 'https://news.example.com/rss', country: 'US' });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(200);
+    expect(((await second.json()) as Source).id).toBe(((await first.json()) as Source).id);
+    expect(store.rows).toHaveLength(1);
+  });
+
+  it('asks for a language when the feed declares none', async () => {
+    const { app } = setup({
+      'https://x.example/rss': page('<rss version="2.0"><channel><title>X</title></channel></rss>'),
+    });
+    const res = await post(app, { url: 'https://x.example/rss', country: 'DE' });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: { code: 'language_required' } });
+  });
+
+  it.each([['not a url'], ['ftp://example.com/feed'], ['file:///etc/passwd']])(
+    'rejects invalid URL %s with 422 invalid_url and stores nothing',
+    async (url) => {
+      const store = new MemoryStore();
+      const app = createApp({ version: 'x', checkDb: async () => 'ok', sources: store });
+      const res = await post(app, { url, country: 'US' });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({ error: { code: 'invalid_url' } });
+      expect(store.rows).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['http://127.0.0.1/feed'],
+    ['http://192.168.0.10/'],
+    ['http://169.254.169.254/latest/meta-data/'],
+    ['http://[::1]/'],
+  ])('rejects private address %s with 422 blocked_address', async (url) => {
+    // Uses the real SSRF-guarded fetcher.
+    const store = new MemoryStore();
+    const app = createApp({ version: 'x', checkDb: async () => 'ok', sources: store });
+    const res = await post(app, { url, country: 'US' });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: { code: 'blocked_address' } });
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it('rejects a site without a feed with 422 no_feed', async () => {
+    const { app } = setup({ 'https://blog.example/': page(HTML_NO_LINK) });
+    const res = await post(app, { url: 'https://blog.example/', country: 'US' });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ error: { code: 'no_feed' } });
+  });
+
+  it('validates the body before fetching anything', async () => {
+    const { app, calls } = setup();
+    for (const body of [
+      { url: 'https://x.example/' },
+      { url: 'https://x.example/', country: 'us' },
+      { url: 'https://x.example/', country: 'US', isCurated: true },
+    ]) {
+      const res = await post(app, body);
+      expect(res.status).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('OpenAPI', () => {
+  it('documents GET and POST /sources', () => {
+    const doc = buildOpenApiDocument();
+    expect(doc.paths?.['/sources']?.get).toBeDefined();
+    expect(doc.paths?.['/sources']?.post?.responses?.['201']).toBeDefined();
+    expect(doc.components?.schemas?.Source).toBeDefined();
+  });
+});
