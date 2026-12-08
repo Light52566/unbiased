@@ -42,6 +42,55 @@ export function classify(
   return { status: finalUrl ? 'redirected' : 'ok', detail, finalUrl };
 }
 
+/** Bytes of each response we read; looksLikeFeed only needs the first 2 KB. */
+export const MAX_BODY_BYTES = 16 * 1024;
+
+/**
+ * Decodes at most `maxBytes` of the body as UTF-8, then cancels the stream so a
+ * huge or endless response does not sit in memory until the timeout.
+ */
+export async function readHead(res: Response, maxBytes = MAX_BODY_BYTES): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let read = 0;
+  try {
+    while (read < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = value.subarray(0, maxBytes - read);
+      read += chunk.byteLength;
+      text += decoder.decode(chunk, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+/**
+ * Runs `fn` over `items` with at most `limit` calls in flight. Each worker takes
+ * the next item as soon as it finishes, so one slow call never stalls the rest.
+ * Results keep the order of `items`.
+ */
+export async function mapPool<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 export async function checkFeed(
   source: SourceEntry & { feed_url: string },
   fetcher: typeof fetch = fetch,
@@ -57,7 +106,7 @@ export async function checkFeed(
       },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    const body = await res.text();
+    const body = await readHead(res);
     return { ...base, ...classify(source.feed_url, { status: res.status, url: res.url, body }) };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -74,7 +123,12 @@ export function renderTable(checks: FeedCheck[]): string {
   const counts = order
     .map((s) => `${s}: ${checks.filter((c) => c.status === s).length}`)
     .join(', ');
-  const cell = (s: string) => s.replace(/\|/g, '\\|');
+  // Keep each value on one row and stop it opening code spans or HTML tags.
+  const cell = (s: string) =>
+    s
+      .replace(/\r\n|[\r\n]/g, ' ')
+      .replace(/[|`]/g, '\\$&')
+      .replace(/</g, '&lt;');
   const rows = sorted.map(
     (c) =>
       `| ${c.status} | ${c.country} | ${cell(c.name)} | ${cell(c.feedUrl)} | ${cell(c.detail)} | ${cell(c.finalUrl ?? '')} |`,
@@ -93,11 +147,8 @@ async function main(): Promise<void> {
   const sources = loadSourceLists(sourcesDir).filter(
     (s): s is SourceEntry & { feed_url: string } => s.feed_url !== null,
   );
-  const checks: FeedCheck[] = [];
   // A few at a time: polite to publishers and still quick.
-  for (let i = 0; i < sources.length; i += 6) {
-    checks.push(...(await Promise.all(sources.slice(i, i + 6).map((s) => checkFeed(s)))));
-  }
+  const checks = await mapPool(sources, 6, (s) => checkFeed(s));
   const table = renderTable(checks);
   process.stdout.write(table);
   const summary = process.env.GITHUB_STEP_SUMMARY;
