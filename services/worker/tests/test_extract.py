@@ -1,3 +1,4 @@
+import ipaddress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -5,6 +6,7 @@ import httpx
 import pytest
 
 from worker.extract import (
+    MAX_REDIRECTS,
     Extractor,
     ExtractStatus,
     MemoryArticleStore,
@@ -58,25 +60,52 @@ def serve(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, content=(PAGES / name).read_bytes())
 
 
+#: Fake DNS: IP literals resolve to themselves, unlisted hosts to a public address.
+DNS = {
+    "internal.example": ["10.0.0.5"],
+    "loopback.example": ["127.0.0.1"],
+    # Several answers, one of them private: refused.
+    "mixed.example": ["93.184.216.34", "192.168.1.10"],
+}
+PUBLIC_IP = "93.184.216.34"
+
+
+async def fake_resolve(host: str, port: int) -> list[str]:
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+        return [str(ip)]
+    except ValueError:
+        return DNS.get(host, [PUBLIC_IP])
+
+
 def make_extractor(
-    store: MemoryArticleStore, *, blocked: frozenset[str] = frozenset()
-) -> tuple[Extractor, list[httpx.Request]]:
+    store: MemoryArticleStore,
+    *,
+    blocked: frozenset[str] = frozenset(),
+    redirects: dict[str, str] | None = None,
+) -> tuple[Extractor, list[httpx.Request], list[str]]:
     requests: list[httpx.Request] = []
+    robots_checked: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
+        target = (redirects or {}).get(str(request.url))
+        if target is not None:
+            return httpx.Response(302, headers={"Location": target})
         return serve(request)
 
     async def allowed(url: str) -> bool:
+        robots_checked.append(url)
         return url not in blocked
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    return Extractor(client, store, allowed=allowed), requests
+    extractor = Extractor(client, store, allowed=allowed, resolve=fake_resolve)
+    return extractor, requests, robots_checked
 
 
 async def test_extracts_main_text_and_canonical_url() -> None:
     store = MemoryArticleStore()
-    extractor, requests = make_extractor(store)
+    extractor, requests, _ = make_extractor(store)
     result = await extractor.extract_item(item(source("wire"), WIRE_URL), source("wire"))
 
     article = result.article
@@ -92,7 +121,7 @@ async def test_extracts_main_text_and_canonical_url() -> None:
 
 async def test_syndicated_copies_collapse_to_one_article() -> None:
     store = MemoryArticleStore()
-    extractor, _ = make_extractor(store)
+    extractor, _, _ = make_extractor(store)
     wire, daily = source("wire"), source("daily")
 
     first = await extractor.extract_item(item(wire, WIRE_URL), wire)
@@ -108,7 +137,7 @@ async def test_syndicated_copies_collapse_to_one_article() -> None:
 
 async def test_same_canonical_url_is_a_duplicate() -> None:
     store = MemoryArticleStore()
-    extractor, _ = make_extractor(store)
+    extractor, _, _ = make_extractor(store)
     wire = source("wire", summary_only=True)
 
     first = await extractor.extract_item(item(wire, WIRE_URL, summary="v1"), wire)
@@ -132,7 +161,7 @@ async def test_same_canonical_url_is_a_duplicate() -> None:
 async def test_detects_language_of_page(url: str, language: str) -> None:
     # The feed claims an undetermined language; the result must come from the text.
     src = source("s", language="und")
-    extractor, _ = make_extractor(MemoryArticleStore())
+    extractor, _, _ = make_extractor(MemoryArticleStore())
     result = await extractor.extract_item(item(src, url), src)
 
     assert result.article.text is not None
@@ -157,7 +186,7 @@ def test_detect_language_falls_back_when_unsure() -> None:
 
 async def test_summary_only_source_never_fetches_the_page() -> None:
     store = MemoryArticleStore()
-    extractor, requests = make_extractor(store)
+    extractor, requests, _ = make_extractor(store)
     tr = source("tr", language="tr", summary_only=True)
     result = await extractor.extract_item(
         item(
@@ -176,7 +205,7 @@ async def test_summary_only_source_never_fetches_the_page() -> None:
 
 
 async def test_robots_disallow_falls_back_to_summary() -> None:
-    extractor, requests = make_extractor(MemoryArticleStore(), blocked=frozenset({WIRE_URL}))
+    extractor, requests, _ = make_extractor(MemoryArticleStore(), blocked=frozenset({WIRE_URL}))
     result = await extractor.extract_item(item(source("wire"), WIRE_URL), source("wire"))
 
     assert requests == []
@@ -185,7 +214,7 @@ async def test_robots_disallow_falls_back_to_summary() -> None:
 
 
 async def test_missing_page_falls_back_to_summary() -> None:
-    extractor, _ = make_extractor(MemoryArticleStore())
+    extractor, _, _ = make_extractor(MemoryArticleStore())
     gone = "https://news.example.com/gone"
     result = await extractor.extract_item(item(source("wire"), gone), source("wire"))
 
@@ -205,6 +234,88 @@ def test_content_hash_ignores_case_and_whitespace() -> None:
     assert content_hash("Bütçe  görüşmeleri\nBAŞLADI") == content_hash("bütçe görüşmeleri başladı")
     assert content_hash("İSTANBUL") == content_hash("istanbul")
     assert content_hash("a") != content_hash("b")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/admin",
+        "http://loopback.example/",
+        "http://10.1.2.3/",
+        "http://172.16.0.1/",
+        "http://192.168.0.1/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[::1]/",
+        "http://[fe80::1]/",
+        "http://[::ffff:169.254.169.254]/",
+        "http://internal.example/story",
+        "http://mixed.example/story",
+        "ftp://news.example.com/story",
+        "file:///etc/passwd",
+    ],
+)
+async def test_non_public_urls_are_not_fetched(url: str) -> None:
+    extractor, requests, robots_checked = make_extractor(MemoryArticleStore())
+    src = source("wire")
+    result = await extractor.extract_item(
+        item(src, url, title="Headline", summary="Feed summary"), src
+    )
+
+    assert requests == []
+    # robots.txt lives on the same host, so it must not be looked up either.
+    assert robots_checked == []
+    assert result.status is ExtractStatus.NEW
+    assert result.article.text is None
+    assert result.article.title == "Headline"
+    assert result.article.summary == "Feed summary"
+
+
+SHORT = "https://short.example/abc"
+HOP = "https://news.example.com/hop"
+
+
+@pytest.mark.parametrize(
+    ("redirects", "fetched"),
+    [
+        ({SHORT: "http://169.254.169.254/latest/meta-data/"}, [SHORT]),
+        ({SHORT: "http://internal.example/admin"}, [SHORT]),
+        ({SHORT: "http://mixed.example/admin"}, [SHORT]),
+        ({SHORT: "gopher://news.example.com/"}, [SHORT]),
+        # The internal address only shows up on the second hop.
+        ({SHORT: HOP, HOP: "http://127.0.0.1:6379/"}, [SHORT, HOP]),
+    ],
+)
+async def test_redirect_to_internal_address_is_refused(
+    redirects: dict[str, str], fetched: list[str]
+) -> None:
+    extractor, requests, _ = make_extractor(MemoryArticleStore(), redirects=redirects)
+    src = source("wire")
+    result = await extractor.extract_item(item(src, SHORT, summary="Feed summary"), src)
+
+    assert [str(r.url) for r in requests] == fetched
+    assert result.article.text is None
+    assert result.article.summary == "Feed summary"
+
+
+async def test_public_redirect_is_followed() -> None:
+    short = "https://short.example/x"
+    extractor, requests, _ = make_extractor(MemoryArticleStore(), redirects={short: WIRE_URL})
+    src = source("wire")
+    result = await extractor.extract_item(item(src, short), src)
+
+    assert [str(r.url) for r in requests] == [short, WIRE_URL]
+    assert result.article.text is not None
+    assert result.article.url == "https://news.example.com/politics/budget-bill"
+
+
+async def test_redirect_loop_gives_up() -> None:
+    a, b = "https://news.example.com/a", "https://news.example.com/b"
+    extractor, requests, _ = make_extractor(MemoryArticleStore(), redirects={a: b, b: a})
+    src = source("wire")
+    result = await extractor.extract_item(item(src, a), src)
+
+    assert len(requests) == MAX_REDIRECTS + 1
+    assert result.article.text is None
 
 
 def test_extract_html_drops_repeated_headline() -> None:
