@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { sourcesQueryKey, type AddSourceRequest } from '@unbiased/shared';
 import { getLocales } from 'expo-localization';
+import { useEffect } from 'react';
 
 import { api } from '@/api/client';
 
-import { addCustomSource } from './prefs';
+import { addCustomSource, fromLegacy, pickerSources } from './prefs';
 import { defaultSourceIds, detectRegion } from './region';
 import { updateSourcePrefs, useSourcePrefs } from './useSourcePrefs';
 
@@ -28,20 +29,38 @@ export function useRegion() {
 
 /**
  * `useRegion` plus the region's predefined list from GET /sources (`defaults`, see
- * `defaultSourceIds`). `ready` is false until the choice is read and, when the predefined
- * list is in use, the sources have loaded; if they fail, every source stands in and
- * `defaultsFailed` is true so the feed can say so and offer `sources.refetch()`.
+ * `defaultSourceIds`) and every source the picker lists (`known`, null until loaded).
+ * `ready` is false until the choice is read and the sources have loaded (the choice is
+ * kept as changes to the predefined list); if they fail, every source stands in and
+ * `defaultsFailed` is true so the feed can say so and offer `sources.refetch()`. It stays
+ * true while that retry runs (a refetch with no data puts the query back to pending), so
+ * the notice can show the retry as pending instead of vanishing. A choice saved in the
+ * first format is used as is until the sources load, then converted (`fromLegacy`).
  */
 export function useDefaultSources() {
   const current = useRegion();
   const sources = useSources();
-  const defaults = sources.data
-    ? defaultSourceIds(sources.data, current.prefs.custom, current.region)
-    : null;
-  const ready = current.loaded && (current.prefs.selectedIds !== null || !sources.isPending);
-  const defaultsFailed =
-    current.loaded && current.prefs.selectedIds === null && sources.isError && !sources.data;
-  return { ...current, sources, defaults, ready, defaultsFailed };
+  const { prefs, region, loaded } = current;
+  const defaults = sources.data ? defaultSourceIds(sources.data, prefs.custom, region) : null;
+  const known = sources.data ? pickerSources(sources.data, prefs).map((s) => s.id) : null;
+  const legacy = prefs.legacySelectedIds !== undefined;
+  const ready = loaded && (legacy || !sources.isPending);
+  const retrying = sources.isFetching && sources.errorUpdatedAt > 0;
+  const defaultsFailed = loaded && !legacy && (sources.isError || retrying) && !sources.data;
+
+  const data = sources.data;
+  useEffect(() => {
+    if (!legacy || !data) return;
+    updateSourcePrefs((p) =>
+      fromLegacy(
+        p,
+        defaultSourceIds(data, p.custom, region),
+        pickerSources(data, p).map((s) => s.id),
+      ),
+    );
+  }, [legacy, data, region]);
+
+  return { ...current, sources, defaults, known, ready, defaultsFailed };
 }
 
 /** POST /sources, then remember the source on this device and switch it on. */

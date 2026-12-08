@@ -11,6 +11,7 @@ import {
   findFeedLinks,
   normalizeLanguage,
   readFeedMeta,
+  sameSite,
 } from '../src/sources/discover.js';
 import {
   createSafeFetcher,
@@ -154,6 +155,26 @@ describe('feed parsing', () => {
     expect(normalizeLanguage('tr_TR')).toBe('tr');
     expect(normalizeLanguage('english')).toBeNull();
     expect(normalizeLanguage(undefined)).toBeNull();
+  });
+});
+
+describe('sameSite', () => {
+  it('treats localhost as same-site only with itself', () => {
+    expect(sameSite('http://localhost:3000/', 'http://localhost/feed.xml')).toBe(true);
+    expect(sameSite('http://localhost/', 'https://news.example.com/rss')).toBe(false);
+    expect(sameSite('https://news.example.com/', 'http://localhost/rss')).toBe(false);
+  });
+
+  it('compares hosts with no registrable domain exactly', () => {
+    expect(sameSite('http://intranet/', 'http://intranet/rss')).toBe(true);
+    expect(sameSite('http://intranet/', 'http://wiki/rss')).toBe(false);
+    expect(sameSite('http://10.0.0.1/', 'http://10.0.0.1/rss')).toBe(true);
+    expect(sameSite('http://10.0.0.1/', 'http://10.0.0.2/rss')).toBe(false);
+  });
+
+  it('matches internationalized hosts on the same registrable domain', () => {
+    expect(sameSite('https://www.örnek.com.tr/', 'https://haber.örnek.com.tr/rss')).toBe(true);
+    expect(sameSite('https://www.örnek.com.tr/', 'https://haber.ornek.com.tr/rss')).toBe(false);
   });
 });
 
@@ -431,6 +452,49 @@ describe('POST /sources', () => {
     expect(second.status).toBe(200);
     expect(((await second.json()) as Source).id).toBe(((await first.json()) as Source).id);
     expect(store.rows).toHaveLength(1);
+  });
+
+  // Curated rows are stored by the seed as normaliseHomepage(homepage).
+  it.each([
+    ['https://Example.com:443', 'https://example.com/', 'https://example.com/rss'],
+    [
+      'https://News.Example.com:443/en/',
+      'https://news.example.com/en',
+      'https://news.example.com/rss',
+    ],
+    // IDN host: the seed stores punycode.
+    ['https://ÖRNEK.example/tr/', 'https://xn--rnek-4qa.example/tr', 'https://örnek.example/rss'],
+  ])(
+    'returns the curated source when the feed declares %s for %s',
+    async (declared, curatedUrl, feedUrl) => {
+      const rss = ATOM_TR.replace('href="https://gazete.example.com.tr/"', `href="${declared}"`);
+      const { app, store } = setup({ [feedUrl]: page(rss, 'application/atom+xml') });
+      store.rows.push({
+        id: randomUUID(),
+        name: 'Curated',
+        url: curatedUrl,
+        feedUrl: null,
+        country: 'TR',
+        language: 'tr',
+        ownership: null,
+        isCurated: true,
+      });
+      const res = await post(app, { url: feedUrl, country: 'TR' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ url: curatedUrl, isCurated: true });
+      expect(store.rows).toHaveLength(1);
+    },
+  );
+
+  it('stores the normalised site URL', async () => {
+    const rss = ATOM_TR.replace(
+      'href="https://gazete.example.com.tr/"',
+      'href="https://Gazete.Example.com.tr:443/gündem/"',
+    );
+    const { app, store } = setup({ 'https://gazete.example.com.tr/atom.xml': page(rss) });
+    const res = await post(app, { url: 'https://gazete.example.com.tr/atom.xml', country: 'TR' });
+    expect(res.status).toBe(201);
+    expect(store.rows.map((r) => r.url)).toEqual(['https://gazete.example.com.tr/g%C3%BCndem']);
   });
 
   it('asks for a language when the feed declares none', async () => {

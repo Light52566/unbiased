@@ -18,9 +18,9 @@ export default function FeedScreen() {
   const theme = useTheme();
   const { colors, spacing, fontSize } = theme;
   const regionName = useRegionName();
-  const { loaded, ready, prefs, defaults, region, chosen, sources, defaultsFailed } =
+  const { loaded, ready, prefs, defaults, known, region, chosen, sources, defaultsFailed } =
     useDefaultSources();
-  const filter = feedFilterFor(prefs, defaults);
+  const filter = feedFilterFor(prefs, defaults, known);
   const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null });
   const [refreshing, setRefreshing] = useState(false);
 
@@ -33,12 +33,24 @@ export default function FeedScreen() {
     }
   };
 
-  const button = (label: string, onPress: () => void) => (
+  // `pending` disables the button and shows a spinner while the work it started runs.
+  const button = (label: string, onPress: () => void, pending = false) => (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: pending, busy: pending }}
+      disabled={pending}
       onPress={onPress}
-      style={[styles.button, { borderColor: colors.primary, paddingHorizontal: spacing.md }]}
+      style={[
+        styles.button,
+        styles.row,
+        { borderColor: colors.primary, paddingHorizontal: spacing.md, gap: spacing.sm },
+        pending && styles.pending,
+      ]}
     >
+      {pending ? (
+        <ActivityIndicator accessibilityLabel={t('feed.loading')} color={colors.primary} />
+      ) : null}
       <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{label}</Text>
     </Pressable>
   );
@@ -157,7 +169,7 @@ export default function FeedScreen() {
                   {t('feed.defaultsFailed', { region: regionName(region) })}
                 </Text>
                 <View style={styles.row}>
-                  {button(t('feed.retry'), () => void sources.refetch())}
+                  {button(t('feed.retry'), () => void sources.refetch(), sources.isFetching)}
                 </View>
               </View>
             ) : null}
@@ -177,4 +189,5 @@ const styles = StyleSheet.create({
   button: { borderWidth: 1, borderRadius: 8, paddingVertical: 8 },
   banner: { borderWidth: 1, borderRadius: 8 },
   row: { flexDirection: 'row', flexWrap: 'wrap' },
+  pending: { opacity: 0.6 },
 });

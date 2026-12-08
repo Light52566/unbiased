@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
-import { DEFAULT_PREFS, parsePrefs, type SourcePrefs } from './prefs';
+import { DEFAULT_PREFS, parsePrefs, serializePrefs, type SourcePrefs } from './prefs';
 import { readStored, writeStored } from './storage';
 
 // One copy of the choice for the whole app, so the feed and the picker always agree.
@@ -35,7 +35,7 @@ export function updateSourcePrefs(change: (prefs: SourcePrefs) => SourcePrefs) {
   }
   const prefs = change(state.prefs);
   set({ loaded: true, prefs });
-  void writeStored(JSON.stringify(prefs));
+  void writeStored(serializePrefs(prefs));
 }
 
 /** Forget the in-memory copy, as if the app restarted. For tests. */

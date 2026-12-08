@@ -207,6 +207,35 @@ describe('region on a Turkish device', () => {
     expect(view).toHavePathname('/settings');
   });
 
+  it('disables the default-sources retry and shows a spinner while it runs', async () => {
+    const fetchMock = mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    let sourceCalls = 0;
+    let release: () => void = () => {};
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!url.startsWith(`${apiBaseUrl}/sources`)) return answer(url);
+      sourceCalls += 1;
+      if (sourceCalls <= 2) throw new TypeError('fetch failed'); // the query client retries once
+      await new Promise<void>((resolve) => (release = resolve));
+      return answer(url);
+    });
+    const notice = tr.feed.defaultsFailed.replace('{{region}}', 'Türkiye');
+    await renderRouter(routes, { initialUrl: '/' });
+    expect(await screen.findByText(notice, {}, { timeout: 5000 })).toBeTruthy();
+    const retry = () => screen.getByRole('button', { name: tr.feed.retry });
+    expect(retry()).not.toBeDisabled();
+    expect(screen.queryByLabelText(tr.feed.loading)).toBeNull();
+
+    await fireEvent.press(retry());
+    await waitFor(() => expect(retry()).toBeDisabled());
+    expect(screen.getByLabelText(tr.feed.loading)).toBeTruthy();
+    await fireEvent.press(retry());
+    expect(sourceCalls).toBe(3);
+
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+  });
+
   it('takes any other country by code', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/settings' });

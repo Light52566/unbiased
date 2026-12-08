@@ -7,7 +7,7 @@ import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
 import SourcesScreen from '@/app/sources';
 import { resources } from '@/i18n';
-import type { SourcePrefs } from '@/sources/prefs';
+import { parsePrefs, serializePrefs, type SourcePrefs } from '@/sources/prefs';
 import { readStored, writeStored } from '@/sources/storage';
 import { makeArticle } from '@/test-utils/mockFeed';
 
@@ -42,12 +42,18 @@ const added = source(5, { name: 'Yeni Gazete', country: 'TR', language: 'tr', is
 const respond = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body }) as Response;
 
-/** A fake API: GET /sources, POST /sources (answers `postAnswer`) and GET /feed. */
-function mockApi(postAnswer: { status: number; body: unknown } = { status: 201, body: added }) {
+/**
+ * A fake API: GET /sources (lists `listed`), POST /sources (answers `postAnswer`) and
+ * GET /feed.
+ */
+function mockApi(
+  postAnswer: { status: number; body: unknown } = { status: 201, body: added },
+  listed: Source[] = [daily, haber, wire, stranger],
+) {
   const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
     if (url.startsWith(`${apiBaseUrl}/sources`)) {
       if (init?.method === 'POST') return respond(postAnswer.body, postAnswer.status);
-      return respond({ sources: [daily, haber, wire, stranger] });
+      return respond({ sources: listed });
     }
     const page: FeedPage = { items: [makeArticle(1)], nextCursor: null };
     return respond(page);
@@ -55,11 +61,12 @@ function mockApi(postAnswer: { status: number; body: unknown } = { status: 201, 
   global.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 }
-/** What the app saved on the (in-memory) device, and a way to pre-seed it. */
-const saved = async () => parsePrefsOrNull(await readStored());
-const parsePrefsOrNull = (text: string | null) =>
-  text === null ? null : (JSON.parse(text) as SourcePrefs);
-const save = (prefs: SourcePrefs) => writeStored(JSON.stringify(prefs));
+/** What the app saved on the (in-memory) device, and ways to pre-seed it. */
+const saved = async () => parsePrefs(await readStored());
+const save = (prefs: SourcePrefs) => writeStored(serializePrefs(prefs));
+/** A choice in the first saved format (an allow list), as older app versions wrote it. */
+const saveV1 = (selectedIds: string[] | null, custom: Source[] = []) =>
+  writeStored(JSON.stringify({ selectedIds, custom }));
 
 const feedUrls = (fetchMock: jest.Mock) =>
   fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/feed'));
@@ -97,11 +104,11 @@ describe('Source picker', () => {
     expect(screen.getByRole('switch', { name: 'Örnek Haber' }).props.value).toBe(true);
     expect(screen.getByRole('switch', { name: 'Sample Daily' }).props.value).toBe(true);
     expect(screen.getByText(en.sources.custom.replace('{{count}}', '2'))).toBeTruthy();
-    expect((await saved())?.selectedIds).toEqual([daily.id, haber.id]);
+    expect(await saved()).toEqual({ off: [], on: [haber.id], custom: [] });
   });
 
   it('keeps the switches off-limits until the saved choice has loaded', async () => {
-    await save({ selectedIds: [haber.id], custom: [] });
+    await save({ off: [daily.id], on: [haber.id], custom: [] });
     let finishRead!: () => void;
     const stored = await readStored();
     jest
@@ -121,7 +128,7 @@ describe('Source picker', () => {
   });
 
   it('when GET /sources fails, keeps the saved choice and offers a retry', async () => {
-    await save({ selectedIds: null, custom: [added] });
+    await save({ off: [], on: [], custom: [added] });
     const fetchMock = mockApi();
     let sourcesDown = true;
     const answer = fetchMock.getMockImplementation()!;
@@ -136,7 +143,7 @@ describe('Source picker', () => {
     expect(await screen.findByText(en.sources.error, {}, { timeout: 5000 })).toBeTruthy();
     const ownSwitch = screen.getByRole('switch', { name: 'Yeni Gazete' });
     await fireEvent(ownSwitch, 'valueChange', false);
-    expect(await saved()).toEqual({ selectedIds: null, custom: [added] });
+    expect(await saved()).toEqual({ off: [], on: [], custom: [added] });
     expect(ownSwitch.props.disabled).toBe(true);
 
     sourcesDown = false;
@@ -154,17 +161,47 @@ describe('Source picker', () => {
     await fireEvent.press(screen.getByRole('button', { name: en.sources.predefined }));
     expect(screen.getByRole('switch', { name: 'Sample Daily' }).props.value).toBe(true);
     expect(screen.getByText(en.sources.predefinedOn)).toBeTruthy();
-    expect(await saved()).toEqual({ selectedIds: null, custom: [] });
+    expect(await saved()).toEqual({ off: [], on: [], custom: [] });
   });
 
   it('after a restart the feed asks only for the saved sources', async () => {
-    await save({ selectedIds: [wire.id, daily.id], custom: [] });
+    await save({ off: [], on: [wire.id], custom: [] });
     const fetchMock = mockApi();
     await renderRouter(routes, { initialUrl: '/' });
 
     expect(await screen.findByText('Story 1')).toBeTruthy();
     const sourceIds = [daily.id, wire.id].sort().join('%2C');
     expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?sourceIds=${sourceIds}&limit=20`]);
+  });
+
+  it('a curated source added after the reader chose is on for them', async () => {
+    // The reader switched the US daily off and the Turkish source on; since then a new
+    // US source joined the curated list.
+    await save({ off: [daily.id], on: [haber.id], custom: [] });
+    const fresh = source(6, { name: 'Fresh Times' });
+    const fetchMock = mockApi(undefined, [daily, haber, wire, stranger, fresh]);
+    await renderRouter(routes, { initialUrl: '/' });
+
+    expect(await screen.findByText('Story 1')).toBeTruthy();
+    const sourceIds = [haber.id, fresh.id].sort().join('%2C');
+    expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?sourceIds=${sourceIds}&limit=20`]);
+  });
+
+  it('loads a choice saved in the first format and converts it to switched-off sources', async () => {
+    await saveV1([wire.id, daily.id]);
+    const fetchMock = mockApi();
+    await renderRouter(routes, { initialUrl: '/' });
+
+    expect(await screen.findByText('Story 1')).toBeTruthy();
+    const sourceIds = [daily.id, wire.id].sort().join('%2C');
+    expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?sourceIds=${sourceIds}&limit=20`]);
+    const stored = JSON.parse((await readStored())!) as Record<string, unknown>;
+    expect(stored).toEqual({
+      version: 2,
+      active: 'main',
+      lists: [{ id: 'main', off: [], on: [wire.id] }],
+      custom: [],
+    });
   });
 
   it("with no saved choice the feed asks for the device region's curated sources", async () => {
@@ -228,7 +265,7 @@ describe('Source picker', () => {
   });
 
   it('with every source off, the feed says so instead of loading', async () => {
-    await save({ selectedIds: [], custom: [] });
+    await save({ off: [daily.id], on: [], custom: [] });
     const fetchMock = mockApi();
     await renderRouter(routes, { initialUrl: '/' });
 

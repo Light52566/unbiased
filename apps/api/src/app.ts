@@ -1,4 +1,5 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import { cors } from 'hono/cors';
 import { ArticleDetailSchema, ArticleParamsSchema, type GetArticle } from './articles.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerSourceRoutes } from './sources/routes.js';
@@ -33,6 +34,8 @@ export interface AppDeps {
   discoveryDeadlineMs?: number;
   /** Per-client limit on POST /sources. Defaults to 10 per minute by socket address. */
   sourcesRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
+  /** Browser origins allowed by CORS (exact match). Empty or omitted: no CORS headers. */
+  corsOrigins?: readonly string[];
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
@@ -159,6 +162,11 @@ export function createApp(deps: AppDeps) {
       }
     },
   });
+
+  // Only for local dev (Expo web on another port); production serves the app on the same origin.
+  if (deps.corsOrigins?.length) {
+    app.use('*', cors({ origin: [...deps.corsOrigins], allowMethods: ['GET', 'HEAD', 'POST'] }));
+  }
 
   app.openapi(healthRoute, async (c) => {
     const db = await deps.checkDb();

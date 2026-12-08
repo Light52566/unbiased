@@ -11,10 +11,13 @@ const feedUrl = `${siteUrl}rss`;
 // Two feeds on one shared feed host: discovery stores each feed URL as its site URL.
 const sharedHost = `https://feeds-${suffix}.feedburner.example/`;
 const sharedFeeds = [`${sharedHost}ornek-gazete`, `${sharedHost}example-news`];
+// One feed reached through several site URLs (e.g. www and bare host).
+const raceFeed = `https://haber-${suffix}.example.com.tr/rss`;
+const raceSites = ['a', 'b', 'c', 'd'].map((p) => `https://${p}-${suffix}.example.com.tr/`);
 
 describe.skipIf(!sql)('createPgSourceStore (Postgres)', () => {
   afterAll(async () => {
-    await sql!`delete from sources where url in ${sql!([siteUrl, ...sharedFeeds])}`;
+    await sql!`delete from sources where url in ${sql!([siteUrl, ...sharedFeeds, ...raceSites])}`;
     await sql!.end({ timeout: 1 });
   });
 
@@ -59,5 +62,26 @@ describe.skipIf(!sql)('createPgSourceStore (Postgres)', () => {
     expect(again).toEqual({ source: tr.source, created: false });
     const rows = await sql!`select id from sources where url in ${sql!(sharedFeeds)}`;
     expect(rows).toHaveLength(2);
+  });
+
+  it('returns the existing source when concurrent adds share a feed under other site URLs', async () => {
+    const store = createPgSourceStore(sql!);
+    const add = (url: string) =>
+      store.addUserSource({
+        name: 'Örnek Haber',
+        url,
+        feedUrl: raceFeed,
+        country: 'TR',
+        language: 'tr',
+      });
+    const results = await Promise.all(raceSites.slice(0, 3).map(add));
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    const winner = results.find((r) => r.created)!.source;
+    for (const r of results) expect(r.source).toEqual(winner);
+
+    // A later add for the same feed under yet another site URL also gets the existing row.
+    expect(await add(raceSites[3]!)).toEqual({ source: winner, created: false });
+    const rows = await sql!`select id from sources where feed_url = ${raceFeed}`;
+    expect(rows).toHaveLength(1);
   });
 });

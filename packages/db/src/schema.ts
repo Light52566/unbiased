@@ -58,6 +58,8 @@ export const sources = pgTable(
   },
   (t) => [
     uniqueIndex('sources_url_key').on(t.url),
+    // NULLs stay distinct, so any number of sources may have no feed.
+    uniqueIndex('sources_feed_url_key').on(t.feedUrl),
     index('sources_country_language_idx').on(t.country, t.language),
     check('sources_country_check', sql`${t.country} ~ '^[A-Z]{2}$'`),
     check('sources_fetch_interval_minutes_check', sql`${t.fetchIntervalMinutes} BETWEEN 15 AND 60`),
