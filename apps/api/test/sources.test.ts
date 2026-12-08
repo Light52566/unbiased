@@ -5,6 +5,7 @@ import { buildOpenApiDocument, createApp } from '../src/app.js';
 import {
   discoverFeed,
   DiscoveryError,
+  DiscoveryTimeoutError,
   findFeedLinks,
   normalizeLanguage,
   readFeedMeta,
@@ -198,6 +199,84 @@ describe('discoverFeed', () => {
     expect(err).toBeInstanceOf(FetchError);
     expect((err as FetchError).code).toBe('blocked_address');
     expect(calls).toEqual(['https://evil.example/']);
+  });
+});
+
+describe('discoverFeed deadline', () => {
+  /** Fetcher that never answers until its signal aborts; records the aborts it saw. */
+  function hangingFetcher() {
+    const aborted: string[] = [];
+    const fetchPage: PageFetcher = (url, signal) =>
+      new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          aborted.push(url);
+          reject(new FetchError('timeout', 'Fetch cancelled'));
+        });
+      });
+    return { fetchPage, aborted };
+  }
+
+  it('aborts a slow host at the deadline and cancels the in-flight fetch', async () => {
+    const { fetchPage, aborted } = hangingFetcher();
+    const started = Date.now();
+    const err = await discoverFeed('https://slow.example/', fetchPage, { deadlineMs: 50 }).catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(DiscoveryTimeoutError);
+    expect(aborted).toEqual(['https://slow.example/']);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('applies one deadline to the whole discovery, not to each fetch', async () => {
+    // Every fetch alone is well under the deadline; six of them are not.
+    const calls: string[] = [];
+    const fetchPage: PageFetcher = async (url) => {
+      calls.push(url);
+      await new Promise((r) => setTimeout(r, 30));
+      return { url, contentType: 'text/html', body: HTML_NO_LINK };
+    };
+    await expect(
+      discoverFeed('https://blog.example/', fetchPage, { deadlineMs: 100 }),
+    ).rejects.toBeInstanceOf(DiscoveryTimeoutError);
+    expect(calls.length).toBeLessThan(6);
+  });
+
+  it('holds even when the fetcher ignores the abort signal', async () => {
+    const fetchPage: PageFetcher = () => new Promise(() => {});
+    await expect(
+      discoverFeed('https://stuck.example/', fetchPage, { deadlineMs: 50 }),
+    ).rejects.toBeInstanceOf(DiscoveryTimeoutError);
+  });
+
+  it('still finds a feed that answers within the deadline', async () => {
+    const { fetchPage } = fakeFetcher({
+      'https://gazete.example.com.tr/': page(HTML_NO_LINK),
+      'https://gazete.example.com.tr/atom.xml': page(ATOM_TR, 'application/atom+xml'),
+    });
+    const feed = await discoverFeed('https://gazete.example.com.tr/', fetchPage, {
+      deadlineMs: 1000,
+    });
+    expect(feed).toMatchObject({
+      feedUrl: 'https://gazete.example.com.tr/atom.xml',
+      language: 'tr',
+    });
+  });
+
+  it('answers POST /sources with 504 discovery_timeout', async () => {
+    const app = createApp({
+      version: 'x',
+      checkDb: async () => 'ok',
+      sources: new MemoryStore(),
+      fetchPage: hangingFetcher().fetchPage,
+      discoveryDeadlineMs: 50,
+    });
+    const res = await app.request('/sources', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: 'https://slow.example/', country: 'TR' }),
+    });
+    expect(res.status).toBe(504);
+    expect(await res.json()).toMatchObject({ error: 'discovery_timeout' });
   });
 });
 

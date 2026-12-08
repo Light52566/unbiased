@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
 import { connect, makeDbCheck } from './db.js';
 import { makeListFeed } from './feed.js';
+import { clientAddress, envInt } from './rate-limit.js';
 import { createPgSourceStore } from './sources/store.js';
 import { resolveVersion } from './version.js';
 
@@ -11,6 +12,12 @@ const app = createApp({
   checkDb: makeDbCheck(sql),
   listFeed: sql ? makeListFeed(sql) : undefined,
   sources: sql ? createPgSourceStore(sql) : undefined,
+  discoveryDeadlineMs: envInt(process.env.SOURCES_DISCOVERY_TIMEOUT_MS, 10_000),
+  sourcesRateLimit: {
+    limit: envInt(process.env.SOURCES_RATE_LIMIT, 10),
+    windowMs: envInt(process.env.SOURCES_RATE_WINDOW_SECONDS, 60) * 1000,
+    clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
+  },
 });
 const port = Number(process.env.PORT ?? 3000);
 
