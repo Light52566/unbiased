@@ -1,1 +1,6 @@
-export { StoryCard, type StoryCardColors, type StoryCardProps } from './StoryCard';
+export {
+  formatPublishedAt,
+  StoryCard,
+  type StoryCardColors,
+  type StoryCardProps,
+} from './StoryCard';

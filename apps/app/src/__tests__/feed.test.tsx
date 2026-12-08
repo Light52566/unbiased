@@ -5,6 +5,7 @@ import { apiBaseUrl } from '@/api/client';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
+import StoryScreen from '@/app/story/[id]';
 import { resources } from '@/i18n';
 import { makeArticle, mockFeedPages } from '@/test-utils/mockFeed';
 
@@ -12,7 +13,12 @@ jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
 }));
 
-const routes = { _layout: RootLayout, '(tabs)/_layout': TabsLayout, '(tabs)/index': FeedScreen };
+const routes = {
+  _layout: RootLayout,
+  '(tabs)/_layout': TabsLayout,
+  '(tabs)/index': FeedScreen,
+  'story/[id]': StoryScreen,
+};
 const en = resources.en.feed;
 
 describe('Feed screen', () => {
@@ -100,24 +106,15 @@ describe('Feed screen', () => {
     expect(await screen.findByText('Story 1')).toBeTruthy();
   });
 
-  it('opens the story at its source when a card is tapped', async () => {
+  it('opens the story screen, not the browser, when a card is tapped', async () => {
     mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-    await renderRouter(routes, { initialUrl: '/' });
-
-    await fireEvent.press(await screen.findByText('Story 1'));
-
-    expect(openURL).toHaveBeenCalledWith('https://example.com/story/1');
-  });
-
-  it('does not open a story whose URL is not http or https', async () => {
-    mockFeedPages({ items: [makeArticle(1, { url: 'javascript:alert(1)' })], nextCursor: null });
     const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     openURL.mockClear();
     await renderRouter(routes, { initialUrl: '/' });
 
     await fireEvent.press(await screen.findByText('Story 1'));
 
+    expect(screen).toHavePathname(`/story/${makeArticle(1).id}`);
     expect(openURL).not.toHaveBeenCalled();
   });
 });

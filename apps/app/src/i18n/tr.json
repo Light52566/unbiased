@@ -13,8 +13,16 @@
     "empty": "Henüz gösterilecek haber yok. Daha sonra tekrar bakın.",
     "error": "Haberler yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
     "retry": "Tekrar dene",
-    "openHint": "Haberi kaynağında açar",
+    "openHint": "Haberi açar",
     "demoBanner": "Örnek haberler: Bu sürüm bir sunucuya bağlı değil, bu başlıklar gerçek değil."
+  },
+  "story": {
+    "loading": "Haber yükleniyor",
+    "notFound": "Bu habere ulaşılamıyor. Kaldırılmış olabilir.",
+    "error": "Haber yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "retry": "Tekrar dene",
+    "readOn": "{{source}} sitesinde oku",
+    "readHint": "Orijinal haberi tarayıcınızda açar"
   },
   "placeholder": {
     "events": "Aynı olayın farklı kaynaklardaki haberleri burada yan yana görünecek.",
