@@ -30,7 +30,9 @@ export function useRegion() {
  * `useRegion` plus the region's predefined list from GET /sources (`defaults`, see
  * `defaultSourceIds`). `ready` is false until the choice is read and, when the predefined
  * list is in use, the sources have loaded; if they fail, every source stands in and
- * `defaultsFailed` is true so the feed can say so and offer `sources.refetch()`.
+ * `defaultsFailed` is true so the feed can say so and offer `sources.refetch()`. It stays
+ * true while that retry runs (a refetch with no data puts the query back to pending), so
+ * the notice can show the retry as pending instead of vanishing.
  */
 export function useDefaultSources() {
   const current = useRegion();
@@ -39,8 +41,12 @@ export function useDefaultSources() {
     ? defaultSourceIds(sources.data, current.prefs.custom, current.region)
     : null;
   const ready = current.loaded && (current.prefs.selectedIds !== null || !sources.isPending);
+  const retrying = sources.isFetching && sources.errorUpdatedAt > 0;
   const defaultsFailed =
-    current.loaded && current.prefs.selectedIds === null && sources.isError && !sources.data;
+    current.loaded &&
+    current.prefs.selectedIds === null &&
+    (sources.isError || retrying) &&
+    !sources.data;
   return { ...current, sources, defaults, ready, defaultsFailed };
 }
 
