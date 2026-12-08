@@ -12,7 +12,7 @@
 from collections.abc import Sequence
 from datetime import timedelta
 
-from psycopg import AsyncConnection
+from psycopg import AsyncConnection, errors
 from psycopg.rows import TupleRow
 from psycopg_pool import AsyncConnectionPool
 
@@ -61,6 +61,20 @@ class PostgresFetchStore:
             )
             rows = await cur.fetchall()
         return [_source(row) for row in rows]
+
+    async def move_feed(self, source_id: str, old_url: str, new_url: str) -> bool:
+        """Set `feed_url` to `new_url` unless another source already has it."""
+        try:
+            async with self.pool.connection() as conn:
+                cur = await conn.execute(
+                    "UPDATE sources SET feed_url = %s WHERE id = %s AND feed_url = %s"
+                    " AND NOT EXISTS (SELECT 1 FROM sources WHERE feed_url = %s)",
+                    (new_url, source_id, old_url, new_url),
+                )
+                return cur.rowcount == 1
+        except errors.UniqueViolation:
+            # Another source took the URL between the check and the update (#152 index).
+            return False
 
     async def get_state(self, source_id: str) -> FetchState | None:
         async with self.pool.connection() as conn:
