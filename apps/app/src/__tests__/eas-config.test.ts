@@ -1,0 +1,28 @@
+import appJson from '../../app.json';
+import easJson from '../../eas.json';
+
+const { expo } = appJson;
+
+describe('EAS config', () => {
+  it('links the Expo project', () => {
+    expect(expo.owner).toBe('light52566');
+    expect(expo.extra.eas.projectId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+  });
+
+  it('points updates at the linked project', () => {
+    expect(expo.updates.url).toBe(`https://u.expo.dev/${expo.extra.eas.projectId}`);
+  });
+
+  it('sets a runtimeVersion policy so OTA updates only reach compatible builds', () => {
+    expect(expo.runtimeVersion.policy).toBe('appVersion');
+  });
+
+  it.each(['development', 'preview', 'production'] as const)(
+    'maps the %s build profile to the channel of the same name',
+    (profile) => {
+      expect(easJson.build[profile].channel).toBe(profile);
+    },
+  );
+});
