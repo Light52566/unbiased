@@ -22,6 +22,13 @@
       "when": 1796743397999,
       "tag": "0002_fetch_state_raw_items",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796745281765,
+      "tag": "0003_articles_text_hash_summary_only",
+      "breakpoints": true
     }
   ]
 }

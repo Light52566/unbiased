@@ -1,8 +1,10 @@
-"""Postgres storage for the fetch step (tables from packages/db, migration 0002).
+"""Postgres storage for the fetch and extract steps (tables from packages/db).
 
-- `sources`: feeds to poll (`feed_url`, `fetch_interval_minutes`).
+- `sources`: feeds to poll (`feed_url`, `fetch_interval_minutes`, `summary_only`).
 - `source_fetch_state`: one row per source, upserted after every fetch.
 - `raw_items`: feed entries, unique on (source_id, guid), so refetches add nothing.
+  `extracted_at` is set once the extract step has handled the item.
+- `articles`: unique on canonical `url` and on `content_hash`, so duplicates collapse.
 """
 
 from collections.abc import Sequence
@@ -11,6 +13,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg_pool import AsyncConnectionPool
 
+from worker.extract import Article
 from worker.fetch import FetchState, FetchStatus, RawItem, Source
 
 Pool = AsyncConnectionPool[AsyncConnection[TupleRow]]
@@ -19,6 +22,26 @@ _STATE_COLUMNS = (
     "etag, last_modified, last_fetched_at, next_fetch_at,"
     " last_status, last_http_status, last_error, consecutive_failures"
 )
+#: Qualified so they can be selected alongside raw_items, which shares column names.
+_SOURCE_COLUMNS = (
+    "sources.id::text, coalesce(sources.feed_url, ''), sources.country, sources.language,"
+    " sources.fetch_interval_minutes, sources.summary_only"
+)
+_ARTICLE_COLUMNS = (
+    "source_id::text, url, title, summary, text, language, country, published_at, content_hash"
+)
+
+
+def _source(row: TupleRow) -> Source:
+    id_, url, country, language, minutes, summary_only = row
+    return Source(
+        id=id_,
+        feed_url=url,
+        country=country,
+        language=language,
+        interval_minutes=minutes,
+        summary_only=summary_only,
+    )
 
 
 class PostgresFetchStore:
@@ -29,14 +52,11 @@ class PostgresFetchStore:
         """Every source with a feed URL."""
         async with self.pool.connection() as conn:
             cur = await conn.execute(
-                "SELECT id::text, feed_url, country, language, fetch_interval_minutes"
-                " FROM sources WHERE feed_url IS NOT NULL ORDER BY created_at, id"
+                f"SELECT {_SOURCE_COLUMNS} FROM sources"
+                " WHERE feed_url IS NOT NULL ORDER BY created_at, id"
             )
             rows = await cur.fetchall()
-        return [
-            Source(id=id_, feed_url=url, country=country, language=lang, interval_minutes=mins)
-            for id_, url, country, lang, mins in rows
-        ]
+        return [_source(row) for row in rows]
 
     async def get_state(self, source_id: str) -> FetchState | None:
         async with self.pool.connection() as conn:
@@ -119,3 +139,74 @@ class PostgresFetchStore:
                 [list(c) for c in columns],
             )
             return cur.rowcount
+
+    async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
+        """Up to `limit` items not yet extracted, oldest fetch first, with their source."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT r.guid, r.url, r.title, r.summary, r.language, r.country,"
+                f" r.published_at, {_SOURCE_COLUMNS}"
+                " FROM raw_items r JOIN sources ON sources.id = r.source_id"
+                " WHERE r.extracted_at IS NULL ORDER BY r.fetched_at, r.id LIMIT %s",
+                (limit,),
+            )
+            rows = await cur.fetchall()
+        pending = []
+        for row in rows:
+            guid, url, title, summary, language, country, published_at = row[:7]
+            source = _source(row[7:])
+            item = RawItem(source.id, guid, url, title, summary, language, country, published_at)
+            pending.append((item, source))
+        return pending
+
+    async def mark_extracted(self, item: RawItem) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "UPDATE raw_items SET extracted_at = now() WHERE source_id = %s AND guid = %s",
+                (item.source_id, item.guid),
+            )
+
+
+class PostgresArticleStore:
+    """`worker.extract.ArticleStore` on the `articles` table."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def add(self, article: Article) -> Article | None:
+        """Insert `article`, or return the stored one with the same URL or content hash.
+
+        Full text is dropped for summary-only sources here as well as in the extractor,
+        so it can never reach the table.
+        """
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "INSERT INTO articles (source_id, url, title, summary, text, language, country,"
+                " published_at, content_hash)"
+                " SELECT s.id, %s, %s, %s, CASE WHEN s.summary_only THEN NULL ELSE %s END,"
+                " %s, %s, %s, %s FROM sources s WHERE s.id = %s"
+                " ON CONFLICT DO NOTHING RETURNING id",
+                (
+                    article.url,
+                    article.title,
+                    article.summary,
+                    article.text,
+                    article.language,
+                    article.country,
+                    article.published_at,
+                    article.content_hash,
+                    article.source_id,
+                ),
+            )
+            if await cur.fetchone():
+                return None
+            # Prefer the URL match: it is the same page, not just the same story.
+            cur = await conn.execute(
+                f"SELECT {_ARTICLE_COLUMNS} FROM articles"
+                " WHERE url = %s OR content_hash = %s ORDER BY url = %s DESC LIMIT 1",
+                (article.url, article.content_hash, article.url),
+            )
+            row = await cur.fetchone()
+        if row is None:
+            raise LookupError(f"source {article.source_id} does not exist")
+        return Article(*row)

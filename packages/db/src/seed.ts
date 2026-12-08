@@ -56,6 +56,7 @@ export function sourceRow(entry: SourceEntry): SourceRow {
     feedUrl: entry.feed_url,
     kind: entry.kind,
     priorRatings: entry.prior_ratings,
+    summaryOnly: entry.summary_only,
     isCurated: true,
   };
 }
@@ -99,6 +100,7 @@ export async function seed(url?: string, options: SeedOptions = {}): Promise<{ s
             feedUrl: sql`excluded.feed_url`,
             kind: sql`excluded.kind`,
             priorRatings: sql`excluded.prior_ratings`,
+            summaryOnly: sql`excluded.summary_only`,
             isCurated: sql`excluded.is_curated`,
           },
         });

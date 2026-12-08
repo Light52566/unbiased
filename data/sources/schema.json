@@ -89,6 +89,10 @@
               "required": ["rater", "label", "url", "retrieved"],
               "additionalProperties": false
             }
+          },
+          "summary_only": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": ["name", "homepage", "feed_url", "kind", "country", "language", "owner"],

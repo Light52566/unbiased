@@ -1,4 +1,5 @@
-"""Behaviour every FetchStore must have, run against MemoryFetchStore and PostgresFetchStore."""
+"""Behaviour every FetchStore and ArticleStore must have, run against the memory and
+Postgres implementations, plus the fetch-then-extract job end to end."""
 
 import uuid
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ import httpx
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from worker.extract import Article, ArticleStore, Extractor, MemoryArticleStore, content_hash
 from worker.fetch import (
     FeedFetcher,
     FetchState,
@@ -20,19 +22,32 @@ from worker.fetch import (
     Source,
 )
 from worker.jobs import fetch_feeds
-from worker.store import PostgresFetchStore
+from worker.store import PostgresArticleStore, PostgresFetchStore
 
-FEEDS = Path(__file__).parent / "fixtures" / "feeds"
+FIXTURES = Path(__file__).parent / "fixtures"
+FEEDS = FIXTURES / "feeds"
 NOW = datetime(2026, 12, 7, 20, 0, tzinfo=UTC)
+TR_FEED = "https://haber.example.com.tr/atom.xml"
+TR_PAGES = (
+    "https://haber.example.com.tr/siyaset/butce-gorusmeleri",
+    "https://haber.example.com.tr/ekonomi/faiz-karari",
+)
 
 
 @dataclass
 class Backend:
     store: FetchStore
+    articles: ArticleStore
     pool: AsyncConnectionPool[Any] | None = None
 
     async def add_source(
-        self, feed_url: str | None, country: str, language: str, interval: int = 30
+        self,
+        feed_url: str | None,
+        country: str,
+        language: str,
+        interval: int = 30,
+        *,
+        summary_only: bool = False,
     ) -> Source:
         source = Source(
             id=str(uuid.uuid4()),
@@ -40,6 +55,7 @@ class Backend:
             country=country,
             language=language,
             interval_minutes=interval,
+            summary_only=summary_only,
         )
         if self.pool is None:
             assert isinstance(self.store, MemoryFetchStore)
@@ -49,19 +65,49 @@ class Backend:
         async with self.pool.connection() as conn:
             await conn.execute(
                 "INSERT INTO sources (id, name, url, feed_url, country, language,"
-                " fetch_interval_minutes) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                " fetch_interval_minutes, summary_only) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                 (source.id, source.id, f"https://{source.id}.example/", feed_url, country,
-                 language, interval),
+                 language, interval, summary_only),
             )  # fmt: skip
         return source
+
+    async def stored_texts(self) -> list[str | None]:
+        """`text` of every stored article."""
+        if self.pool is None:
+            assert isinstance(self.articles, MemoryArticleStore)
+            return [a.text for a in self.articles.by_url.values()]
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT text FROM articles ORDER BY fetched_at, id")
+            return [text for (text,) in await cur.fetchall()]
 
 
 @pytest.fixture(params=["memory", "postgres"])
 def backend(request: pytest.FixtureRequest) -> Backend:
     if request.param == "memory":
-        return Backend(MemoryFetchStore())
+        return Backend(MemoryFetchStore(), MemoryArticleStore())
     pool: AsyncConnectionPool[Any] = request.getfixturevalue("pg_pool")
-    return Backend(PostgresFetchStore(pool), pool)
+    return Backend(PostgresFetchStore(pool), PostgresArticleStore(pool), pool)
+
+
+def job_context(backend: Backend, handle: Any) -> tuple[dict[str, Any], FeedFetcher]:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    fetcher = FeedFetcher(client, backend.store, clock=lambda: NOW)
+    extractor = Extractor(client, backend.articles, allowed=fetcher.allowed)
+    return {"fetcher": fetcher, "extractor": extractor}, fetcher
+
+
+def article(source: Source, url: str, body: str, text: str | None = None) -> Article:
+    return Article(
+        source_id=source.id,
+        url=url,
+        title="Merkez Bankası faiz kararını açıkladı",
+        summary="Politika faizi sabit tutuldu.",
+        text=text,
+        language="tr",
+        country=source.country,
+        published_at=NOW,
+        content_hash=content_hash(body),
+    )
 
 
 def item(source: Source, guid: str, title: str = "Başlık", language: str = "tr") -> RawItem:
@@ -162,13 +208,111 @@ async def test_fetch_job_fetches_only_due_sources(backend: Backend) -> None:
         requested.append(url)
         return httpx.Response(200, content=bodies[url]) if url in bodies else httpx.Response(404)
 
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-    fetcher = FeedFetcher(client, backend.store, clock=lambda: NOW)
+    ctx, _ = job_context(backend, handle)
 
-    summary = await fetch_feeds({"fetcher": fetcher})
+    summary = await fetch_feeds(ctx)
 
-    assert summary == {"fetched": 2, "failed": 0, "new_items": 4}
+    # Article pages 404 here, so each item becomes an article from its feed summary.
+    assert summary == {
+        "fetched": 2,
+        "failed": 0,
+        "new_items": 4,
+        "new_articles": 4,
+        "duplicate_articles": 0,
+        "extract_failed": 0,
+    }
     assert later.feed_url not in requested
     assert await backend.store.get_state(later.id) == FetchState(
         next_fetch_at=NOW + timedelta(minutes=5)
     )
+
+
+async def test_list_sources_reads_summary_only(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr", summary_only=True)
+    [listed] = await backend.store.list_sources()
+    assert listed.summary_only
+    assert listed == source
+
+
+async def test_pending_items_until_marked_extracted(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr", summary_only=True)
+    first, second = item(source, "1"), item(source, "2")
+    await backend.store.add_items([first, second])
+
+    # Items from one feed share a fetch time, so their order is not defined.
+    pending = await backend.store.pending_items(10)
+    assert sorted(pending, key=lambda p: p[0].guid) == [(first, source), (second, source)]
+    assert len(await backend.store.pending_items(1)) == 1
+    await backend.store.mark_extracted(first)
+    assert await backend.store.pending_items(10) == [(second, source)]
+
+
+async def test_same_content_hash_or_url_returns_existing_article(backend: Backend) -> None:
+    a = await backend.add_source("https://a.example.com.tr/rss", "TR", "tr")
+    b = await backend.add_source("https://b.example.com.tr/rss", "TR", "tr")
+    body = "Merkez Bankası politika faizini yüzde 40'ta sabit tuttu."
+    stored = article(a, "https://a.example.com.tr/ekonomi/faiz", body, text=body)
+
+    assert await backend.articles.add(stored) is None
+    # Same story syndicated under another URL: same content hash.
+    same_hash = article(b, "https://b.example.com.tr/faiz-karari", body, text=body)
+    assert await backend.articles.add(same_hash) == stored
+    # Same page with different text (e.g. edited after publication): same URL.
+    same_url = article(b, stored.url, "Güncellendi: " + body, text="Güncellendi: " + body)
+    assert await backend.articles.add(same_url) == stored
+    assert await backend.stored_texts() == [body]
+
+
+async def test_postgres_store_drops_text_of_summary_only_source(pg_pool: Any) -> None:
+    backend = Backend(PostgresFetchStore(pg_pool), PostgresArticleStore(pg_pool), pg_pool)
+    source = await backend.add_source(TR_FEED, "TR", "tr", summary_only=True)
+    body = "Genel Kurul'da görüşmeler gece yarısına kadar sürecek."
+
+    assert await backend.articles.add(article(source, TR_PAGES[0], body, text=body)) is None
+    assert await backend.stored_texts() == [None]
+
+
+def serve_tr(requested: list[str]) -> Any:
+    """Serves the Turkish feed, and the same Turkish article page for both of its items."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        requested.append(url)
+        if url == TR_FEED:
+            return httpx.Response(200, content=(FEEDS / "tr_atom.xml").read_bytes())
+        if url in TR_PAGES:
+            return httpx.Response(200, content=(FIXTURES / "pages" / "tr_butce.html").read_bytes())
+        return httpx.Response(404)
+
+    return handle
+
+
+async def test_fetch_job_extracts_turkish_articles_once(backend: Backend) -> None:
+    await backend.add_source(TR_FEED, "TR", "tr")
+    requested: list[str] = []
+    ctx, _ = job_context(backend, serve_tr(requested))
+
+    first = await fetch_feeds(ctx)
+
+    # Both items lead to the same page text, so the second is a duplicate by hash.
+    assert (first["new_items"], first["new_articles"], first["duplicate_articles"]) == (2, 1, 1)
+    [text] = await backend.stored_texts()
+    assert text is not None
+    assert "bütçe" in text.casefold()
+    assert await backend.store.pending_items(10) == []
+
+    # Nothing left to extract on the next run.
+    for key in ("fetched", "new_items", "new_articles", "duplicate_articles"):
+        assert (await fetch_feeds(ctx))[key] == 0
+
+
+async def test_fetch_job_stores_no_text_for_summary_only_source(backend: Backend) -> None:
+    await backend.add_source(TR_FEED, "TR", "tr", summary_only=True)
+    requested: list[str] = []
+    ctx, _ = job_context(backend, serve_tr(requested))
+
+    summary = await fetch_feeds(ctx)
+
+    assert summary["new_articles"] == 2
+    assert not set(TR_PAGES) & set(requested)
+    assert await backend.stored_texts() == [None, None]

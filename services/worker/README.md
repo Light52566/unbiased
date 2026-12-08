@@ -20,4 +20,8 @@ page; otherwise it keeps the feed's title and summary. Language is detected with
 (falling back to the feed's language when unsure), the URL is canonicalised, and an
 `ArticleStore` drops duplicates by canonical URL or content hash (syndicated copies collapse).
 
+The `fetch_feeds` cron job (`worker.jobs`) fetches due feeds, then extracts up to
+`EXTRACT_BATCH` raw items not yet extracted into `articles` (`worker.store.PostgresArticleStore`,
+which also never stores text for `summary_only` sources).
+
 Env vars: `REDIS_URL`, `DATABASE_URL` (see `/.env.example`).

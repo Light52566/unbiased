@@ -29,6 +29,11 @@ describe('source lists', () => {
     assert.equal(tr.prior_ratings[0]?.retrieved, '2026-12-01');
     // prior_ratings defaults to an empty list
     assert.deepEqual(all[2]!.prior_ratings, []);
+    // summary_only defaults to false
+    assert.deepEqual(
+      all.map((s) => s.summary_only),
+      [false, true, false],
+    );
   });
 
   it('maps entries to curated sources rows', () => {
@@ -38,6 +43,8 @@ describe('source lists', () => {
     assert.equal(row.ownership, 'Örnek Medya Grubu');
     assert.equal(row.kind, 'newspaper');
     assert.equal(row.isCurated, true);
+    assert.equal(row.summaryOnly, false);
+    assert.equal(sourceRow(loadSourceLists(fixtures('valid'))[1]!).summaryOnly, true);
   });
 
   it('reports every problem with file and path', () => {

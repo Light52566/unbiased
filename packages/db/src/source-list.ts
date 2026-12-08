@@ -52,6 +52,8 @@ export const SourceEntrySchema = z.strictObject({
   /** Owner or owning group; null when unknown. */
   owner: z.string().min(1).nullable(),
   prior_ratings: z.array(PriorRatingSchema).default([]),
+  /** Store only the feed's title and summary, never full text (publisher does not allow it). */
+  summary_only: z.boolean().default(false),
 });
 export type SourceEntry = z.infer<typeof SourceEntrySchema>;
 
