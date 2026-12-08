@@ -1,6 +1,9 @@
 import type { Article, FeedPage } from '@unbiased/shared';
 
-/** Replaces global fetch: each call answers with the next page (the last one repeats). */
+/**
+ * Replaces global fetch: each feed call answers with the next page (the last one repeats).
+ * GET /sources answers with no sources (so the feed filters nothing) and is not recorded.
+ */
 export function mockFeedPages(...pages: (FeedPage | Error)[]) {
   let call = 0;
   const fetchMock = jest.fn(async (_url: string) => {
@@ -8,7 +11,10 @@ export function mockFeedPages(...pages: (FeedPage | Error)[]) {
     if (page instanceof Error) throw page;
     return { ok: true, status: 200, json: async () => page } as Response;
   });
-  global.fetch = fetchMock as unknown as typeof fetch;
+  global.fetch = (async (url: string) =>
+    new URL(url, 'http://test.invalid').pathname.endsWith('/sources')
+      ? ({ ok: true, status: 200, json: async () => ({ sources: [] }) } as Response)
+      : fetchMock(url)) as unknown as typeof fetch;
   return fetchMock;
 }
 

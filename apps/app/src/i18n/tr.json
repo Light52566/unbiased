@@ -22,7 +22,7 @@
     "title": "Haber kaynakları",
     "intro": "Akışınızın hangi kaynaklardan geleceğini seçin ya da kendi kaynağınızı ekleyin.",
     "predefined": "Hazır listeyi kullan",
-    "predefinedOn": "Akışınız hazır listeyi kullanıyor.",
+    "predefinedOn": "Akışınız bölgenizin hazır listesini kullanıyor.",
     "custom": "Kendi seçiminiz. Açık kaynak sayısı: {{count}}",
     "loading": "Kaynaklar yükleniyor",
     "error": "Kaynaklar yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
@@ -62,5 +62,16 @@
     "title": "Ayarlar",
     "language": "Dil",
     "sources": "Haber kaynakları"
+  },
+  "region": {
+    "title": "Bölge",
+    "intro": "Bölgeniz, akışınızın varsayılan haber kaynaklarını belirler.",
+    "eu": "Avrupa Birliği",
+    "other": "Başka bir ülke",
+    "countryLabel": "Ülke kodu",
+    "countryPlaceholder": "DE",
+    "firstRun": "Cihaz ayarlarınıza göre {{region}} için varsayılan kaynaklar gösteriliyor.",
+    "keep": "Tamam",
+    "change": "Bölgeyi değiştir"
   }
 }

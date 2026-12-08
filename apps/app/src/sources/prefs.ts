@@ -1,9 +1,11 @@
 import { SourceSchema, type FeedFilter, type Source } from '@unbiased/shared';
 import { z } from 'zod';
 
+import { RegionSchema, type Region } from './region';
+
 /**
  * The reader's source choice.
- * - `selectedIds: null` is the predefined list: the feed applies no source filter.
+ * - `selectedIds: null` is the predefined list: the default sources for the region.
  * - An array is an explicit choice; the feed asks for those sources only.
  * - `custom` holds sources the reader added by URL. They stay on the device until
  *   accounts exist, because GET /sources lists everyone's additions.
@@ -11,6 +13,8 @@ import { z } from 'zod';
 export interface SourcePrefs {
   selectedIds: string[] | null;
   custom: Source[];
+  /** The region the reader confirmed; absent until then (the device locale suggests one). */
+  region?: Region;
 }
 
 export const DEFAULT_PREFS: SourcePrefs = { selectedIds: null, custom: [] };
@@ -18,6 +22,7 @@ export const DEFAULT_PREFS: SourcePrefs = { selectedIds: null, custom: [] };
 const StoredPrefsSchema = z.object({
   selectedIds: z.array(z.uuid()).nullable(),
   custom: z.array(SourceSchema),
+  region: RegionSchema.optional(),
 });
 
 /** Stored text back into prefs. Missing or damaged data gives the predefined list. */
@@ -31,15 +36,24 @@ export function parsePrefs(text: string | null): SourcePrefs {
   }
 }
 
-export const isSelected = (prefs: SourcePrefs, id: string) =>
-  prefs.selectedIds === null || prefs.selectedIds.includes(id);
+/**
+ * `defaults` is the region's predefined list (see `defaultSourceIds`); null means every
+ * source, as when no curated source covers the region.
+ */
+export const isSelected = (prefs: SourcePrefs, id: string, defaults: string[] | null = null) =>
+  (prefs.selectedIds ?? defaults)?.includes(id) ?? true;
 
 /**
- * Flip one source. Leaving the predefined list starts from every source on screen
- * (`visibleIds`), so switching one off keeps the rest on.
+ * Flip one source. Leaving the predefined list starts from its sources (or every source
+ * on screen, `visibleIds`, when it covers everything), so the rest stay as they were.
  */
-export function toggleSource(prefs: SourcePrefs, id: string, visibleIds: string[]): SourcePrefs {
-  const current = prefs.selectedIds ?? visibleIds;
+export function toggleSource(
+  prefs: SourcePrefs,
+  id: string,
+  visibleIds: string[],
+  defaults: string[] | null = null,
+): SourcePrefs {
+  const current = prefs.selectedIds ?? defaults ?? visibleIds;
   const selectedIds = current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
   return { ...prefs, selectedIds };
 }
@@ -53,7 +67,7 @@ export function addCustomSource(prefs: SourcePrefs, source: Source): SourcePrefs
     prefs.selectedIds === null || prefs.selectedIds.includes(source.id)
       ? prefs.selectedIds
       : [...prefs.selectedIds, source.id];
-  return { selectedIds, custom };
+  return { ...prefs, selectedIds, custom };
 }
 
 /** Back to the predefined list; added sources are kept for later. */
@@ -62,14 +76,25 @@ export const resetToPredefined = (prefs: SourcePrefs): SourcePrefs => ({
   selectedIds: null,
 });
 
+/** Remember the reader's region; the predefined list follows it. */
+export const setRegion = (prefs: SourcePrefs, region: Region): SourcePrefs => ({
+  ...prefs,
+  region,
+});
+
 /**
  * The feed filter for a choice, or null when nothing is selected (the API rejects an
  * empty `sourceIds`, and "no sources" should show no stories, not all of them).
+ * `defaults` stands in for the predefined list, as in `isSelected`.
  */
-export function feedFilterFor(prefs: SourcePrefs): FeedFilter | null {
-  if (prefs.selectedIds === null) return {};
-  if (prefs.selectedIds.length === 0) return null;
-  return { sourceIds: [...prefs.selectedIds].sort() };
+export function feedFilterFor(
+  prefs: SourcePrefs,
+  defaults: string[] | null = null,
+): FeedFilter | null {
+  const ids = prefs.selectedIds ?? defaults;
+  if (ids === null) return {};
+  if (ids.length === 0) return null;
+  return { sourceIds: [...ids].sort() };
 }
 
 /** What the picker lists: curated sources from the API plus the reader's own. */

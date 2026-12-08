@@ -2,6 +2,7 @@ import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { RegionPicker } from '@/components/RegionPicker';
 import { resources, setLocale, supportedLocales, type Locale } from '@/i18n';
 import { useTheme } from '@/theme/useTheme';
 
@@ -53,6 +54,21 @@ export default function SettingsScreen() {
           );
         })}
       </View>
+      <Text
+        accessibilityRole="header"
+        style={{
+          color: colors.text,
+          fontSize: fontSize.lg,
+          marginTop: spacing.lg,
+          marginBottom: spacing.xs,
+        }}
+      >
+        {t('region.title')}
+      </Text>
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, marginBottom: spacing.sm }}>
+        {t('region.intro')}
+      </Text>
+      <RegionPicker />
       <Link
         href="/sources"
         accessibilityRole="button"

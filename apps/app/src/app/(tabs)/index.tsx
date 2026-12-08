@@ -7,17 +7,20 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 
 import { demoMode } from '@/api/client';
 import { useFeed } from '@/feed/useFeed';
-import { feedFilterFor } from '@/sources/prefs';
-import { useSourcePrefs } from '@/sources/useSourcePrefs';
+import { useRegionName } from '@/components/RegionPicker';
+import { feedFilterFor, setRegion } from '@/sources/prefs';
+import { useDefaultSources } from '@/sources/useSources';
+import { updateSourcePrefs } from '@/sources/useSourcePrefs';
 import { useTheme } from '@/theme/useTheme';
 
 export default function FeedScreen() {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const { colors, spacing, fontSize } = theme;
-  const sourcePrefs = useSourcePrefs();
-  const filter = feedFilterFor(sourcePrefs.prefs);
-  const feed = useFeed(filter ?? {}, { enabled: sourcePrefs.loaded && filter !== null });
+  const regionName = useRegionName();
+  const { loaded, ready, prefs, defaults, region, chosen } = useDefaultSources();
+  const filter = feedFilterFor(prefs, defaults);
+  const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null });
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = async () => {
@@ -29,24 +32,30 @@ export default function FeedScreen() {
     }
   };
 
+  const button = (label: string, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={[styles.button, { borderColor: colors.primary, paddingHorizontal: spacing.md }]}
+    >
+      <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{label}</Text>
+    </Pressable>
+  );
+
   const message = (text: string, onPress?: () => void, label: string = t('feed.retry')) => (
     <View style={[styles.center, { padding: spacing.lg, gap: spacing.md }]}>
       <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center' }}>
         {text}
       </Text>
-      {onPress ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onPress}
-          style={[styles.button, { borderColor: colors.primary, paddingHorizontal: spacing.md }]}
-        >
-          <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{label}</Text>
-        </Pressable>
-      ) : null}
+      {onPress ? button(label, onPress) : null}
     </View>
   );
 
-  if (sourcePrefs.loaded && filter === null) {
+  // First run: the region comes from the device until the reader keeps or changes it.
+  const firstRun = loaded && !chosen;
+  const banner = { borderColor: colors.primary, padding: spacing.sm };
+
+  if (ready && filter === null) {
     return (
       <View style={[styles.fill, { backgroundColor: colors.background }]}>
         {message(t('feed.noSources'), () => router.push('/sources'), t('feed.chooseSources'))}
@@ -112,21 +121,28 @@ export default function FeedScreen() {
       refreshing={refreshing}
       onRefresh={onRefresh}
       ListHeaderComponent={
-        demoMode ? (
-          <Text
-            accessibilityRole="text"
-            style={[
-              styles.banner,
-              {
-                color: colors.text,
-                borderColor: colors.primary,
-                fontSize: fontSize.sm,
-                padding: spacing.sm,
-              },
-            ]}
-          >
-            {t('feed.demoBanner')}
-          </Text>
+        demoMode || firstRun ? (
+          <View style={{ gap: spacing.md }}>
+            {demoMode ? (
+              <Text
+                accessibilityRole="text"
+                style={[styles.banner, banner, { color: colors.text, fontSize: fontSize.sm }]}
+              >
+                {t('feed.demoBanner')}
+              </Text>
+            ) : null}
+            {firstRun ? (
+              <View style={[styles.banner, banner, { gap: spacing.sm }]}>
+                <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+                  {t('region.firstRun', { region: regionName(region) })}
+                </Text>
+                <View style={[styles.row, { gap: spacing.sm }]}>
+                  {button(t('region.keep'), () => updateSourcePrefs((p) => setRegion(p, region)))}
+                  {button(t('region.change'), () => router.push('/settings'))}
+                </View>
+              </View>
+            ) : null}
+          </View>
         ) : undefined
       }
       ListEmptyComponent={message(t('feed.empty'))}
@@ -140,4 +156,5 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   button: { borderWidth: 1, borderRadius: 8, paddingVertical: 8 },
   banner: { borderWidth: 1, borderRadius: 8 },
+  row: { flexDirection: 'row', flexWrap: 'wrap' },
 });

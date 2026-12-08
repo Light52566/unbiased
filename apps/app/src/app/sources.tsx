@@ -20,18 +20,10 @@ import {
   resetToPredefined,
   toggleSource,
 } from '@/sources/prefs';
-import { useAddSource, useSources } from '@/sources/useSources';
-import { updateSourcePrefs, useSourcePrefs } from '@/sources/useSourcePrefs';
+import { countryName } from '@/sources/region';
+import { useAddSource, useDefaultSources } from '@/sources/useSources';
+import { updateSourcePrefs } from '@/sources/useSourcePrefs';
 import { useTheme } from '@/theme/useTheme';
-
-/** "Türkiye" for `TR` in the UI language; the code itself if the runtime can't name it. */
-function countryName(code: string, locale: string): string {
-  try {
-    return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 function addErrorKey(error: unknown) {
   if (error instanceof ApiError) {
@@ -45,8 +37,7 @@ function addErrorKey(error: unknown) {
 export default function SourcesScreen() {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
-  const { prefs } = useSourcePrefs();
-  const sources = useSources();
+  const { prefs, sources, defaults } = useDefaultSources();
   const add = useAddSource();
 
   const [url, setUrl] = useState('');
@@ -195,8 +186,10 @@ export default function SourcesScreen() {
       </View>
       <Switch
         accessibilityLabel={item.name}
-        value={isSelected(prefs, item.id)}
-        onValueChange={() => updateSourcePrefs((p) => toggleSource(p, item.id, visibleIds))}
+        value={isSelected(prefs, item.id, defaults)}
+        onValueChange={() =>
+          updateSourcePrefs((p) => toggleSource(p, item.id, visibleIds, defaults))
+        }
       />
     </View>
   );
