@@ -1,0 +1,77 @@
+// GET /articles/{id} request handling without a database. The SQL is covered against
+// Postgres in articles.db.test.ts.
+import type { ArticleDetail } from '@unbiased/shared';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { ArticleDetailSchema } from '../src/articles.js';
+
+const ID = '7f8e9d0c-1b2a-4c3d-8e4f-5a6b7c8d9e0f';
+const SOURCE = '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10';
+
+const article: ArticleDetail = {
+  id: ID,
+  sourceId: SOURCE,
+  url: 'https://ornek.example/haber',
+  title: 'Merkez Bankası faiz kararını açıkladı',
+  summary: 'Kurul politika faizini sabit tuttu.',
+  language: 'tr',
+  country: 'TR',
+  publishedAt: '2026-12-01T06:00:00.000Z',
+  source: { id: SOURCE, name: 'Örnek Haber', url: 'https://ornek.example/' },
+};
+
+function recordingApp() {
+  const calls: string[] = [];
+  const app = createApp({
+    version: 'test',
+    checkDb: async () => 'ok',
+    getArticle: async (id) => {
+      calls.push(id);
+      return id === ID ? article : undefined;
+    },
+  });
+  return { app, calls };
+}
+
+describe('GET /articles/{id}', () => {
+  it('returns the article with its source name', async () => {
+    const { app, calls } = recordingApp();
+    const res = await app.request(`/articles/${ID}`);
+    expect(res.status).toBe(200);
+    expect(ArticleDetailSchema.parse(await res.json())).toEqual(article);
+    expect(calls).toEqual([ID]);
+  });
+
+  it('answers 404 for an unknown id', async () => {
+    const { app } = recordingApp();
+    const res = await app.request('/articles/00000000-0000-4000-8000-000000000000');
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: 'not_found' });
+  });
+
+  it('answers 400 for an id that is not a uuid, without reading', async () => {
+    const { app, calls } = recordingApp();
+    const res = await app.request('/articles/not-a-uuid');
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'invalid_request' });
+    expect(calls).toEqual([]);
+  });
+
+  it('answers 503 when no database is configured', async () => {
+    const app = createApp({ version: 'test', checkDb: async () => 'unconfigured' });
+    const res = await app.request(`/articles/${ID}`);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: 'unavailable' });
+  });
+
+  it('is described in the OpenAPI document', async () => {
+    const { app } = recordingApp();
+    const doc = (await (await app.request('/openapi.json')).json()) as {
+      paths: Record<string, { get?: { responses?: Record<string, unknown> } }>;
+      components: { schemas: Record<string, unknown> };
+    };
+    const responses = Object.keys(doc.paths['/articles/{id}']?.get?.responses ?? {});
+    expect(responses.sort()).toEqual(['200', '400', '404', '503']);
+    expect(doc.components.schemas.ArticleDetail).toBeDefined();
+  });
+});

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { CountryCodeSchema, LanguageTagSchema, TimestampSchema } from './common.ts';
+import { SourceSchema } from './source.ts';
 
 export const ArticleSchema = z.object({
   id: z.uuid(),
@@ -15,3 +16,12 @@ export const ArticleSchema = z.object({
   publishedAt: TimestampSchema,
 });
 export type Article = z.infer<typeof ArticleSchema>;
+
+/** One article as `GET /articles/{id}` returns it: the article plus its source's name. */
+export const ArticleDetailSchema = ArticleSchema.extend({
+  source: SourceSchema.pick({ id: true, name: true, url: true }),
+});
+export type ArticleDetail = z.infer<typeof ArticleDetailSchema>;
+
+/** TanStack Query key for one article. */
+export const articleQueryKey = (id: string) => ['article', id] as const;

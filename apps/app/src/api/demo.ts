@@ -1,8 +1,8 @@
 // Sample stories for builds with no API to talk to, such as PR previews before the
 // beta server exists. They go through the real API client (and its zod checks) via
-// a fake fetch, so the feed screen behaves as it would against GET /feed.
+// a fake fetch, so the app behaves as it would against GET /feed and GET /articles/{id}.
 // Every headline here is made up; the feed shows a banner saying so.
-import type { Article, FeedPage } from '@unbiased/shared';
+import type { Article, ArticleDetail, FeedPage } from '@unbiased/shared';
 
 type Sample = Pick<Article, 'title' | 'summary' | 'language' | 'country'>;
 
@@ -113,15 +113,36 @@ export function demoFeedPage(url: URL): FeedPage {
   return { items: items.slice(offset, end), nextCursor: end < items.length ? String(end) : null };
 }
 
-/** A fetch for the API client that serves the sample feed after a short, realistic delay. */
+/** Made-up outlets for the sample stories, one per `sourceId` above. */
+const DEMO_SOURCE_NAMES = ['Sample Daily', 'Örnek Haber', 'Sample Wire', 'Beispiel Zeitung'];
+
+/** Answers GET /articles/{id} like the API does: the article and its source, or undefined. */
+export function demoArticle(id: string): ArticleDetail | undefined {
+  const article = demoArticles.find((a) => a.id === id);
+  if (!article) return undefined;
+  const n = Number(article.sourceId.slice(-12));
+  return {
+    ...article,
+    source: {
+      id: article.sourceId,
+      name: DEMO_SOURCE_NAMES[n - 1]!,
+      url: `https://example.com/sample-source/${n}`,
+    },
+  };
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/** A fetch for the API client that serves the sample stories after a short, realistic delay. */
 export const demoFetch: typeof fetch = async (input) => {
   const url = new URL(
     typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
   );
   await new Promise((resolve) => setTimeout(resolve, 400));
-  if (!url.pathname.endsWith('/feed')) return new Response('Not found', { status: 404 });
-  return new Response(JSON.stringify(demoFeedPage(url)), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
-  });
+  if (url.pathname.endsWith('/feed')) return json(demoFeedPage(url));
+  const articleId = /\/articles\/([^/]+)$/.exec(url.pathname)?.[1];
+  const article = articleId ? demoArticle(decodeURIComponent(articleId)) : undefined;
+  if (article) return json(article);
+  return json({ error: 'not_found', message: 'Not found' }, 404);
 };

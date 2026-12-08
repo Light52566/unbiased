@@ -1,4 +1,5 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import { ArticleDetailSchema, ArticleParamsSchema, type GetArticle } from './articles.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
 import type { SourceStore } from './sources/store.js';
@@ -21,6 +22,8 @@ export interface AppDeps {
   checkDb: () => Promise<DbStatus>;
   /** Reads a feed page. Undefined when there is no database; /feed then answers 503. */
   listFeed?: ListFeed;
+  /** Reads one article. Undefined when there is no database; /articles/{id} then answers 503. */
+  getArticle?: GetArticle;
   /** Source storage; omit when there is no database (source routes then answer 503). */
   sources?: SourceStore;
   /** Fetcher for user-submitted URLs. Defaults to the SSRF-guarded fetcher. */
@@ -29,7 +32,7 @@ export interface AppDeps {
 
 export const ErrorSchema = z
   .object({
-    error: z.enum(['invalid_request', 'unavailable']),
+    error: z.enum(['invalid_request', 'not_found', 'unavailable']),
     message: z.string(),
     issues: z
       .array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }))
@@ -105,6 +108,32 @@ const feedRoute = createRoute({
   },
 });
 
+const articleRoute = createRoute({
+  method: 'get',
+  path: '/articles/{id}',
+  tags: ['articles'],
+  summary: 'One article with the name of its source',
+  request: { params: ArticleParamsSchema },
+  responses: {
+    200: {
+      description: 'The article',
+      content: { 'application/json': { schema: ArticleDetailSchema } },
+    },
+    400: {
+      description: 'The id is not a uuid',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'No article has this id',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    503: {
+      description: 'No database is configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 export const OPENAPI_CONFIG = {
   openapi: '3.1.0',
   info: {
@@ -155,6 +184,18 @@ export function createApp(deps: AppDeps) {
     }
     const page = await deps.listFeed({ filter: filter.data, limit: params.limit, cursor });
     return c.json(page, 200);
+  });
+
+  app.openapi(articleRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    if (!deps.getArticle) {
+      return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
+    }
+    const article = await deps.getArticle(id);
+    if (!article) {
+      return c.json({ error: 'not_found' as const, message: 'No article has this id' }, 404);
+    }
+    return c.json(article, 200);
   });
 
   registerSourceRoutes(app, {

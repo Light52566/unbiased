@@ -1,3 +1,4 @@
+import { ArticleDetailSchema, type ArticleDetail } from './article.ts';
 import { FeedPageSchema, feedSearchParams, type FeedPage, type FeedPageRequest } from './feed.ts';
 
 /** A request to the Unbiased API failed: a network error, an error status, or a bad body. */
@@ -21,6 +22,8 @@ export interface ApiClientOptions {
 
 export interface ApiClient {
   getFeed(request?: FeedPageRequest & { signal?: AbortSignal }): Promise<FeedPage>;
+  /** One article with its source. A missing article throws ApiError with status 404. */
+  getArticle(id: string, options?: { signal?: AbortSignal }): Promise<ArticleDetail>;
 }
 
 /** Typed client for the Unbiased REST API. Responses are validated with the shared schemas. */
@@ -54,6 +57,16 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
       const parsed = FeedPageSchema.safeParse(body);
       if (!parsed.success) {
         throw new ApiError('/feed returned an unexpected body', 200, { cause: parsed.error });
+      }
+      return parsed.data;
+    },
+
+    async getArticle(id, { signal } = {}) {
+      const path = `/articles/${encodeURIComponent(id)}`;
+      const body = await getJson(path, signal);
+      const parsed = ArticleDetailSchema.safeParse(body);
+      if (!parsed.success) {
+        throw new ApiError(`${path} returned an unexpected body`, 200, { cause: parsed.error });
       }
       return parsed.data;
     },

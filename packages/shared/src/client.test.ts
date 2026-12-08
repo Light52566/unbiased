@@ -3,9 +3,11 @@ import { describe, test } from 'node:test';
 
 import {
   ApiError,
+  articleQueryKey,
   createApiClient,
   feedQueryKey,
   feedSearchParams,
+  type ArticleDetail,
   type FeedPage,
 } from './index.ts';
 
@@ -60,6 +62,59 @@ describe('feedQueryKey', () => {
   test('equal filters give equal keys', () => {
     assert.deepEqual(feedQueryKey({ countries: ['TR'] }), feedQueryKey({ countries: ['TR'] }));
     assert.deepEqual(feedQueryKey(), ['feed', {}]);
+  });
+});
+
+describe('createApiClient().getArticle', () => {
+  const ARTICLE: ArticleDetail = {
+    ...PAGE.items[0]!,
+    summary: 'Kurul politika faizini sabit tuttu.',
+    source: {
+      id: '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10',
+      name: 'Örnek Haber',
+      url: 'https://example.com.tr/',
+    },
+  };
+
+  test('calls /articles/{id} under the base URL and returns the parsed article', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(ARTICLE));
+    const client = createApiClient({ baseUrl: 'https://example.org/api/', fetch: fetchFn });
+
+    assert.deepEqual(await client.getArticle(ARTICLE.id), ARTICLE);
+    assert.deepEqual(urls, [`https://example.org/api/articles/${ARTICLE.id}`]);
+  });
+
+  test('encodes the id into one path segment', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(ARTICLE));
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await client.getArticle('../feed?x=1');
+    assert.deepEqual(urls, ['http://localhost:3000/articles/..%2Ffeed%3Fx%3D1']);
+  });
+
+  test('throws ApiError with status 404 for a missing article', async () => {
+    const { fetchFn } = recordingFetch(() =>
+      Response.json({ error: 'not_found' }, { status: 404 }),
+    );
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await assert.rejects(
+      client.getArticle(ARTICLE.id),
+      (err) => err instanceof ApiError && err.status === 404,
+    );
+  });
+
+  test('throws ApiError when the body has no source', async () => {
+    const { fetchFn } = recordingFetch(() => Response.json(PAGE.items[0]));
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await assert.rejects(client.getArticle(ARTICLE.id), ApiError);
+  });
+});
+
+describe('articleQueryKey', () => {
+  test('is keyed by id', () => {
+    assert.deepEqual(articleQueryKey('a'), ['article', 'a']);
   });
 });
 
