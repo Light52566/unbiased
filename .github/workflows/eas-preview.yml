@@ -50,6 +50,11 @@ jobs:
           token: ${{ secrets.EXPO_TOKEN }}
       - if: steps.gate.outputs.ready == 'true'
         run: pnpm install --frozen-lockfile
+      # Workspace packages the app imports (e.g. @unbiased/shared) export dist/,
+      # which only exists after a build; Metro can't bundle without it.
+      - name: Build the app's workspace dependencies
+        if: steps.gate.outputs.ready == 'true'
+        run: pnpm turbo run build --filter='app^...'
       - if: steps.gate.outputs.ready == 'true'
         uses: expo/expo-github-action/preview@v9
         with:
