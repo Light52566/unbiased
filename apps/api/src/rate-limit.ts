@@ -1,5 +1,12 @@
 import { getConnInfo } from '@hono/node-server/conninfo';
+import type { SourceErrorCode } from '@unbiased/shared';
 import type { Context, MiddlewareHandler } from 'hono';
+
+/** 429 body. Typed so a rename in SOURCE_ERROR_CODES fails typecheck here too. */
+const RATE_LIMITED_BODY: { error: SourceErrorCode; message: string } = {
+  error: 'rate_limited',
+  message: 'Too many requests; try again later',
+};
 
 export interface RateLimitOptions {
   /** Requests allowed per client per window. */
@@ -63,7 +70,7 @@ export function rateLimit(options: RateLimitOptions): RateLimitMiddleware {
     entry.count++;
     if (entry.count > options.limit) {
       c.header('Retry-After', String(Math.max(1, Math.ceil((entry.resetAt - t) / 1000))));
-      return c.json({ error: 'rate_limited', message: 'Too many requests; try again later' }, 429);
+      return c.json(RATE_LIMITED_BODY, 429);
     }
     await next();
   };
