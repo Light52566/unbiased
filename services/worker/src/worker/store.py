@@ -2,6 +2,7 @@
 
 - `sources`: feeds to poll (`feed_url`, `fetch_interval_minutes`, `summary_only`).
 - `source_fetch_state`: one row per source, upserted after every fetch.
+  `skipped_sitemaps` is a jsonb list of `{"url", "reason"}` objects.
 - `raw_items`: feed entries, unique on (source_id, guid), so refetches add nothing.
   `extracted_at` is set once the extract step has handled the item. A transient page
   failure bumps `extract_attempts` and sets `next_extract_at` instead.
@@ -16,17 +17,18 @@ from datetime import timedelta
 
 from psycopg import AsyncConnection, errors
 from psycopg.rows import TupleRow
+from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from worker.embed import EmbedItem
 from worker.extract import Article, summary_hash
-from worker.fetch import FetchState, FetchStatus, RawItem, Source
+from worker.fetch import FetchState, FetchStatus, RawItem, SkippedSitemap, Source
 
 Pool = AsyncConnectionPool[AsyncConnection[TupleRow]]
 
 _STATE_COLUMNS = (
     "etag, last_modified, last_fetched_at, next_fetch_at,"
-    " last_status, last_http_status, last_error, consecutive_failures"
+    " last_status, last_http_status, last_error, consecutive_failures, skipped_sitemaps"
 )
 #: Qualified so they can be selected alongside raw_items, which shares column names.
 _SOURCE_COLUMNS = (
@@ -89,7 +91,7 @@ class PostgresFetchStore:
             row = await cur.fetchone()
         if row is None:
             return None
-        etag, last_modified, fetched, next_at, status, http_status, error, failures = row
+        etag, last_modified, fetched, next_at, status, http_status, error, failures, skipped = row
         return FetchState(
             etag=etag,
             last_modified=last_modified,
@@ -99,20 +101,22 @@ class PostgresFetchStore:
             last_http_status=http_status,
             last_error=error,
             consecutive_failures=failures,
+            skipped_sitemaps=tuple(SkippedSitemap(s["url"], s["reason"]) for s in skipped),
         )
 
     async def save_state(self, source_id: str, state: FetchState) -> None:
         async with self.pool.connection() as conn:
             await conn.execute(
                 f"INSERT INTO source_fetch_state (source_id, {_STATE_COLUMNS})"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (source_id) DO UPDATE SET"
                 " etag = EXCLUDED.etag, last_modified = EXCLUDED.last_modified,"
                 " last_fetched_at = EXCLUDED.last_fetched_at,"
                 " next_fetch_at = EXCLUDED.next_fetch_at, last_status = EXCLUDED.last_status,"
                 " last_http_status = EXCLUDED.last_http_status,"
                 " last_error = EXCLUDED.last_error,"
-                " consecutive_failures = EXCLUDED.consecutive_failures",
+                " consecutive_failures = EXCLUDED.consecutive_failures,"
+                " skipped_sitemaps = EXCLUDED.skipped_sitemaps",
                 (
                     source_id,
                     state.etag,
@@ -123,6 +127,7 @@ class PostgresFetchStore:
                     state.last_http_status,
                     state.last_error,
                     state.consecutive_failures,
+                    Jsonb([{"url": s.url, "reason": s.reason} for s in state.skipped_sitemaps]),
                 ),
             )
 

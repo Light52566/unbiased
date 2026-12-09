@@ -196,6 +196,17 @@ async def test_partly_failed_index_lists_skipped_children_in_result() -> None:
     assert "not on the index's host" in result.skipped_sitemaps[1]
 
 
+async def test_index_with_no_readable_child_keeps_the_skipped_children() -> None:
+    down = {c: (lambda r: httpx.Response(503)) for c in (CHILD_0, CHILD_100)}
+    store = MemoryFetchStore()
+    result = await fetcher(index_server(down), store).fetch_source(WIRE)
+
+    assert result.status is FetchStatus.PARSE_ERROR
+    skipped = store.states["wire"].skipped_sitemaps
+    assert [s.url for s in skipped] == [CHILD_0, CHILD_100, ELSEWHERE]
+    assert result.skipped_sitemaps == tuple(str(s) for s in skipped)
+
+
 async def test_fully_read_feed_has_no_skipped_sitemaps() -> None:
     source = Source(id="ap", feed_url=CHILD_0, country="US", language="en")
     result = await fetcher(index_server(), MemoryFetchStore()).fetch_source(source)

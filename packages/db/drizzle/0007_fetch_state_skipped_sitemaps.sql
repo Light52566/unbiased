@@ -1,0 +1,1 @@
+ALTER TABLE "source_fetch_state" ADD COLUMN "skipped_sitemaps" jsonb DEFAULT '[]'::jsonb NOT NULL;

@@ -29,6 +29,12 @@ export interface SourcePriorRating {
   retrieved: string;
 }
 
+/** Shape of one entry in source_fetch_state.skipped_sitemaps. */
+export interface SkippedSitemap {
+  url: string;
+  reason: string;
+}
+
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 
 /** A news outlet (or one language edition of it). */
@@ -82,6 +88,11 @@ export const sourceFetchState = pgTable(
     lastHttpStatus: integer('last_http_status'),
     lastError: text('last_error'),
     consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+    /**
+     * Child sitemaps of an index skipped by the last fetch that read the index, with why.
+     * Empty once a fetch reads every child (worker.fetch.SkippedSitemap).
+     */
+    skippedSitemaps: jsonb('skipped_sitemaps').$type<SkippedSitemap[]>().notNull().default([]),
   },
   (t) => [index('source_fetch_state_next_fetch_idx').on(t.nextFetchAt)],
 );

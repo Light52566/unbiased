@@ -99,6 +99,14 @@ describe('fetch tables', () => {
     const { columns } = getTableConfig(sourceFetchState);
     assert.ok(columns.find((c) => c.name === 'source_id')?.primary);
   });
+
+  it('keep skipped child sitemaps on the fetch state, empty by default', () => {
+    const { columns } = getTableConfig(sourceFetchState);
+    const skipped = columns.find((c) => c.name === 'skipped_sitemaps');
+    assert.equal(skipped?.getSQLType(), 'jsonb');
+    assert.equal(skipped?.notNull, true);
+    assert.deepEqual(skipped?.default, []);
+  });
 });
 
 describe('migrations', () => {
