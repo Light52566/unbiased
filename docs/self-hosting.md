@@ -188,7 +188,7 @@ Restore: `gunzip -c backups/unbiased-<date>.sql.gz | docker compose exec -T post
 ```bash
 cd ~/unbiased-beta
 docker compose ps                         # what is running
-docker compose logs -f api worker         # logs
+docker compose logs -f api worker jobs    # logs (jobs = feed fetching)
 docker compose --env-file .env --env-file .deploy.env up -d   # restart the deployed build
 IMAGE_TAG=<older-sha> docker compose up -d                       # roll back to an earlier build
 ```

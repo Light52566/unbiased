@@ -86,6 +86,25 @@ services:
       redis:
         condition: service_healthy
 
+  # The job runner (fetch, extract, embed on a schedule) from the same image.
+  jobs:
+    profiles: ["app"]
+    build:
+      context: ../services/worker
+    command: ["arq", "worker.jobs.WorkerSettings"]
+    healthcheck: { disable: true }  # the image's check calls the HTTP server
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-unbiased}:${POSTGRES_PASSWORD:-unbiased}@db:5432/${POSTGRES_DB:-unbiased}
+      REDIS_URL: redis://redis:6379
+      HF_HOME: /home/worker/.cache/huggingface
+    volumes:
+      - hf-cache:/home/worker/.cache/huggingface
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
 volumes:
   pgdata:
   redisdata:
