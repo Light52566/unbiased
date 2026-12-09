@@ -22,6 +22,7 @@
     "generate": "drizzle-kit generate",
     "migrate": "node src/migrate.ts",
     "seed": "node src/seed.ts",
+    "sources:backfill-urls": "node src/backfill-source-urls.ts",
     "sources:validate": "node src/validate-sources.ts",
     "sources:check-feeds": "node src/check-feeds.ts",
     "sources:schema": "node src/validate-sources.ts --write-schema && prettier --write ../../data/sources/schema.json"
