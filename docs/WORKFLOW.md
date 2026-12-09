@@ -13,7 +13,7 @@
                             CI (ci-ok) + PR hygiene + review agent ◄┘
                                                                   │
                                     ❌ changes needed ─► @claude fixes (max 3 rounds)
-                                    ✅ ready ─► human merges ─► Done
+                                    ✅ ready ─► human merges ─► archived
                                                                   │
                          Deploy: GHCR images → home beta PC (runner), OTA update ◄───┘
                          PM agent: close issues, open follow-ups, promote next Ready
@@ -28,7 +28,9 @@
 | In progress | Someone is on it | Assigning a person, or `agent:implement` |
 | In review | PR open | Board sync on PR open |
 | Blocked | Waits on a decision, secret or other issue | `status:blocked` |
-| Done | Merged or closed | Board sync |
+
+There is no Done column. When an issue or PR closes, board sync archives its card, so the
+board shows only open work. Closed cards stay in the project's archive.
 
 ## Milestones (roadmap phases)
 

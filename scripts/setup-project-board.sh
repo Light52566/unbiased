@@ -50,7 +50,6 @@ mutation($field: ID!) {
       {name: "In progress", color: YELLOW, description: "Someone (human or agent) is on it"}
       {name: "In review",   color: PURPLE, description: "PR open, waiting on review agent and a human"}
       {name: "Blocked",     color: RED,    description: "Waiting on a decision, secret or other issue"}
-      {name: "Done",        color: GREEN,  description: "Merged or closed"}
     ]
   }) { projectV2Field { ... on ProjectV2SingleSelectField { id } } }
 }' -f field="$STATUS_ID" >/dev/null

@@ -38,6 +38,8 @@ check() { # <name> <condition...>
 }
 # shellcheck disable=SC2329  # called through check
 logged() { grep -q -- "$1" "$LOG"; }
+# shellcheck disable=SC2329  # called through check
+absent() { ! grep -q "$@"; }
 count() { grep -c -- "$1" "$LOG" || true; }
 url=https://github.com/acme/repo/issues/7
 
@@ -58,6 +60,11 @@ check "prune leaves open, archived and draft cards" test "$(count 'archiveProjec
 check "prune reports the count" test "$out" = "archived 2 closed cards"
 
 : >"$LOG"
+sync="$here/../.github/workflows/project-board.yml"
+check "board sync never sets a Done status" absent -E 'board.sh set [^|]*Done' "$sync"
+check "board sync archives closed issues" grep -q 'closed) *./scripts/board.sh archive' "$sync"
+check "setup creates no Done column" absent 'name: "Done"' "$here/setup-project-board.sh"
+
 if bash "$here/board.sh" nope >/dev/null; then echo "FAIL an unknown command fails"; fail=1; else echo "ok   an unknown command fails"; fi
 
 exit "$fail"
