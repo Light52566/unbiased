@@ -171,16 +171,17 @@ class PostgresFetchStore:
             return cur.rowcount
 
     async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
-        """Up to `limit` items not yet extracted, sources taking turns (oldest fetch
-        first within a source), with their source."""
+        """Up to `limit` items not yet extracted, with their source: one item from each
+        source in turn (oldest fetch first within a source), so a large backlog from a
+        few sources cannot hold back every other source (#345)."""
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT r.guid, r.url, r.title, r.summary, r.language, r.country,"
                 f" r.published_at, r.extract_attempts, {_SOURCE_COLUMNS}"
                 " FROM (SELECT *, row_number() OVER"
-                " (PARTITION BY source_id ORDER BY fetched_at, id) AS turn"
-                " FROM raw_items WHERE extracted_at IS NULL"
-                " AND (next_extract_at IS NULL OR next_extract_at <= now())) r"
+                "   (PARTITION BY source_id ORDER BY fetched_at, id) AS turn"
+                "   FROM raw_items WHERE extracted_at IS NULL"
+                "   AND (next_extract_at IS NULL OR next_extract_at <= now())) r"
                 " JOIN sources ON sources.id = r.source_id"
                 " ORDER BY r.turn, r.fetched_at, r.id LIMIT %s",
                 (limit,),

@@ -39,6 +39,7 @@ Storage is behind the `FetchStore` protocol: `MemoryFetchStore` for tests,
 
 import asyncio
 import calendar
+import itertools
 import logging
 import re
 from collections.abc import Callable, Iterable, Sequence
@@ -196,9 +197,8 @@ class FetchStore(Protocol):
     async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
         """Up to `limit` items not yet extracted and not deferred, with their source.
 
-        Sources take turns: one item from each source, then a second from each, and so
-        on, so a big feed can't fill the batch while another source waits. Within a
-        source, oldest fetch first."""
+        Sources take turns (one item each, then a second each, ...), oldest fetch first
+        within a source, so one big feed cannot fill the whole batch."""
         ...
 
     async def move_feed(self, source_id: str, old_url: str, new_url: str) -> bool:
@@ -229,22 +229,20 @@ class MemoryFetchStore:
     async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
         by_id = {s.id: s for s in self.sources}
         now = datetime.now(UTC)
-        # `items` keeps insertion order, which is fetch order.
-        turns: dict[str, int] = {}
-        pending = []
+        per_source: dict[str, list[tuple[RawItem, Source]]] = {}
         for key, item in self.items.items():
             if key in self.extracted or item.source_id not in by_id:
                 continue
             attempts, due = self.deferred.get(key, (0, now))
             if due <= now:
-                turn = turns.get(item.source_id, 0)
-                turns[item.source_id] = turn + 1
-                pending.append(
-                    (turn, (replace(item, extract_attempts=attempts), by_id[item.source_id]))
+                per_source.setdefault(item.source_id, []).append(
+                    (replace(item, extract_attempts=attempts), by_id[item.source_id])
                 )
-        # Stable sort: within a turn, sources keep their oldest-fetch order.
-        pending.sort(key=lambda p: p[0])
-        return [p for _, p in pending[:limit]]
+        queues = list(per_source.values())
+        turns = (
+            q[i] for i in range(max(map(len, queues), default=0)) for q in queues if i < len(q)
+        )
+        return list(itertools.islice(turns, limit))
 
     async def mark_extracted(self, item: RawItem) -> None:
         self.extracted.add((item.source_id, item.guid))

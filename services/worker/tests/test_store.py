@@ -332,7 +332,21 @@ async def test_pending_items_until_marked_extracted(backend: Backend) -> None:
 
 
 async def test_pending_items_take_turns_across_sources(backend: Backend) -> None:
-    # A big feed fetched first must not fill the batch while another source waits.
+    # A big feed fetched first must not fill the whole batch (#345): the beta's first
+    # run extracted 100 items from one German source while 70 others waited.
+    big = await backend.add_source("https://gross.example.de/rss", "DE", "de")
+    small = await backend.add_source(TR_FEED, "TR", "tr")
+    await backend.store.add_items([item(big, f"de-{n}", language="de") for n in range(5)])
+    await backend.store.add_items([item(small, "tr-1")])
+
+    pending = await backend.store.pending_items(2)
+    assert sorted(source.id for _, source in pending) == sorted([big.id, small.id])
+    everything = await backend.store.pending_items(10)
+    assert len(everything) == 6
+    assert {source.id for _, source in everything[:2]} == {big.id, small.id}
+
+
+async def test_pending_items_give_each_source_its_oldest_fetch_first(backend: Backend) -> None:
     big = await backend.add_source("https://big.example.de/rss", "DE", "de")
     small = await backend.add_source(TR_FEED, "TR", "tr")
     early = [item(big, f"big-{i}", "Haushalt", "de") for i in range(5)]
@@ -344,10 +358,7 @@ async def test_pending_items_take_turns_across_sources(backend: Backend) -> None
     batch = await backend.store.pending_items(4)
     sources = [s.id for _, s in batch]
     assert sorted(sources) == sorted([big.id, big.id, small.id, small.id])
-    # Each source's turn goes to its oldest fetch first.
     assert late not in [raw for raw, _ in batch]
-    # Turns alternate, so a smaller batch still holds one item from each source.
-    assert {s.id for _, s in await backend.store.pending_items(2)} == {big.id, small.id}
     assert len(await backend.store.pending_items(100)) == 8
 
 
