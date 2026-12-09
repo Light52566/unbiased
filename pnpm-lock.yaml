@@ -102,6 +102,9 @@ importers:
       expo-router:
         specifier: ~58.0.34
         version: 58.0.34(8a1322e7d6f9a956a4096aa9b9893f5e)
+      expo-server:
+        specifier: ~58.1.1
+        version: 58.1.1
       expo-status-bar:
         specifier: ~58.0.5
         version: 58.0.5(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.17)(@react-native/metro-config@0.88.2(@babel/core@7.29.17))(@types/react@19.3.3)(react@19.3.0))(react@19.3.0)
