@@ -158,4 +158,15 @@ describe('data/sources', () => {
   it('schema.json matches the zod schema (run `pnpm --filter @unbiased/db sources:schema`)', () => {
     assert.deepEqual(JSON.parse(readFileSync(schemaPath, 'utf8')), sourceListJsonSchema());
   });
+
+  // `owner` names an entity; descriptions such as "(independent)" or "(state-owned)"
+  // belong in a YAML comment (#233). EU files only for now; TR and US follow in #285.
+  it('EU owners are entity names without descriptions', () => {
+    const eu = new Set(['BE', 'DE', 'ES', 'FR', 'IT', 'PL']);
+    const bad = loadSourceLists(sourcesDir)
+      .filter((s) => eu.has(s.country) && s.owner !== null)
+      .filter((s) => /[()]|\b(independent|state-owned|family|reader-funded)\b/i.test(s.owner!))
+      .map((s) => `${s.name}: ${s.owner}`);
+    assert.deepEqual(bad, []);
+  });
 });

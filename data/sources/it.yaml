@@ -29,14 +29,16 @@ sources:
     kind: news_agency
     country: IT
     language: it
-    owner: ANSA (cooperative of Italian publishers)
+    # A cooperative owned by Italian newspaper publishers.
+    owner: ANSA Società Cooperativa
   - name: Corriere della Sera
     homepage: https://www.corriere.it/
     feed_url: https://xml2.corriereobjects.it/rss/homepage.xml
     kind: newspaper
     country: IT
     language: it
-    owner: RCS MediaGroup (Cairo Communication)
+    # RCS MediaGroup is controlled by Cairo Communication.
+    owner: RCS MediaGroup
 
   # ── Centre-right / right ──────────────────────────────────────────────────────────
   - name: Il Sole 24 Ore
@@ -55,40 +57,6 @@ sources:
     kind: newspaper
     country: IT
     language: it
-    owner: Angelucci family
-  # PROBE
-  - name: P15
-    homepage: https://www.ilgiornale.it/?p=15
-    feed_url: https://www.ilgiornale.it/feed/rss
-    kind: newspaper
-    country: IT
-    language: it
-    owner: null
-  - name: P16
-    homepage: https://www.ilgiornale.it/?p=16
-    feed_url: https://www.ilgiornale.it/rss.xml
-    kind: newspaper
-    country: IT
-    language: it
-    owner: null
-  - name: P17
-    homepage: https://www.ilgiornale.it/?p=17
-    feed_url: https://www.ilgiornale.it/sitemap/news.xml
-    kind: newspaper
-    country: IT
-    language: it
-    owner: null
-  - name: P18
-    homepage: https://www.ilgiornale.it/?p=18
-    feed_url: https://www.ilgiornale.it/sitemap-news.xml
-    kind: newspaper
-    country: IT
-    language: it
-    owner: null
-  - name: P19
-    homepage: https://www.ilgiornale.it/?p=19
-    feed_url: https://www.ilgiornale.it/feed.rss
-    kind: newspaper
-    country: IT
-    language: it
-    owner: null
+    # The Angelucci family bought control of the publisher from the Berlusconi family
+    # in 2023.
+    owner: Società Europea di Edizioni

@@ -15,7 +15,7 @@ sources:
     kind: newspaper # newspaper | magazine | broadcaster | public_broadcaster | state_media | news_agency | digital
     country: US # must match the file name
     language: en # BCP 47 tag of the publishing language (en, tr, pt-BR, …)
-    owner: Example Holdings # owner or owning group, or null when unknown
+    owner: Example Holdings # name of the owning entity, or null when unknown; context such as "state-owned" goes in a comment
     summary_only: false # optional; true = store only the feed's title and summary, never full text
     prior_ratings: # optional; existing third-party ratings, always with where they came from
       - rater: Media Bias/Fact Check
@@ -82,7 +82,8 @@ republishes wire copy. Storing article text would need a licence (AP Media API, 
 - `pnpm --filter @unbiased/db seed` upserts every entry into `sources` (with `is_curated = true`),
   matched on `homepage`. You can run it again safely.
 - `pnpm --filter @unbiased/db sources:check-feeds` fetches every `feed_url` and prints a table:
-  ok, redirected (update the URL to the final one), not a feed, or failed. Agent sandboxes
+  ok, redirected (update the URL to the final one), empty (a feed with no items), not a feed,
+  or failed. Agent sandboxes
   can't reach news sites, so run the **Check feeds** workflow (Actions tab, weekly and on
   demand) and read its job summary instead. Tick **on_beta_pc** to run it from the home beta PC,
   for sites that block cloud servers (main branch only).

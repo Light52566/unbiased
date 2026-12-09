@@ -15,7 +15,7 @@ sources:
     kind: digital
     country: ES
     language: es
-    owner: Diario de Prensa Digital (staff and partners)
+    owner: Diario de Prensa Digital S.L.
   - name: El País
     homepage: https://elpais.com/
     feed_url: https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada
@@ -47,7 +47,8 @@ sources:
     kind: newspaper
     country: ES
     language: es
-    owner: Unidad Editorial (RCS MediaGroup)
+    # Unidad Editorial is part of RCS MediaGroup.
+    owner: Unidad Editorial
   - name: ABC
     homepage: https://www.abc.es/
     feed_url: https://www.abc.es/rss/2.0/portada/

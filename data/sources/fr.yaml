@@ -31,21 +31,21 @@ sources:
     kind: public_broadcaster
     country: FR
     language: fr
-    owner: France Télévisions (state-owned)
+    owner: France Télévisions
   - name: France 24
     homepage: https://www.france24.com/fr/
     feed_url: https://www.france24.com/fr/rss
     kind: public_broadcaster
     country: FR
     language: fr
-    owner: France Médias Monde (state-owned)
+    owner: France Médias Monde
   - name: France 24 (English)
     homepage: https://www.france24.com/en/
     feed_url: https://www.france24.com/en/rss
     kind: public_broadcaster
     country: FR
     language: en
-    owner: France Médias Monde (state-owned)
+    owner: France Médias Monde
   # Pan-European channel; registered in Lyon, with much of its newsroom in Brussels.
   - name: Euronews
     homepage: https://www.euronews.com/
@@ -65,7 +65,8 @@ sources:
     kind: magazine
     country: FR
     language: fr
-    owner: Artémis (Pinault family)
+    # Artémis is the Pinault family's holding company.
+    owner: Artémis
   - name: Le Figaro
     homepage: https://www.lefigaro.fr/
     feed_url: https://www.lefigaro.fr/rss/figaro_actualites.xml
@@ -73,32 +74,3 @@ sources:
     country: FR
     language: fr
     owner: Groupe Dassault
-  # PROBE
-  - name: P11
-    homepage: https://www.lepoint.fr/?p=11
-    feed_url: https://www.lepoint.fr/24h-infos/rss.xml
-    kind: magazine
-    country: FR
-    language: fr
-    owner: null
-  - name: P12
-    homepage: https://www.lepoint.fr/?p=12
-    feed_url: https://www.lepoint.fr/politique/rss.xml
-    kind: magazine
-    country: FR
-    language: fr
-    owner: null
-  - name: P13
-    homepage: https://www.lepoint.fr/?p=13
-    feed_url: https://www.lepoint.fr/sitemap-news.xml
-    kind: magazine
-    country: FR
-    language: fr
-    owner: null
-  - name: P14
-    homepage: https://www.lepoint.fr/?p=14
-    feed_url: https://www.lepoint.fr/rss/
-    kind: magazine
-    country: FR
-    language: fr
-    owner: null

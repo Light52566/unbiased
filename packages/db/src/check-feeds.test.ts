@@ -51,7 +51,10 @@ describe('looksLikeFeed', () => {
 describe('hasItems', () => {
   it('finds RSS items, Atom entries and sitemap urls', () => {
     assert.equal(hasItems(turkishRss), true);
-    assert.equal(hasItems(atom.replace('</feed>', '<entry><title>Wahl</title></entry></feed>')), true);
+    assert.equal(
+      hasItems(atom.replace('</feed>', '<entry><title>Wahl</title></entry></feed>')),
+      true,
+    );
     assert.equal(hasItems('<urlset><url><loc>https://elpais.com/a</loc></url></urlset>'), true);
     assert.equal(hasItems('<sitemapindex><sitemap><loc>https://x/1</loc></sitemap>'), true);
   });
