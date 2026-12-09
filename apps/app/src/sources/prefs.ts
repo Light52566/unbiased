@@ -23,6 +23,21 @@ export interface SourcePrefs {
    * gives the predefined list, then `fromLegacy` turns it into `off`/`on`.
    */
   legacySelectedIds?: string[];
+  /**
+   * Every saved list (format v2), kept so a write does not drop lists this version of
+   * the app cannot edit yet. `off`/`on` above are the active list's and replace its
+   * entry on write. Absent when the only list is `main`.
+   */
+  lists?: SavedList[];
+  /** The id of the list `off`/`on` belong to; absent means `main`. */
+  active?: string;
+}
+
+/** One saved list of changes to the predefined list (see `SourcePrefs`). */
+export interface SavedList {
+  id: string;
+  off: string[];
+  on: string[];
 }
 
 export const DEFAULT_PREFS: SourcePrefs = { off: [], on: [], custom: [] };
@@ -69,8 +84,15 @@ export function parsePrefs(text: string | null): SourcePrefs {
   const v2 = StoredV2Schema.safeParse(json);
   if (v2.success) {
     const { active, lists, custom, region } = v2.data;
-    const list = lists.find((l) => l.id === active) ?? { off: [], on: [] };
-    return withRegion({ off: list.off, on: list.on, custom }, region);
+    // An unknown `active` id falls back to the first list, so it is not lost on write.
+    const list = lists.find((l) => l.id === active) ?? lists[0];
+    if (!list) return withRegion({ off: [], on: [], custom }, region);
+    const prefs: SourcePrefs = { off: list.off, on: list.on, custom };
+    if (lists.length > 1 || list.id !== MAIN_LIST) {
+      prefs.lists = lists;
+      prefs.active = list.id;
+    }
+    return withRegion(prefs, region);
   }
   const v1 = StoredV1Schema.safeParse(json);
   if (!v1.success) return DEFAULT_PREFS;
@@ -80,8 +102,9 @@ export function parsePrefs(text: string | null): SourcePrefs {
 }
 
 /**
- * Prefs as stored text (version 2). A v1 allow list not yet converted is written back in
- * the v1 format, so nothing is lost before `fromLegacy` can run.
+ * Prefs as stored text (version 2). Every saved list is written back; only the active
+ * one takes `off`/`on`. A v1 allow list not yet converted is written back in the v1
+ * format, so nothing is lost before `fromLegacy` can run.
  */
 export function serializePrefs(prefs: SourcePrefs): string {
   const { off, on, custom, region, legacySelectedIds } = prefs;
@@ -89,10 +112,16 @@ export function serializePrefs(prefs: SourcePrefs): string {
   if (legacySelectedIds) {
     return JSON.stringify({ selectedIds: legacySelectedIds, custom, ...regionField });
   }
+  const active = prefs.active ?? MAIN_LIST;
+  const lists = prefs.lists ?? [];
+  const current = { id: active, off, on };
+  const saved = lists.some((l) => l.id === active)
+    ? lists.map((l) => (l.id === active ? current : l))
+    : [...lists, current];
   return JSON.stringify({
     version: 2,
-    active: MAIN_LIST,
-    lists: [{ id: MAIN_LIST, off, on }],
+    active,
+    lists: saved,
     custom,
     ...regionField,
   });
@@ -202,8 +231,9 @@ export function addCustomSource(prefs: SourcePrefs, source: Source): SourcePrefs
 
 /** Back to the predefined list; added sources are kept for later. */
 export function resetToPredefined(prefs: SourcePrefs): SourcePrefs {
-  const { legacySelectedIds: _, ...rest } = prefs;
-  return { ...rest, off: [], on: [] };
+  const next: SourcePrefs = { ...prefs, off: [], on: [] };
+  delete next.legacySelectedIds;
+  return next;
 }
 
 /** Remember the reader's region; the predefined list follows it. */
