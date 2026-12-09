@@ -50,9 +50,10 @@ sources:
     owner: Confindustria
   - name: il Giornale
     homepage: https://www.ilgiornale.it/
-    # https://www.ilgiornale.it/feed.xml answers HTTP 404 (Check feeds run
-    # 48181513261, #245). Trying the site's RSS path below instead (#260).
-    feed_url: https://www.ilgiornale.it/feed/rss
+    # No feed found (#260). From GitHub runners (Check feeds runs 48294474320,
+    # 48294816731, 48294999512): /feed.xml, /feed/, /feed/rss, /rss/, /rss.xml,
+    # /sitemap.xml and the usual news sitemap paths all answer 404.
+    feed_url: null
     kind: newspaper
     country: IT
     language: it

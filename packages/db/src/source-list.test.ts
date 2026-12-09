@@ -174,14 +174,14 @@ describe('data/sources', () => {
     assert.equal(rapporteur.language, 'en');
   });
 
-  // #245 set these to null because their old feeds were dead or not feeds; #260 gives
-  // each a feed again, so the worker ingests Belgium, France and Italy in full.
-  it('lists a feed for every source #245 dropped (#260)', () => {
+  // #245 set these to null because their old feeds were dead or not feeds. #260 found a
+  // working feed for Le Point and Rapporteur; The Brussels Times and il Giornale have none.
+  it('lists the feeds #260 found for sources #245 dropped', () => {
     const byName = new Map(loadSourceLists(sourcesDir).map((s) => [s.name, s]));
+    assert.equal(byName.get('The Brussels Times')?.feed_url, null);
+    assert.equal(byName.get('il Giornale')?.feed_url, null);
     const expected: Record<string, string> = {
-      'The Brussels Times': 'https://www.brusselstimes.com/rss',
-      'Le Point': 'https://www.lepoint.fr/24h-infos/rss.xml',
-      'il Giornale': 'https://www.ilgiornale.it/feed/rss',
+      'Le Point': 'https://www.lepoint.fr/arc/outboundfeeds/sitemap-news.xml',
       // Euractiv's feed redirected to rapporteur.com; #289 relisted it as Rapporteur.
       Rapporteur: 'https://www.rapporteur.com/feed/',
     };
