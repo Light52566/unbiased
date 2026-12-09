@@ -16,6 +16,7 @@ from worker.fetch import (
     FetchStatus,
     MemoryFetchStore,
     RawItem,
+    RobotsUnreachable,
     Source,
     backoff,
 )
@@ -243,7 +244,25 @@ async def test_allowed_checks_article_urls() -> None:
 
     assert await fetcher.allowed("https://news.example.com/politics/budget-bill")
     assert not await fetcher.allowed("https://news.example.com/premium/story")
-    assert not await fetcher.allowed("https://down.example.com/story")
+    with pytest.raises(RobotsUnreachable):
+        await fetcher.allowed("https://down.example.com/story")
+
+
+@pytest.mark.parametrize("failure", [status(503), status(500), timeout])
+async def test_allowed_raises_and_retries_when_turkish_robots_is_unreachable(
+    failure: Handler,
+) -> None:
+    # Unreachable is not "disallowed": the caller retries, and nothing is cached.
+    robots_url = "https://haber.example.com.tr/robots.txt"
+    server = Server({robots_url: failure})
+    fetcher = make_fetcher(server, MemoryFetchStore(), [NOW])
+
+    with pytest.raises(RobotsUnreachable):
+        await fetcher.allowed("https://haber.example.com.tr/ekonomi/butce")
+
+    server.routes[robots_url] = robots("User-agent: *\nDisallow: /gizli/\n")
+    assert await fetcher.allowed("https://haber.example.com.tr/ekonomi/butce")
+    assert not await fetcher.allowed("https://haber.example.com.tr/gizli/haber")
 
 
 async def test_robots_is_cached_per_origin() -> None:

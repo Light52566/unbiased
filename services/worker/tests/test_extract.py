@@ -1,4 +1,5 @@
 import ipaddress
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -302,6 +303,109 @@ async def test_permanent_page_failure_keeps_the_summary(failure: int, blocked: b
     assert result.article.text is None
     assert result.article.summary == TR_SUMMARY
     assert result.article.language == "tr"
+
+
+def robots_extractor(
+    robots: Callable[[httpx.Request], httpx.Response], store: MemoryArticleStore
+) -> tuple[Extractor, list[str]]:
+    """Extractor using the real `FeedFetcher.allowed`; robots.txt answers with `robots`."""
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if request.url.path == "/robots.txt":
+            return robots(request)
+        return serve(request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    fetcher = FeedFetcher(client, MemoryFetchStore(), resolve=fake_resolve)
+    return Extractor(client, store, allowed=fetcher.allowed, resolve=fake_resolve), requests
+
+
+def robots_timeout(request: httpx.Request) -> httpx.Response:
+    raise httpx.ReadTimeout("timed out", request=request)
+
+
+def robots_refused(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("connection refused", request=request)
+
+
+ROBOTS_UNREACHABLE = [
+    lambda r: httpx.Response(503),
+    lambda r: httpx.Response(500),
+    robots_timeout,
+    robots_refused,
+]
+
+
+@pytest.mark.parametrize("robots", ROBOTS_UNREACHABLE)
+async def test_unreachable_robots_raises_and_stores_nothing(
+    robots: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    store = MemoryArticleStore()
+    extractor, requests = robots_extractor(robots, store)
+    tr = source("tr", language="tr")
+    with pytest.raises(PageFetchError, match="robots.txt"):
+        await extractor.extract_item(
+            item(tr, TR_PAGE, "Meclis'te bütçe görüşmeleri başladı", TR_SUMMARY), tr
+        )
+    assert store.by_url == {}
+    # The page itself is not requested while robots.txt is unknown.
+    assert requests == ["https://haber.example.com.tr/robots.txt"]
+
+
+@pytest.mark.parametrize("robots", ROBOTS_UNREACHABLE)
+async def test_unreachable_robots_keeps_the_summary_when_not_retrying(
+    robots: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    extractor, _ = robots_extractor(robots, MemoryArticleStore())
+    tr = source("tr", language="tr")
+    result = await extractor.extract_item(
+        item(tr, TR_PAGE, "Meclis'te bütçe görüşmeleri başladı", TR_SUMMARY),
+        tr,
+        retry_transient=False,
+    )
+    assert result.status is ExtractStatus.NEW
+    assert result.article.text is None
+    assert result.article.summary == TR_SUMMARY
+    assert result.article.language == "tr"
+
+
+async def test_robots_disallow_keeps_the_turkish_summary_without_retry() -> None:
+    extractor, requests = robots_extractor(
+        lambda r: httpx.Response(200, text="User-agent: *\nDisallow: /politika/\n"),
+        MemoryArticleStore(),
+    )
+    tr = source("tr", language="tr")
+    result = await extractor.extract_item(
+        item(tr, TR_PAGE, "Meclis'te bütçe görüşmeleri başladı", TR_SUMMARY), tr
+    )
+    assert requests == ["https://haber.example.com.tr/robots.txt"]
+    assert result.status is ExtractStatus.NEW
+    assert result.article.text is None
+    assert result.article.summary == TR_SUMMARY
+
+
+async def test_unreachable_robots_on_redirect_target_raises() -> None:
+    requests: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if request.url.path == "/robots.txt":
+            return httpx.Response(503 if request.url.host == "haber.example.com.tr" else 404)
+        if str(request.url) == SHORT:
+            return httpx.Response(301, headers={"Location": TR_PAGE})
+        return serve(request)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    fetcher = FeedFetcher(client, MemoryFetchStore(), resolve=fake_resolve)
+    extractor = Extractor(
+        client, MemoryArticleStore(), allowed=fetcher.allowed, resolve=fake_resolve
+    )
+    src = source("haber", "tr")
+    with pytest.raises(PageFetchError):
+        await extractor.extract_item(item(src, SHORT, summary="Bütçe özeti"), src)
+    assert TR_PAGE not in requests
 
 
 def test_canonical_url_normalisation() -> None:

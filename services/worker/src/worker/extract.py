@@ -7,7 +7,9 @@
   A redirect to another origin (scheme, host, port) is also checked against that
   origin's robots.txt; hops within one origin are not re-checked.
   A timeout, network error, 5xx or 429 raises `PageFetchError` instead, so the
-  item can be retried rather than stored without text.
+  item can be retried rather than stored without text. So does a robots.txt that
+  cannot be reached (5xx, timeout, network error); only an explicit disallow keeps
+  the summary straight away.
 - Language is detected from the text with py3langid. Short or ambiguous text falls
   back to the language the feed declared.
 - The URL is canonicalised (the page's `<link rel="canonical">` when present and on
@@ -38,7 +40,7 @@ from courlan import extract_domain
 from py3langid.langid import MODEL_FILE, LanguageIdentifier
 from trafilatura.settings import Document
 
-from worker.fetch import USER_AGENT, RawItem, Source
+from worker.fetch import USER_AGENT, RawItem, RobotsUnreachable, Source
 from worker.netguard import BlockedURL, Resolver, check_public_url, system_resolver
 
 log = logging.getLogger(__name__)
@@ -210,7 +212,8 @@ def build_article(item: RawItem, page: Extracted | None) -> Article:
 
 class PageFetchError(Exception):
     """The article page could not be fetched for a reason that may pass on retry:
-    a timeout or network error, or a 408, 425, 429 or 5xx response."""
+    a timeout or network error, or a 408, 425, 429 or 5xx response, for the page or
+    for its robots.txt."""
 
 
 #: 4xx statuses that mean "try again later" rather than "this page is gone".
@@ -237,7 +240,8 @@ class Extractor:
         user_agent: str = USER_AGENT,
         resolve: Resolver = system_resolver,
     ) -> None:
-        """`allowed` says whether robots.txt lets us fetch a URL (see `FeedFetcher.allowed`).
+        """`allowed` says whether robots.txt lets us fetch a URL (see `FeedFetcher.allowed`);
+        it may raise `RobotsUnreachable`, which is retried like a transient page failure.
 
         `resolve` looks up host addresses for the public-address check (see `netguard`).
         """
@@ -271,6 +275,13 @@ class Extractor:
             return ExtractResult(ExtractStatus.DUPLICATE, existing)
         return ExtractResult(ExtractStatus.NEW, article)
 
+    async def _robots_allow(self, url: str) -> bool:
+        """`allowed`, with an unreachable robots.txt turned into a retryable failure."""
+        try:
+            return await self.allowed(url)
+        except RobotsUnreachable as exc:
+            raise PageFetchError(f"{exc} for {url}") from exc
+
     async def _page(self, url: str) -> Extracted | None:
         # Feed URLs are untrusted: check the address before anything is fetched from
         # the host, including its robots.txt, and again on every redirect hop.
@@ -279,7 +290,7 @@ class Extractor:
         except BlockedURL as exc:
             log.warning("not fetching %s: %s", url, exc)
             return None
-        if not await self.allowed(url):
+        if not await self._robots_allow(url):
             return None
         checked_origin = _origin(url)
         for hop in range(MAX_REDIRECTS + 1):
@@ -291,7 +302,7 @@ class Extractor:
                     return None
                 # robots.txt is per origin: a hop to another one needs its own check.
                 if _origin(url) != checked_origin:
-                    if not await self.allowed(url):
+                    if not await self._robots_allow(url):
                         log.info("not following redirect to %s: disallowed by robots.txt", url)
                         return None
                     checked_origin = _origin(url)

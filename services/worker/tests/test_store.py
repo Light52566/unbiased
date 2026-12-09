@@ -375,6 +375,72 @@ async def test_last_attempt_keeps_the_summary(backend: Backend) -> None:
     assert await backend.store.pending_items(10) == []
 
 
+def tr_page_behind_robots(robots: list[int | str | None]) -> Any:
+    """Serves the Turkish article page; robots.txt answers with each of `robots` in turn
+    (a status, a 200 body, or None for a timeout), then 404 (everything allowed)."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            answer = robots.pop(0) if robots else 404
+            if answer is None:
+                raise httpx.ReadTimeout("timed out", request=request)
+            if isinstance(answer, str):
+                return httpx.Response(200, text=answer)
+            return httpx.Response(answer)
+        return httpx.Response(200, content=(FIXTURES / "pages" / "tr_butce.html").read_bytes())
+
+    return handle
+
+
+@pytest.mark.parametrize("robots", [503, None], ids=["5xx", "timeout"])
+async def test_unreachable_robots_defers_then_gets_the_text(
+    backend: Backend, robots: int | None
+) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    await backend.store.add_items([item(source, "1")])
+    ctx, _ = job_context(backend, tr_page_behind_robots([robots]))
+
+    first = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+    assert (first["extract_deferred"], first["new_articles"]) == (1, 0)
+    assert await backend.stored_texts() == []
+
+    second = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+    assert second["new_articles"] == 1
+    [text] = await backend.stored_texts()
+    assert text is not None
+    assert "bütçe" in text.casefold()
+
+
+async def test_robots_disallow_keeps_the_summary_without_retry(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    await backend.store.add_items([item(source, "1")])
+    ctx, _ = job_context(backend, tr_page_behind_robots(["User-agent: *\nDisallow: /\n"]))
+
+    summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+
+    assert (summary["new_articles"], summary["extract_deferred"]) == (1, 0)
+    assert await backend.stored_texts() == [None]
+    assert await backend.store.pending_items(10) == []
+
+
+async def test_unreachable_robots_keeps_the_summary_on_the_last_attempt(
+    backend: Backend,
+) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    await backend.store.add_items([item(source, "1")])
+    ctx, _ = job_context(backend, tr_page_behind_robots([503] * 10))
+
+    runs = [
+        await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+        for _ in range(MAX_EXTRACT_ATTEMPTS)
+    ]
+
+    assert [r["extract_deferred"] for r in runs] == [1] * (MAX_EXTRACT_ATTEMPTS - 1) + [0]
+    assert runs[-1]["new_articles"] == 1
+    assert await backend.stored_texts() == [None]
+    assert await backend.store.pending_items(10) == []
+
+
 async def test_missing_page_is_extracted_without_retry(backend: Backend) -> None:
     source = await backend.add_source(TR_FEED, "TR", "tr")
     await backend.store.add_items(
