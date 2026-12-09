@@ -50,6 +50,13 @@
       "when": 1796770624428,
       "tag": "0006_sources_feed_url_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796814317787,
+      "tag": "0007_articles_embed_failures",
+      "breakpoints": true
     }
   ]
 }

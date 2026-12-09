@@ -7,6 +7,7 @@ Later pipeline jobs (score, cluster) are added here by later issues.
 import asyncio
 import importlib.util
 import logging
+from dataclasses import asdict
 from datetime import timedelta
 from typing import Any, ClassVar
 
@@ -17,7 +18,7 @@ from arq.cron import CronJob, cron
 from psycopg_pool import AsyncConnectionPool
 
 from worker.config import get_settings
-from worker.embed import BgeM3Embedder, Embedder, embed_pending
+from worker.embed import BgeM3Embedder, Embedder, EmbedResult, embed_pending
 from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.netguard import GuardedTransport, Resolver, system_resolver
@@ -104,12 +105,15 @@ async def fetch_feeds(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 async def embed_articles(ctx: dict[str, Any]) -> dict[str, int]:
-    """Cron job: embed articles with no vector, or one from another model version."""
+    """Cron job: embed articles with no vector, or one from another model version.
+
+    The result counts failures (`failed`) and articles given up on (`gave_up`) for alerting.
+    """
     embedder: Embedder | None = ctx["embedder"]
     if embedder is None:
-        return {"embedded": 0}
+        return asdict(EmbedResult())
     store = PostgresEmbedStore(ctx["pool"])
-    return {"embedded": await embed_pending(store, embedder, limit=EMBED_BATCH)}
+    return asdict(await embed_pending(store, embedder, limit=EMBED_BATCH))
 
 
 def guarded_client(

@@ -150,6 +150,10 @@ export const articles = pgTable(
     embedding: vector('embedding', { dimensions: EMBEDDING_DIMENSIONS }),
     /** Model (and revision) that produced `embedding`, e.g. BAAI/bge-m3@<revision>. */
     embeddingModel: text('embedding_model'),
+    /** Failed embed attempts (bad vector or embedder error) since the last success. */
+    embedAttempts: integer('embed_attempts').notNull().default(0),
+    /** When the worker gave up embedding this article; such articles are no longer pending. */
+    embedFailedAt: timestamp('embed_failed_at', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('articles_url_key').on(t.url),

@@ -9,6 +9,8 @@
   Text-less articles hash source + title + summary, so only full text dedupes across
   sources (docs/decisions/0001-article-dedupe.md).
   `embedding` (BGE-M3, cosine HNSW index) is stored with the `embedding_model` that made it.
+  A failed embed bumps `embed_attempts`; at the limit `embed_failed_at` is set and the
+  article is no longer pending (clear it to retry, e.g. after fixing the embedder).
 """
 
 from collections.abc import Sequence
@@ -290,7 +292,8 @@ class PostgresEmbedStore:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT id::text, title, summary, text FROM articles"
-                " WHERE embedding IS NULL OR embedding_model IS DISTINCT FROM %s"
+                " WHERE (embedding IS NULL OR embedding_model IS DISTINCT FROM %s)"
+                " AND embed_failed_at IS NULL"
                 " ORDER BY fetched_at, id LIMIT %s",
                 (model_version, limit),
             )
@@ -302,9 +305,23 @@ class PostgresEmbedStore:
     ) -> None:
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.executemany(
-                "UPDATE articles SET embedding = %s::vector, embedding_model = %s WHERE id = %s",
+                "UPDATE articles SET embedding = %s::vector, embedding_model = %s,"
+                " embed_attempts = 0 WHERE id = %s",
                 [(_vector(v), model_version, id_) for id_, v in vectors],
             )
+
+    async def record_embed_failures(self, ids: Sequence[str], max_attempts: int) -> list[str]:
+        """Bump `embed_attempts`; set `embed_failed_at` on those reaching `max_attempts`."""
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE articles SET embed_attempts = embed_attempts + 1,"
+                " embed_failed_at = CASE WHEN embed_attempts + 1 >= %s THEN now() END"
+                " WHERE id = ANY(%s::uuid[]) AND embed_failed_at IS NULL"
+                " RETURNING id::text, embed_failed_at IS NOT NULL",
+                (max_attempts, list(ids)),
+            )
+            rows = await cur.fetchall()
+        return sorted(id_ for id_, gave_up in rows if gave_up)
 
     async def similar_articles(self, article_id: str, limit: int = 10) -> list[tuple[str, float]]:
         """Nearest articles to `article_id` by cosine similarity, most similar first.

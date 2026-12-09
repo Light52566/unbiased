@@ -17,9 +17,11 @@ from psycopg_pool import AsyncConnectionPool
 from worker.embed import (
     DIMENSIONS,
     LEAD_CHARS,
+    MAX_EMBED_ATTEMPTS,
     MODEL_VERSION,
     BgeM3Embedder,
     EmbedItem,
+    EmbedResult,
     embed_input,
     embed_pending,
 )
@@ -47,6 +49,11 @@ class FixtureEmbedder:
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         self.calls += 1
         return [self.vectors[t] for t in texts]
+
+
+# A Turkish story, so the failure paths are exercised on non-English input.
+BAD = next(s for s in STORIES if s["language"] == "tr")
+BAD_TEXT = embed_input(item(BAD))
 
 
 def test_fixture_matches_the_pinned_model() -> None:
@@ -92,7 +99,7 @@ async def store(pg_pool: AsyncConnectionPool[Any]) -> PostgresEmbedStore:
 
 
 async def test_similar_story_query_ranks_translations_first(store: PostgresEmbedStore) -> None:
-    assert await embed_pending(store, FixtureEmbedder(), limit=100) == len(STORIES)
+    assert (await embed_pending(store, FixtureEmbedder(), limit=100)).embedded == len(STORIES)
     event = {s["key"] for s in STORIES if s["event"] == "tr_rate_hike"}
     for key in sorted(event):
         similar = await store.similar_articles(ids[key], limit=len(STORIES))
@@ -107,9 +114,9 @@ async def test_similar_story_query_ranks_translations_first(store: PostgresEmbed
 
 async def test_vectors_store_their_model_version(store: PostgresEmbedStore) -> None:
     embedder = FixtureEmbedder()
-    assert await embed_pending(store, embedder, limit=3) == 3
-    assert await embed_pending(store, embedder, limit=100) == len(STORIES) - 3
-    assert await embed_pending(store, embedder, limit=100) == 0
+    assert (await embed_pending(store, embedder, limit=3)).embedded == 3
+    assert (await embed_pending(store, embedder, limit=100)).embedded == len(STORIES) - 3
+    assert await embed_pending(store, embedder, limit=100) == EmbedResult()
     assert embedder.calls == 2
     async with store.pool.connection() as conn:
         cur = await conn.execute("SELECT DISTINCT embedding_model FROM articles")
@@ -118,7 +125,7 @@ async def test_vectors_store_their_model_version(store: PostgresEmbedStore) -> N
     # A new model version re-embeds everything, and its vectors are not compared with
     # the old version's.
     newer = FixtureEmbedder("BAAI/bge-m3@next")
-    assert await embed_pending(store, newer, limit=1) == 1
+    assert (await embed_pending(store, newer, limit=1)).embedded == 1
     assert len(await store.pending_embeddings(newer.version, 100)) == len(STORIES) - 1
     async with store.pool.connection() as conn:
         cur = await conn.execute("SELECT id::text FROM articles WHERE embedding_model = %s",
@@ -134,13 +141,49 @@ async def test_wrong_size_vectors_are_not_stored(store: PostgresEmbedStore) -> N
         def embed(self, texts: Sequence[str]) -> list[list[float]]:
             return [[0.0] * 8 for _ in texts]
 
-    assert await embed_pending(store, Short(), limit=10) == 0
+    assert await embed_pending(store, Short(), limit=10) == EmbedResult(failed=len(STORIES))
     assert len(await store.pending_embeddings(MODEL_VERSION, 100)) == len(STORIES)
 
 
-# A Turkish story, so the skip path is exercised on non-English input.
-BAD = next(s for s in STORIES if s["language"] == "tr")
-BAD_TEXT = embed_input(item(BAD))
+async def test_failures_are_recorded_until_the_article_is_given_up(
+    store: PostgresEmbedStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    class OneBad(FixtureEmbedder):
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            if BAD_TEXT in texts:
+                raise RuntimeError("tokenizer crashed")
+            return [self.vectors[t] for t in texts]
+
+    bad_id = ids[BAD["key"]]
+
+    async def bad_state() -> tuple[int, bool]:
+        async with store.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT embed_attempts, embed_failed_at IS NOT NULL FROM articles WHERE id = %s",
+                (bad_id,),
+            )
+            row = await cur.fetchone()
+        assert row is not None
+        return row
+
+    embedder = OneBad()
+    first = await embed_pending(store, embedder, limit=100)
+    assert first == EmbedResult(embedded=len(STORIES) - 1, failed=1)
+    assert await bad_state() == (1, False)
+    for _ in range(MAX_EMBED_ATTEMPTS - 2):
+        assert await embed_pending(store, embedder, limit=100) == EmbedResult(failed=1)
+    assert await embed_pending(store, embedder, limit=100) == EmbedResult(failed=1, gave_up=1)
+    assert await bad_state() == (MAX_EMBED_ATTEMPTS, True)
+    assert f"giving up on article {bad_id}" in caplog.text
+    # No longer pending, so it no longer takes a slot in the batch.
+    assert await store.pending_embeddings(MODEL_VERSION, 100) == []
+    assert await embed_pending(store, embedder, limit=100) == EmbedResult()
+
+    # Clearing the marker retries it; a success resets the attempt count.
+    async with store.pool.connection() as conn:
+        await conn.execute("UPDATE articles SET embed_failed_at = NULL WHERE id = %s", (bad_id,))
+    assert (await embed_pending(store, FixtureEmbedder(), limit=100)).embedded == 1
+    assert await bad_state() == (0, False)
 
 
 class MemoryStore:
@@ -149,14 +192,26 @@ class MemoryStore:
     def __init__(self) -> None:
         self.items = [item(s) for s in STORIES]
         self.saved: dict[str, list[float]] = {}
+        self.attempts: dict[str, int] = {}
+        self.given_up: set[str] = set()
 
     async def pending_embeddings(self, model_version: str, limit: int) -> list[EmbedItem]:
-        return [i for i in self.items if i.id not in self.saved][:limit]
+        skip = self.saved.keys() | self.given_up
+        return [i for i in self.items if i.id not in skip][:limit]
 
     async def save_embeddings(
         self, model_version: str, vectors: Sequence[tuple[str, list[float]]]
     ) -> None:
         self.saved.update(vectors)
+
+    async def record_embed_failures(self, ids: Sequence[str], max_attempts: int) -> list[str]:
+        gave_up = []
+        for id_ in ids:
+            self.attempts[id_] = self.attempts.get(id_, 0) + 1
+            if self.attempts[id_] >= max_attempts:
+                self.given_up.add(id_)
+                gave_up.append(id_)
+        return gave_up
 
 
 async def test_one_bad_vector_does_not_block_the_batch(caplog: pytest.LogCaptureFixture) -> None:
@@ -165,9 +220,64 @@ async def test_one_bad_vector_does_not_block_the_batch(caplog: pytest.LogCapture
             return [[0.0] * 8 if t == BAD_TEXT else self.vectors[t] for t in texts]
 
     store = MemoryStore()
-    assert await embed_pending(store, OneBad(), limit=100) == len(STORIES) - 1
+    result = await embed_pending(store, OneBad(), limit=100)
+    assert result == EmbedResult(embedded=len(STORIES) - 1, failed=1)
     assert set(store.saved) == {s["key"] for s in STORIES} - {BAD["key"]}
     assert f"skipping article {BAD['key']}" in caplog.text
+
+
+async def test_a_permanently_bad_article_stops_being_pending(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class OneBad(FixtureEmbedder):
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            self.calls += 1
+            return [[0.0] * 8 if t == BAD_TEXT else self.vectors[t] for t in texts]
+
+    store, embedder = MemoryStore(), OneBad()
+    results = [await embed_pending(store, embedder, limit=100) for _ in range(MAX_EMBED_ATTEMPTS)]
+    assert [r.gave_up for r in results] == [0] * (MAX_EMBED_ATTEMPTS - 1) + [1]
+    assert store.attempts == {BAD["key"]: MAX_EMBED_ATTEMPTS}
+    assert f"giving up on article {BAD['key']}" in caplog.text
+    # Nothing is pending any more, so the embedder is not called again.
+    assert await embed_pending(store, embedder, limit=100) == EmbedResult()
+    assert embedder.calls == MAX_EMBED_ATTEMPTS
+
+
+async def test_embedder_error_for_one_article_does_not_fail_the_job(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class Raises(FixtureEmbedder):
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            self.calls += 1
+            if BAD_TEXT in texts:
+                raise RuntimeError("tokenizer crashed")
+            return [self.vectors[t] for t in texts]
+
+    store, embedder = MemoryStore(), Raises()
+    result = await embed_pending(store, embedder, limit=100)
+    assert result == EmbedResult(embedded=len(STORIES) - 1, failed=1)
+    assert embedder.calls == 1 + len(STORIES)
+    assert set(store.saved) == {s["key"] for s in STORIES} - {BAD["key"]}
+    assert f"embedding article {BAD['key']} with {MODEL_VERSION} failed" in caplog.text
+    assert "tokenizer crashed" in caplog.text
+
+
+async def test_embedder_error_in_the_count_mismatch_fallback_is_skipped(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class DropsThenRaises(FixtureEmbedder):
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            if len(texts) > 1:
+                return [self.vectors[t] for t in texts[1:]]
+            if texts[0] == BAD_TEXT:
+                raise RuntimeError("tokenizer crashed")
+            return [self.vectors[texts[0]]]
+
+    store = MemoryStore()
+    result = await embed_pending(store, DropsThenRaises(), limit=100)
+    assert result == EmbedResult(embedded=len(STORIES) - 1, failed=1)
+    assert f"embedding article {BAD['key']} with {MODEL_VERSION} failed" in caplog.text
 
 
 async def test_non_finite_vector_is_skipped() -> None:
@@ -177,7 +287,7 @@ async def test_non_finite_vector_is_skipped() -> None:
             return [nan if t == BAD_TEXT else self.vectors[t] for t in texts]
 
     store = MemoryStore()
-    assert await embed_pending(store, NaN(), limit=100) == len(STORIES) - 1
+    assert (await embed_pending(store, NaN(), limit=100)).embedded == len(STORIES) - 1
     assert BAD["key"] not in store.saved
 
 
@@ -191,7 +301,7 @@ async def test_wrong_vector_count_falls_back_to_one_at_a_time(
             return [self.vectors[t] for t in texts if t != BAD_TEXT]
 
     store, embedder = MemoryStore(), Drops()
-    assert await embed_pending(store, embedder, limit=100) == len(STORIES) - 1
+    assert (await embed_pending(store, embedder, limit=100)).embedded == len(STORIES) - 1
     assert embedder.calls == 1 + len(STORIES)
     assert set(store.saved) == {s["key"] for s in STORIES} - {BAD["key"]}
     assert f"skipping article {BAD['key']}" in caplog.text
