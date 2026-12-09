@@ -4,7 +4,12 @@ import type { AxisId } from '@unbiased/shared';
 import { createDb, type Database } from './client.ts';
 import { isMain } from './is-main.ts';
 import { articles, biasAxes, rawItems, sources } from './schema.ts';
-import { loadSourceLists, normaliseHomepage, sourcesDir, type SourceEntry } from './source-list.ts';
+import {
+  loadSourceLists,
+  normaliseHomepage,
+  seedSourcesDir,
+  type SourceEntry,
+} from './source-list.ts';
 
 type AxisRow = typeof biasAxes.$inferInsert;
 type SourceRow = typeof sources.$inferInsert;
@@ -107,7 +112,7 @@ export function renames(entries: SourceEntry[]): { from: string; to: string }[] 
  * Everything runs in one transaction.
  */
 export async function seed(url?: string, options: SeedOptions = {}): Promise<SeedResult> {
-  const entries = loadSourceLists(options.sourcesDir ?? sourcesDir);
+  const entries = loadSourceLists(options.sourcesDir ?? seedSourcesDir());
   const rows = entries.map(sourceRow);
   const { db, close } = createDb(url, { max: 1 });
   try {

@@ -3,11 +3,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
+import { parse as parseYaml } from 'yaml';
+
 import { renames, sourceRow } from './seed.ts';
 import {
   loadSourceLists,
   normaliseHomepage,
   parseSourceList,
+  seedSourcesDir,
   SourceListError,
   sourceListJsonSchema,
   sourcesDir,
@@ -244,5 +247,29 @@ describe('data/sources', () => {
       .filter((s) => /[()]|\b(independent|state-owned|family|reader-funded)\b/i.test(s.owner!))
       .map((s) => `${s.name}: ${s.owner}`);
     assert.deepEqual(bad, []);
+  });
+});
+
+describe('seeding on deploy (#334)', () => {
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+
+  it('reads SOURCES_DIR when set, else data/sources/ in the repo', () => {
+    assert.equal(seedSourcesDir({ SOURCES_DIR: '/app/data/sources' }), '/app/data/sources');
+    assert.equal(seedSourcesDir({}), sourcesDir);
+    assert.equal(seedSourcesDir({ SOURCES_DIR: '' }), sourcesDir);
+  });
+
+  it('the prod migrate service seeds after migrating, from the lists in the API image', () => {
+    const compose = parseYaml(readFileSync(`${repo}infra/prod/compose.yml`, 'utf8')) as {
+      services: { migrate: { command: string[]; environment: Record<string, string> } };
+    };
+    const { command, environment } = compose.services.migrate;
+    const script = command.join(' ');
+    assert.match(script, /node db\/dist\/migrate\.js && node db\/dist\/seed\.js/);
+    assert.equal(environment.SOURCES_DIR, '/app/data/sources');
+
+    const dockerfile = readFileSync(`${repo}apps/api/Dockerfile`, 'utf8');
+    assert.match(dockerfile, /COPY --from=build \/repo\/data\/sources \.\/data\/sources/);
+    assert.match(dockerfile, /WORKDIR \/app/);
   });
 });
