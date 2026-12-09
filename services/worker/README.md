@@ -45,6 +45,13 @@ comparing only vectors of the same version. The model needs the `embed` dependen
 (`uv sync --dev --group embed`, CPU torch); without it the job does nothing. The similar-story
 tests use stored real vectors (`tests/make_embedding_fixture.py` regenerates them).
 
+Scorer contract (`worker.scoring`): a `Scorer` has a `version` and the `axes` it supports, and
+`await scorer.score(text, language=..., country=..., axis=...)` returns a `ScoreResult`: score
+-1..1, confidence 0..1, evidence spans (`quote == text[start:end]`), `scorer_version` and a
+`calibrated` flag. `check_score` enforces this; `ScorerRegistry` holds the scorers enabled per
+axis. `DummyScorer` is a deterministic stand-in. Every scorer listed in `SCORERS` in
+`tests/test_scoring.py` runs the contract suite (en, tr and de fixtures); add new scorers there.
+
 Model cache: BGE-M3 (~2 GB) downloads into the Hugging Face cache (`HF_HOME`) on the first embed
 run. The image sets `HF_HOME=/home/worker/.cache/huggingface`, and `infra/docker-compose.yml`
 mounts the named volume `hf-cache` there, so restarts and rebuilds reuse the model instead of
