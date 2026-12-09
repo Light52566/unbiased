@@ -70,9 +70,9 @@ does not work (check the **Check feeds** workflow summary).
 | Associated Press | `https://apnews.com/news-sitemap-content.xml` |
 | Reuters | `https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml` |
 
-Licensing: both sites' terms forbid republishing their content without a licence. Unbiased only
-links to the original article and stores text for scoring, like other sources; it never republishes
-wire copy. If that needs to change, set `summary_only: true` (titles only) or move to a licence.
+Licensing: both sites' terms forbid republishing their content without a licence. Both entries
+have `summary_only: true`, so Unbiased stores only titles and links for them and never fetches or
+republishes wire copy. Storing article text would need a licence (AP Media API, Reuters Connect).
 
 ## Checks
 
