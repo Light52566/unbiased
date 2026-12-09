@@ -331,6 +331,26 @@ async def test_pending_items_until_marked_extracted(backend: Backend) -> None:
     assert await backend.store.pending_items(10) == [(second, source)]
 
 
+async def test_pending_items_take_turns_across_sources(backend: Backend) -> None:
+    # A big feed fetched first must not fill the batch while another source waits.
+    big = await backend.add_source("https://big.example.de/rss", "DE", "de")
+    small = await backend.add_source(TR_FEED, "TR", "tr")
+    early = [item(big, f"big-{i}", "Haushalt", "de") for i in range(5)]
+    await backend.store.add_items(early)
+    await backend.store.add_items([item(small, "tr-1"), item(small, "tr-2")])
+    late = item(big, "big-late", "Haushalt", "de")
+    await backend.store.add_items([late])
+
+    batch = await backend.store.pending_items(4)
+    sources = [s.id for _, s in batch]
+    assert sorted(sources) == sorted([big.id, big.id, small.id, small.id])
+    # Each source's turn goes to its oldest fetch first.
+    assert late not in [raw for raw, _ in batch]
+    # Turns alternate, so a smaller batch still holds one item from each source.
+    assert {s.id for _, s in await backend.store.pending_items(2)} == {big.id, small.id}
+    assert len(await backend.store.pending_items(100)) == 8
+
+
 async def test_same_content_hash_or_url_returns_existing_article(backend: Backend) -> None:
     a = await backend.add_source("https://a.example.com.tr/rss", "TR", "tr")
     b = await backend.add_source("https://b.example.com.tr/rss", "TR", "tr")
