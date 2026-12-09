@@ -1,0 +1,250 @@
+import type { Axis, LocalizedText } from '@unbiased/shared';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { type BiasMeterStrings, getBiasMeterStrings, interpolate } from './biasMeterStrings';
+
+export type BiasMeterMode = 'global' | 'relative';
+
+export interface BiasMeterColors {
+  track: string;
+  band: string;
+  marker: string;
+  text: string;
+  textMuted: string;
+  border: string;
+}
+
+export interface BiasMeterProps {
+  /** Axis name and pole labels, localized per language. */
+  axis: Pick<Axis, 'name' | 'negativePole' | 'positivePole'>;
+  /** Position on the axis, -1 to 1. */
+  value: number;
+  /** Uncertainty band around `value`, -1 to 1. Leave out to hide the band. */
+  band?: { low: number; high: number };
+  /** False when the scorer has no labelled evaluation set for this country/language yet. */
+  calibrated: boolean;
+  /**
+   * Reference point for the relative scale, e.g. the average for the article's country.
+   * When given, a Global / Relative toggle is shown; relative mode shows `value - reference.value`.
+   */
+  reference?: { value: number; label: string };
+  /** Scale shown first. Ignored without `reference`. */
+  defaultMode?: BiasMeterMode;
+  onModeChange?: (mode: BiasMeterMode) => void;
+  /** UI locale, e.g. `en` or `tr`; picks pole labels, number format and strings. */
+  locale: string;
+  /** Override the built-in strings, e.g. with the app's own translations. */
+  strings?: BiasMeterStrings;
+  colors: BiasMeterColors;
+}
+
+/** Text for `locale`, then its base language, then English. */
+export function localize(text: LocalizedText, locale: string): string {
+  const base = locale.split('-')[0] ?? locale;
+  return text[locale] ?? text[base] ?? text.en ?? '';
+}
+
+function clamp(value: number): number {
+  return Math.min(1, Math.max(-1, value));
+}
+
+/** Left offset on the track, 0 to 100, for a value from -1 to 1. */
+function toPercent(value: number): number {
+  // Rounded to 0.01% so 0.55 - 0.35 lands on 60%, not 60.00000000000001%.
+  return Math.round(((clamp(value) + 1) / 2) * 10000) / 100;
+}
+
+/** Builds the sentence a screen reader reads for the meter. */
+export function describeBiasMeter(
+  props: Pick<BiasMeterProps, 'axis' | 'value' | 'band' | 'calibrated' | 'reference' | 'locale'> & {
+    mode: BiasMeterMode;
+    strings: BiasMeterStrings;
+  },
+): string {
+  const { axis, band, calibrated, reference, locale, mode, strings } = props;
+  const shift = mode === 'relative' && reference ? reference.value : 0;
+  const number = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  const position = (raw: number): string => {
+    const value = clamp(raw - shift);
+    if (Math.abs(value) < 0.005) return strings.centre;
+    const pole = value < 0 ? axis.negativePole : axis.positivePole;
+    return interpolate(strings.toward, {
+      amount: number.format(Math.abs(value)),
+      pole: localize(pole, locale),
+    });
+  };
+
+  const parts = [
+    interpolate(strings.summary, {
+      axis: localize(axis.name, locale),
+      position: position(props.value),
+    }),
+  ];
+  if (band) {
+    parts.push(interpolate(strings.band, { low: position(band.low), high: position(band.high) }));
+  }
+  if (mode === 'relative' && reference) {
+    parts.push(interpolate(strings.relativeTo, { reference: reference.label }));
+  }
+  if (!calibrated) parts.push(`${strings.uncalibrated}. ${strings.uncalibratedHint}`);
+  return parts.join(' ');
+}
+
+/**
+ * Where a story sits on one bias axis: a marker on a track between the two poles, an
+ * optional uncertainty band, and an "uncalibrated" badge when the score is unverified.
+ * The whole meter is one accessible element whose label says the same in words.
+ */
+export function BiasMeter(props: BiasMeterProps) {
+  const { axis, value, band, calibrated, reference, locale, colors, onModeChange } = props;
+  const strings = props.strings ?? getBiasMeterStrings(locale);
+  const [mode, setMode] = useState<BiasMeterMode>(
+    reference ? (props.defaultMode ?? 'global') : 'global',
+  );
+  const activeMode: BiasMeterMode = reference ? mode : 'global';
+  const shift = activeMode === 'relative' && reference ? reference.value : 0;
+
+  const select = (next: BiasMeterMode) => {
+    if (next === mode) return;
+    setMode(next);
+    onModeChange?.(next);
+  };
+
+  const label = describeBiasMeter({
+    axis,
+    value,
+    band,
+    calibrated,
+    reference,
+    locale,
+    mode: activeMode,
+    strings,
+  });
+  const markerLeft = toPercent(value - shift);
+  const bandLeft = band ? toPercent(Math.min(band.low, band.high) - shift) : 0;
+  const bandRight = band ? toPercent(Math.max(band.low, band.high) - shift) : 0;
+
+  return (
+    <View style={styles.container}>
+      <View
+        accessible
+        accessibilityRole="text"
+        accessibilityLabel={label}
+        testID="bias-meter"
+        style={styles.meter}
+      >
+        <View style={styles.header}>
+          <Text style={[styles.axisName, { color: colors.text }]}>
+            {localize(axis.name, locale)}
+          </Text>
+          {calibrated ? null : (
+            <Text style={[styles.badge, { color: colors.textMuted, borderColor: colors.border }]}>
+              {strings.uncalibrated}
+            </Text>
+          )}
+        </View>
+        <View style={[styles.track, { backgroundColor: colors.track }]}>
+          <View style={[styles.centreLine, { backgroundColor: colors.border }]} />
+          {band ? (
+            <View
+              testID="bias-meter-band"
+              style={[
+                styles.band,
+                {
+                  left: `${bandLeft}%`,
+                  width: `${bandRight - bandLeft}%`,
+                  backgroundColor: colors.band,
+                },
+              ]}
+            />
+          ) : null}
+          <View
+            testID="bias-meter-marker"
+            style={[
+              styles.marker,
+              { left: `${markerLeft}%`, borderColor: colors.marker },
+              // Uncalibrated scores get a hollow marker so they never look as sure as calibrated ones.
+              { backgroundColor: calibrated ? colors.marker : 'transparent' },
+            ]}
+          />
+        </View>
+        <View style={styles.poles}>
+          <Text style={[styles.pole, { color: colors.textMuted }]}>
+            {localize(axis.negativePole, locale)}
+          </Text>
+          <Text style={[styles.pole, styles.poleEnd, { color: colors.textMuted }]}>
+            {localize(axis.positivePole, locale)}
+          </Text>
+        </View>
+      </View>
+      {reference ? (
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={strings.scale}
+          style={styles.toggle}
+        >
+          {(['global', 'relative'] as const).map((option) => {
+            const selected = option === activeMode;
+            return (
+              <Pressable
+                key={option}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                onPress={() => select(option)}
+                style={[
+                  styles.option,
+                  { borderColor: colors.border },
+                  selected ? { backgroundColor: colors.track } : null,
+                ]}
+              >
+                <Text
+                  style={[styles.optionText, { color: selected ? colors.text : colors.textMuted }]}
+                >
+                  {strings[option]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const MARKER = 14;
+
+const styles = StyleSheet.create({
+  container: { gap: 8 },
+  meter: { gap: 6 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  axisName: { fontSize: 15, fontWeight: '600' },
+  badge: {
+    fontSize: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  track: { height: 8, borderRadius: 4, justifyContent: 'center' },
+  centreLine: { position: 'absolute', left: '50%', width: 1, height: 12 },
+  band: { position: 'absolute', height: 8, borderRadius: 4 },
+  marker: {
+    position: 'absolute',
+    width: MARKER,
+    height: MARKER,
+    marginLeft: -MARKER / 2,
+    borderRadius: MARKER / 2,
+    borderWidth: 2,
+  },
+  poles: { flexDirection: 'row', justifyContent: 'space-between' },
+  pole: { fontSize: 12 },
+  poleEnd: { textAlign: 'right' },
+  toggle: { flexDirection: 'row', alignSelf: 'flex-start' },
+  option: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 4 },
+  optionText: { fontSize: 13 },
+});

@@ -1,0 +1,334 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`BiasMeter renders a calibrated score with its band (snapshot, en) 1`] = `
+<View
+  style={
+    {
+      "gap": 8,
+    }
+  }
+>
+  <View
+    accessibilityLabel="Economic: 0.40 toward Right. Likely range: 0.20 toward Right to 0.60 toward Right."
+    accessibilityRole="text"
+    accessible={true}
+    style={
+      {
+        "gap": 6,
+      }
+    }
+    testID="bias-meter"
+  >
+    <View
+      style={
+        {
+          "alignItems": "center",
+          "flexDirection": "row",
+          "gap": 8,
+        }
+      }
+    >
+      <Text
+        style={
+          [
+            {
+              "fontSize": 15,
+              "fontWeight": "600",
+            },
+            {
+              "color": "#000",
+            },
+          ]
+        }
+      >
+        Economic
+      </Text>
+    </View>
+    <View
+      style={
+        [
+          {
+            "borderRadius": 4,
+            "height": 8,
+            "justifyContent": "center",
+          },
+          {
+            "backgroundColor": "#eee",
+          },
+        ]
+      }
+    >
+      <View
+        style={
+          [
+            {
+              "height": 12,
+              "left": "50%",
+              "position": "absolute",
+              "width": 1,
+            },
+            {
+              "backgroundColor": "#ccc",
+            },
+          ]
+        }
+      />
+      <View
+        style={
+          [
+            {
+              "borderRadius": 4,
+              "height": 8,
+              "position": "absolute",
+            },
+            {
+              "backgroundColor": "#bcd",
+              "left": "60%",
+              "width": "20%",
+            },
+          ]
+        }
+        testID="bias-meter-band"
+      />
+      <View
+        style={
+          [
+            {
+              "borderRadius": 7,
+              "borderWidth": 2,
+              "height": 14,
+              "marginLeft": -7,
+              "position": "absolute",
+              "width": 14,
+            },
+            {
+              "borderColor": "#036",
+              "left": "70%",
+            },
+            {
+              "backgroundColor": "#036",
+            },
+          ]
+        }
+        testID="bias-meter-marker"
+      />
+    </View>
+    <View
+      style={
+        {
+          "flexDirection": "row",
+          "justifyContent": "space-between",
+        }
+      }
+    >
+      <Text
+        style={
+          [
+            {
+              "fontSize": 12,
+            },
+            {
+              "color": "#555",
+            },
+          ]
+        }
+      >
+        Left
+      </Text>
+      <Text
+        style={
+          [
+            {
+              "fontSize": 12,
+            },
+            {
+              "textAlign": "right",
+            },
+            {
+              "color": "#555",
+            },
+          ]
+        }
+      >
+        Right
+      </Text>
+    </View>
+  </View>
+</View>
+`;
+
+exports[`BiasMeter renders an uncalibrated score in Turkish (snapshot, tr) 1`] = `
+<View
+  style={
+    {
+      "gap": 8,
+    }
+  }
+>
+  <View
+    accessibilityLabel="Hükümete yakınlık: Hükümete yakın yönünde 0,55. Olası aralık: Hükümete yakın yönünde 0,30 ile Hükümete yakın yönünde 0,80 arası. Kalibre edilmedi. Bu ülke ve dil için henüz etiketli haberlerle doğrulanmadı."
+    accessibilityRole="text"
+    accessible={true}
+    style={
+      {
+        "gap": 6,
+      }
+    }
+    testID="bias-meter"
+  >
+    <View
+      style={
+        {
+          "alignItems": "center",
+          "flexDirection": "row",
+          "gap": 8,
+        }
+      }
+    >
+      <Text
+        style={
+          [
+            {
+              "fontSize": 15,
+              "fontWeight": "600",
+            },
+            {
+              "color": "#000",
+            },
+          ]
+        }
+      >
+        Hükümete yakınlık
+      </Text>
+      <Text
+        style={
+          [
+            {
+              "borderRadius": 4,
+              "borderWidth": 0.5,
+              "fontSize": 12,
+              "paddingHorizontal": 6,
+              "paddingVertical": 1,
+            },
+            {
+              "borderColor": "#ccc",
+              "color": "#555",
+            },
+          ]
+        }
+      >
+        Kalibre edilmedi
+      </Text>
+    </View>
+    <View
+      style={
+        [
+          {
+            "borderRadius": 4,
+            "height": 8,
+            "justifyContent": "center",
+          },
+          {
+            "backgroundColor": "#eee",
+          },
+        ]
+      }
+    >
+      <View
+        style={
+          [
+            {
+              "height": 12,
+              "left": "50%",
+              "position": "absolute",
+              "width": 1,
+            },
+            {
+              "backgroundColor": "#ccc",
+            },
+          ]
+        }
+      />
+      <View
+        style={
+          [
+            {
+              "borderRadius": 4,
+              "height": 8,
+              "position": "absolute",
+            },
+            {
+              "backgroundColor": "#bcd",
+              "left": "65%",
+              "width": "25%",
+            },
+          ]
+        }
+        testID="bias-meter-band"
+      />
+      <View
+        style={
+          [
+            {
+              "borderRadius": 7,
+              "borderWidth": 2,
+              "height": 14,
+              "marginLeft": -7,
+              "position": "absolute",
+              "width": 14,
+            },
+            {
+              "borderColor": "#036",
+              "left": "77.5%",
+            },
+            {
+              "backgroundColor": "transparent",
+            },
+          ]
+        }
+        testID="bias-meter-marker"
+      />
+    </View>
+    <View
+      style={
+        {
+          "flexDirection": "row",
+          "justifyContent": "space-between",
+        }
+      }
+    >
+      <Text
+        style={
+          [
+            {
+              "fontSize": 12,
+            },
+            {
+              "color": "#555",
+            },
+          ]
+        }
+      >
+        Muhalefet
+      </Text>
+      <Text
+        style={
+          [
+            {
+              "fontSize": 12,
+            },
+            {
+              "textAlign": "right",
+            },
+            {
+              "color": "#555",
+            },
+          ]
+        }
+      >
+        Hükümete yakın
+      </Text>
+    </View>
+  </View>
+</View>
+`;
