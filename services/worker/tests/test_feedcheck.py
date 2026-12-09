@@ -9,6 +9,11 @@ FIXTURES = Path(__file__).parent / "fixtures"
 EMPTY_RSS = b'<?xml version="1.0"?><rss version="2.0"><channel><title>x</title></channel></rss>'
 
 
+async def public_resolve(host: str, port: int) -> list[str]:
+    """Fake DNS: the *.example hosts have no real records."""
+    return ["93.184.216.34"]
+
+
 def handler(request: httpx.Request) -> httpx.Response:
     url = str(request.url)
     if url.endswith("/robots.txt"):
@@ -25,7 +30,7 @@ def handler(request: httpx.Request) -> httpx.Response:
 async def test_reports_items_per_feed_and_flags_dead_or_empty_ones() -> None:
     entries = load_sources(FIXTURES / "sources" / "xx.yaml")
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    checks = {c.name: c for c in await check_feeds(entries, client)}
+    checks = {c.name: c for c in await check_feeds(entries, client, public_resolve)}
 
     assert (checks["Example News"].status, checks["Example News"].items) == (FetchStatus.OK, 2)
     turkish = checks["Örnek Haber"]
@@ -51,7 +56,7 @@ async def test_robots_disallow_counts_as_failure() -> None:
 
     entries = load_sources(FIXTURES / "sources" / "xx.yaml")[:2]
     client = httpx.AsyncClient(transport=httpx.MockTransport(blocked))
-    checks = await check_feeds(entries, client)
+    checks = await check_feeds(entries, client, public_resolve)
 
     assert [c.status for c in checks] == [FetchStatus.BLOCKED_BY_ROBOTS] * 2
     assert not any(c.ok for c in checks)

@@ -10,6 +10,10 @@
   URLs. robots.txt redirects are followed as RFC 9309 asks; more hops, or a bad
   target, block the fetch like an unreachable robots.txt. Each feed redirect hop is
   checked against the robots.txt of its own origin before it is requested.
+- Every request, on every redirect hop, first goes through
+  `netguard.check_public_url`. A feed hop to a non-public address is not requested
+  and is recorded as a network error; a robots.txt hop to one counts as an
+  unreachable robots.txt, so the fetch is blocked.
 - A feed that only moved permanently (every hop a 301 or 308) and then answered
   successfully gets its `feed_url` updated to the final URL, unless another source
   already polls that URL. Temporary redirects (302, 303, 307) leave it alone.
@@ -33,6 +37,7 @@ import feedparser
 import httpx
 
 from worker import __version__
+from worker.netguard import BlockedURL, Resolver, check_public_url, system_resolver
 
 log = logging.getLogger(__name__)
 
@@ -298,7 +303,9 @@ class FeedFetcher:
         user_agent: str = USER_AGENT,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         max_concurrency: int = DEFAULT_CONCURRENCY,
+        resolve: Resolver = system_resolver,
     ) -> None:
+        """`resolve` looks up host addresses for the public-address check (see `netguard`)."""
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
         self.client = client
@@ -306,6 +313,7 @@ class FeedFetcher:
         self.user_agent = user_agent
         self.clock = clock
         self.max_concurrency = max_concurrency
+        self.resolve = resolve
         self._robots: dict[str, tuple[datetime, RobotFileParser]] = {}
 
     async def fetch_due(self, sources: Iterable[Source]) -> list[FetchResult]:
@@ -360,6 +368,9 @@ class FeedFetcher:
             status, error = FetchStatus.ROBOTS_UNAVAILABLE, str(e)
         except _BadRedirect as e:
             status, error = FetchStatus.HTTP_ERROR, str(e)
+        except BlockedURL as e:
+            log.warning("not fetching feed of source %s: %s", source.id, e)
+            status, error = FetchStatus.NETWORK_ERROR, f"blocked: {e}"
         except httpx.TimeoutException as e:
             status, error = FetchStatus.TIMEOUT, repr(e)
         except httpx.HTTPError as e:
@@ -406,11 +417,16 @@ class FeedFetcher:
     ) -> tuple[httpx.Response | None, str | None]:
         """GET a feed, following redirects; no response if robots.txt disallows any hop.
 
+        Raises `BlockedURL`, before anything is requested from it, for a hop whose
+        host has a non-public address.
+
         Also returns the final URL when every hop was a permanent redirect (the feed
         has moved), else None.
         """
         moved_to, permanent = None, True
         for _ in range(MAX_REDIRECTS + 1):
+            # Before robots.txt too: loading it is a request to the same host.
+            await check_public_url(url, self.resolve)
             if not await self._allowed(url, now):
                 return None, None
             # The shared client may follow redirects itself; that would skip robots.txt.
@@ -452,10 +468,13 @@ class FeedFetcher:
         url = f"{origin}/robots.txt"
         for _ in range(MAX_REDIRECTS + 1):
             try:
+                await check_public_url(url, self.resolve)
                 response = await self.client.get(
                     url, headers={"User-Agent": self.user_agent}, follow_redirects=False
                 )
                 target = _redirect_target(response)
+            except BlockedURL as e:
+                raise _RobotsUnavailable(f"robots.txt: {e}") from e
             except httpx.HTTPError as e:
                 raise _RobotsUnavailable(f"robots.txt: {e!r}") from e
             except _BadRedirect as e:
