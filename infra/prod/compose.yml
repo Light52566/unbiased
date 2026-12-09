@@ -61,6 +61,10 @@ services:
     environment:
       DATABASE_URL: postgresql://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
       REDIS_URL: redis://redis:6379
+    volumes:
+      # HF_HOME in the worker image. BGE-M3 (~2 GB) downloads here once; the volume keeps
+      # it across deploys and restarts. Clear it with `docker volume rm unbiased_hf-cache`.
+      - hf-cache:/home/worker/.cache/huggingface
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
@@ -104,3 +108,4 @@ volumes:
   redisdata:
   caddy_data:
   caddy_config:
+  hf-cache:
