@@ -7,6 +7,9 @@
 #   scripts/board.sh field <issue-or-pr-url> <Field> <Option>   set any single-select field
 #   scripts/board.sh setid <item-id> <Field> <Option>  set a field on a known item, no item lookup
 #   scripts/board.sh board                             print the project id and fields (fills BOARD_CACHE)
+#   scripts/board.sh archive <issue-or-pr-url>         archive its card, so it leaves the board
+#   scripts/board.sh restore <issue-or-pr-url> <Status>  unarchive its card, then set Status
+#   scripts/board.sh prune                             archive every card whose issue or PR is closed
 #
 # Env: PROJECT_OWNER (default: repo owner), PROJECT_NUMBER (required),
 #      GH_TOKEN with `project` scope (classic PAT) when run in Actions,
@@ -85,6 +88,32 @@ set_field() { # <item-id> <field-name> <option-name>
     }' >/dev/null
 }
 
+project_mutation() { # <mutation name> <item-id>: archive or unarchive one card
+  gh_or_die "could not $1 $2" api graphql -f project="$(board_json | jq -r .id)" -f item="$2" -f query="
+    mutation(\$project: ID!, \$item: ID!) {
+      $1(input: {projectId: \$project, itemId: \$item}) { clientMutationId }
+    }" >/dev/null
+}
+
+closed_items() { # ids of cards whose issue or PR is closed or merged, 100 per GraphQL page
+  local project cursor="" page
+  project=$(board_json | jq -r .id)
+  while :; do
+    page=$(gh_or_die "could not list board items" api graphql -f project="$project" -f cursor="$cursor" -f query='
+      query($project: ID!, $cursor: String) {
+        node(id: $project) { ... on ProjectV2 {
+          items(first: 100, after: $cursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes { id isArchived content { ... on Issue { state } ... on PullRequest { state } } }
+          }
+        } }
+      }' --jq '.data.node.items')
+    jq -r '.nodes[] | select(.isArchived | not) | select(.content.state == "CLOSED" or .content.state == "MERGED") | .id' <<<"$page"
+    [ "$(jq -r .pageInfo.hasNextPage <<<"$page")" = true ] || break
+    cursor=$(jq -r .pageInfo.endCursor <<<"$page")
+  done
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
   add)   item_id "$1" >/dev/null ;;
@@ -92,5 +121,11 @@ case "$cmd" in
   setid) set_field "$1" "$2" "$3" ;;   # <item-id> <Field> <Option>: no item lookup
   board) board_json ;;                 # print (and cache) the project id and fields
   field) item=$(item_id "$1"); set_field "$item" "$2" "$3" ;;
-  *) sed -n '3,16p' "$0"; exit 1 ;;
+  archive) item=$(item_id "$1"); project_mutation archiveProjectV2Item "$item" ;;
+  restore) item=$(item_id "$1"); project_mutation unarchiveProjectV2Item "$item"; set_field "$item" Status "$2" ;;
+  prune)
+    n=0; items=$(closed_items)  # assigned first so a failed lookup stops the script
+    for item in $items; do project_mutation archiveProjectV2Item "$item"; n=$((n + 1)); done
+    echo "archived $n closed cards" ;;
+  *) sed -n '3,19p' "$0"; exit 1 ;;
 esac

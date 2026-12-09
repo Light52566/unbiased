@@ -4,7 +4,10 @@
 #   issue labelled ready / milestone 0 -> Status = Ready
 #   issue assigned or labelled agent:implement -> In progress
 #   PR opened / ready       -> linked issues -> In review
-#   issue closed / PR merged -> Done
+#   issue closed            -> Done, then archived (it leaves the board)
+#   issue reopened          -> unarchived, Backlog
+#   PR closed               -> PR card archived; if merged, its issues -> Done, archived
+#   workflow_dispatch       -> archive every card whose issue or PR is already closed
 # Needs the PROJECT_TOKEN secret (classic PAT with `repo` + `project` scopes) and
 # the PROJECT_NUMBER repository variable. Skips itself until both exist.
 name: Project board sync
@@ -14,6 +17,7 @@ on:
     types: [opened, reopened, closed, assigned, labeled, milestoned]
   pull_request:
     types: [opened, ready_for_review, reopened, closed]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -49,8 +53,10 @@ jobs:
           LABEL: ${{ github.event.label.name }}
         run: |
           case "$ACTION" in
-            opened|reopened) ./scripts/board.sh set "$URL" Backlog ;;
-            closed)          ./scripts/board.sh set "$URL" Done ;;
+            opened)          ./scripts/board.sh set "$URL" Backlog ;;
+            reopened)        ./scripts/board.sh restore "$URL" Backlog ;;
+            closed)          ./scripts/board.sh set "$URL" Done
+                             ./scripts/board.sh archive "$URL" ;;
             assigned)        ./scripts/board.sh set "$URL" "In progress" ;;
             labeled)
               case "$LABEL" in
@@ -69,12 +75,22 @@ jobs:
           NUMBER: ${{ github.event.pull_request.number }}
         run: |
           if [ "$ACTION" = closed ]; then
-            [ "$MERGED" = true ] && status=Done || exit 0
+            ./scripts/board.sh archive "$URL"
+            [ "$MERGED" = true ] || exit 0
           else
-            status="In review"
+            ./scripts/board.sh set "$URL" "In review"
           fi
-          ./scripts/board.sh set "$URL" "$status"
-          # Move the issues this PR closes.
+          # Move the issues this PR closes. A closed issue stays off the board, so a
+          # duplicate PR for work that is already done doesn't bring its card back.
           gh api "repos/$REPO/pulls/$NUMBER" --jq .body | grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' | grep -oE '[0-9]+' | sort -u | while read -r n; do
-            ./scripts/board.sh set "https://github.com/$REPO/issues/$n" "$status"
+            issue="https://github.com/$REPO/issues/$n"
+            if [ "$ACTION" = closed ]; then
+              ./scripts/board.sh set "$issue" Done
+              ./scripts/board.sh archive "$issue"
+            elif [ "$(gh api "repos/$REPO/issues/$n" --jq .state)" = open ]; then
+              ./scripts/board.sh set "$issue" "In review"
+            fi
           done
+      - name: Clear closed cards
+        if: steps.gate.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
+        run: ./scripts/board.sh prune
