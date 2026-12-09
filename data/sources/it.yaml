@@ -56,3 +56,39 @@ sources:
     country: IT
     language: it
     owner: Angelucci family
+  # PROBE
+  - name: P15
+    homepage: https://www.ilgiornale.it/?p=15
+    feed_url: https://www.ilgiornale.it/feed/rss
+    kind: newspaper
+    country: IT
+    language: it
+    owner: null
+  - name: P16
+    homepage: https://www.ilgiornale.it/?p=16
+    feed_url: https://www.ilgiornale.it/rss.xml
+    kind: newspaper
+    country: IT
+    language: it
+    owner: null
+  - name: P17
+    homepage: https://www.ilgiornale.it/?p=17
+    feed_url: https://www.ilgiornale.it/sitemap/news.xml
+    kind: newspaper
+    country: IT
+    language: it
+    owner: null
+  - name: P18
+    homepage: https://www.ilgiornale.it/?p=18
+    feed_url: https://www.ilgiornale.it/sitemap-news.xml
+    kind: newspaper
+    country: IT
+    language: it
+    owner: null
+  - name: P19
+    homepage: https://www.ilgiornale.it/?p=19
+    feed_url: https://www.ilgiornale.it/feed.rss
+    kind: newspaper
+    country: IT
+    language: it
+    owner: null

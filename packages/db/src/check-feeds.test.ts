@@ -5,6 +5,7 @@ import {
   MAX_BODY_BYTES,
   checkFeed,
   classify,
+  hasItems,
   looksLikeFeed,
   mapPool,
   readHead,
@@ -47,6 +48,20 @@ describe('looksLikeFeed', () => {
   });
 });
 
+describe('hasItems', () => {
+  it('finds RSS items, Atom entries and sitemap urls', () => {
+    assert.equal(hasItems(turkishRss), true);
+    assert.equal(hasItems(atom.replace('</feed>', '<entry><title>Wahl</title></entry></feed>')), true);
+    assert.equal(hasItems('<urlset><url><loc>https://elpais.com/a</loc></url></urlset>'), true);
+    assert.equal(hasItems('<sitemapindex><sitemap><loc>https://x/1</loc></sitemap>'), true);
+  });
+  it('does not mistake the urlset or sitemapindex root for an item', () => {
+    assert.equal(hasItems(atom), false);
+    assert.equal(hasItems('<urlset xmlns="x"></urlset>'), false);
+    assert.equal(hasItems('<sitemapindex xmlns="x"></sitemapindex>'), false);
+  });
+});
+
 describe('classify', () => {
   const url = 'https://ornek.com.tr/rss';
   it('ok when the feed answers directly', () => {
@@ -67,6 +82,15 @@ describe('classify', () => {
   });
   it('not_a_feed for an HTML page', () => {
     assert.equal(classify(url, { status: 200, url, body: html }).status, 'not_a_feed');
+  });
+  it('empty for a feed with no items or entries', () => {
+    const emptyRss = turkishRss.replace(/<item>.*<\/item>/, '');
+    assert.deepEqual(classify(url, { status: 200, url, body: emptyRss }), {
+      status: 'empty',
+      detail: 'HTTP 200',
+      finalUrl: null,
+    });
+    assert.equal(classify(url, { status: 200, url, body: atom }).status, 'empty');
   });
   it('failed for a non-2xx answer', () => {
     assert.deepEqual(classify(url, { status: 404, url, body: html }), {
@@ -229,7 +253,7 @@ describe('renderTable', () => {
         finalUrl: null,
       },
     ]);
-    assert.match(table, /failed: 1, not_a_feed: 0, redirected: 0, ok: 1/);
+    assert.match(table, /failed: 1, not_a_feed: 0, empty: 0, redirected: 0, ok: 1/);
     const rows = table.split('\n').filter((l) => l.startsWith('| failed') || l.startsWith('| ok'));
     assert.deepEqual(
       rows.map((r) => r.split(' | ')[0]),

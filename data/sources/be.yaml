@@ -41,3 +41,67 @@ sources:
     country: BE
     language: en
     owner: Brussels Times (independent)
+  # PROBE
+  - name: P1
+    homepage: https://www.euractiv.com/?p=1
+    feed_url: https://www.euractiv.com/rss/
+    kind: digital
+    country: BE
+    language: en
+    owner: null
+  - name: P2
+    homepage: https://www.euractiv.com/?p=2
+    feed_url: https://www.euractiv.com/sections/politics/feed/
+    kind: digital
+    country: BE
+    language: en
+    owner: null
+  - name: P3
+    homepage: https://www.euractiv.com/?p=3
+    feed_url: https://www.euractiv.com/sitemap-news.xml
+    kind: digital
+    country: BE
+    language: en
+    owner: null
+  - name: P4
+    homepage: https://www.euractiv.com/?p=4
+    feed_url: https://www.euractiv.com/news-sitemap.xml
+    kind: digital
+    country: BE
+    language: en
+    owner: null
+  - name: P5
+    homepage: https://www.brusselstimes.com/?p=5
+    feed_url: https://www.brusselstimes.com/rss
+    kind: digital
+    country: BE
+    language: en
+    owner: null
+  - name: P6
+    homepage: https://www.brusselstimes.com/?p=6
+    feed_url: https://www.brusselstimes.com/feed/
+    kind: digital
+    country: BE
+    language: en
+    owner: null
+  - name: P7
+    homepage: https://www.brusselstimes.com/?p=7
+    feed_url: https://www.brusselstimes.com/sitemap-news.xml
+    kind: digital
+    country: BE
+    language: en
+    owner: null
+  - name: P8
+    homepage: https://www.brusselstimes.com/?p=8
+    feed_url: https://www.brusselstimes.com/news-sitemap.xml
+    kind: digital
+    country: BE
+    language: en
+    owner: null
+  - name: P9
+    homepage: https://www.brusselstimes.com/?p=9
+    feed_url: https://www.brusselstimes.com/rss.xml
+    kind: digital
+    country: BE
+    language: en
+    owner: null

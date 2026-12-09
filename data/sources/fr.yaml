@@ -73,3 +73,32 @@ sources:
     country: FR
     language: fr
     owner: Groupe Dassault
+  # PROBE
+  - name: P11
+    homepage: https://www.lepoint.fr/?p=11
+    feed_url: https://www.lepoint.fr/24h-infos/rss.xml
+    kind: magazine
+    country: FR
+    language: fr
+    owner: null
+  - name: P12
+    homepage: https://www.lepoint.fr/?p=12
+    feed_url: https://www.lepoint.fr/politique/rss.xml
+    kind: magazine
+    country: FR
+    language: fr
+    owner: null
+  - name: P13
+    homepage: https://www.lepoint.fr/?p=13
+    feed_url: https://www.lepoint.fr/sitemap-news.xml
+    kind: magazine
+    country: FR
+    language: fr
+    owner: null
+  - name: P14
+    homepage: https://www.lepoint.fr/?p=14
+    feed_url: https://www.lepoint.fr/rss/
+    kind: magazine
+    country: FR
+    language: fr
+    owner: null
