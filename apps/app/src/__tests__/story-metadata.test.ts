@@ -5,7 +5,12 @@ import type { Metadata } from 'expo-router/server';
 import type { ReactNode } from 'react';
 
 import { generateMetadata } from '@/app/story/[id]';
-import { genericMetadata, loadStoryMetadata, storyMetadata } from '@/story/metadata';
+import {
+  genericMetadata,
+  loadStoryMetadata,
+  StoryMetadataCache,
+  storyMetadata,
+} from '@/story/metadata';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const API = 'http://api:3000';
@@ -131,6 +136,87 @@ describe('loadStoryMetadata', () => {
       genericMetadata,
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('loadStoryMetadata with a cache', () => {
+  function setup(options: { ttlMs?: number; failureTtlMs?: number; maxEntries?: number } = {}) {
+    let time = 0;
+    const clock = {
+      advance: (ms: number) => {
+        time += ms;
+      },
+    };
+    const cache = new StoryMetadataCache({ ...options, now: () => time });
+    return { cache, clock };
+  }
+
+  it('makes one API call for repeated requests within the TTL', async () => {
+    const { cache, clock } = setup({ ttlMs: 1000 });
+    const fetchMock = jest.fn(async () => json(turkish));
+    const first = await loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache });
+    clock.advance(999);
+    const second = await loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(first).toEqual(storyMetadata(turkish));
+    expect(second).toBe(first);
+  });
+
+  it('shares one API call between concurrent requests', async () => {
+    const { cache } = setup();
+    const fetchMock = jest.fn(async () => json(turkish));
+    const results = await Promise.all([
+      loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache }),
+      loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache }),
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(results[1]).toBe(results[0]);
+  });
+
+  it('calls the API again once the TTL has passed', async () => {
+    const { cache, clock } = setup({ ttlMs: 1000 });
+    const fetchMock = jest.fn(async () => json(turkish));
+    await loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache });
+    clock.advance(1000);
+    await loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a failure only for the short failure TTL', async () => {
+    const { cache, clock } = setup({ ttlMs: 60_000, failureTtlMs: 100 });
+    const fetchMock = jest
+      .fn<Promise<Response>, []>()
+      .mockResolvedValueOnce(json({ error: 'internal' }, 500))
+      .mockResolvedValue(json(turkish));
+    expect(await loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache })).toBe(
+      genericMetadata,
+    );
+    clock.advance(50);
+    expect(await loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache })).toBe(
+      genericMetadata,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    clock.advance(50);
+    expect(await loadStoryMetadata(ID, { apiUrl: API, fetch: fetchMock, cache })).toEqual(
+      storyMetadata(turkish),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops the least recently used id beyond maxEntries', async () => {
+    const { cache } = setup({ maxEntries: 2 });
+    const fetchMock = jest.fn(async () => json(turkish));
+    const load = (id: string) => loadStoryMetadata(id, { apiUrl: API, fetch: fetchMock, cache });
+    await load('a');
+    await load('b');
+    await load('a'); // hit: 'a' becomes most recent
+    await load('c'); // evicts 'b'
+    expect(cache.size).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await load('a');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await load('b');
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
 
