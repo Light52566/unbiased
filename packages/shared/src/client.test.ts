@@ -80,6 +80,7 @@ describe('createApiClient().getArticle', () => {
       name: 'Örnek Haber',
       url: 'https://example.com.tr/',
     },
+    scores: [],
   };
 
   test('calls /articles/{id} under the base URL and returns the parsed article', async () => {

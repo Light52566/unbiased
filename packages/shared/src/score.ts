@@ -96,3 +96,56 @@ export const SCORE_ERROR_CODES = [
 ] as const;
 export const ScoreErrorCodeSchema = z.enum(SCORE_ERROR_CODES);
 export type ScoreErrorCode = z.infer<typeof ScoreErrorCodeSchema>;
+
+/**
+ * Where an article sits among its peers, as i18n keys for percentile bands
+ * (<20 much_lower, <40 lower, 40 to 60 similar, >60 higher, >80 much_higher).
+ */
+export const PERCENTILE_LABELS = [
+  'much_lower',
+  'lower',
+  'similar',
+  'higher',
+  'much_higher',
+] as const;
+export const PercentileLabelSchema = z.enum(PERCENTILE_LABELS);
+export type PercentileLabel = z.infer<typeof PercentileLabelSchema>;
+
+/** An article's score relative to one set of peer articles (same axis, same scorer version). */
+export const RelativeScoreSchema = z.object({
+  /** Article score minus the peer median, -2 to 2. */
+  relative: z.number().min(-2).max(2),
+  /** Median of the peer scores. */
+  median: AxisValueSchema,
+  /** Share of peers below the article, ties counted as half, 0 to 100. */
+  percentile: z.int().min(0).max(100),
+  label: PercentileLabelSchema,
+  /** How many peers the figures are based on. */
+  peerCount: z.int().positive(),
+});
+export type RelativeScore = z.infer<typeof RelativeScoreSchema>;
+
+/**
+ * One axis of an article's global (blended) score. Score fields are null when the article has
+ * no blend score on this axis; each relative value is null when its peer set is empty.
+ */
+export const ArticleAxisScoreSchema = z.object({
+  axis: AxisIdSchema,
+  score: AxisValueSchema.nullable(),
+  confidence: z.number().min(0).max(1).nullable(),
+  /** Uncertainty band: one sigma around the score, clipped to the axis. */
+  low: AxisValueSchema.nullable(),
+  high: AxisValueSchema.nullable(),
+  /** Blend version, e.g. "blend@1.0.0+3f2a9c1b7d4e"; peers are compared on the same one. */
+  scorerVersion: z.string().min(1).nullable(),
+  calibrated: z.boolean().nullable(),
+  relative: z.object({
+    /** Other articles in the same event. */
+    event: RelativeScoreSchema.nullable(),
+    /** Other articles matching the reader's feed filter; null when no filter was given. */
+    feed: RelativeScoreSchema.nullable(),
+    /** Other articles from the same source in the 90 days up to this one. */
+    outlet: RelativeScoreSchema.nullable(),
+  }),
+});
+export type ArticleAxisScore = z.infer<typeof ArticleAxisScoreSchema>;

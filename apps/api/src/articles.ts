@@ -1,13 +1,22 @@
 import { z } from '@hono/zod-openapi';
 import {
   ArticleDetailSchema as SharedArticleDetailSchema,
+  AXIS_IDS,
+  type ArticleAxisScore,
   type ArticleDetail,
+  type AxisId,
 } from '@unbiased/shared';
 
+import { uncertaintyBand } from './band.js';
 import type { Sql } from './db.js';
+import { feedConditions, FeedQuerySchema, type FeedFilter } from './feed.js';
+import { relativeScores, type PeerSets } from './relative.js';
 
-/** Reads one article with its source; undefined when no article has this id. */
-export type GetArticle = (id: string) => Promise<ArticleDetail | undefined>;
+/**
+ * Reads one article with its source and scores; undefined when no article has this id.
+ * `feed` is the reader's feed filter, the peer set for `relative.feed`.
+ */
+export type GetArticle = (id: string, feed?: FeedFilter) => Promise<ArticleDetail | undefined>;
 
 export const ArticleParamsSchema = z.object({
   id: z.uuid().openapi({
@@ -16,7 +25,19 @@ export const ArticleParamsSchema = z.object({
   }),
 });
 
+/** The reader's feed filter, same params as GET /feed; omit them all and `relative.feed` is null. */
+export const ArticleQuerySchema = FeedQuerySchema.pick({
+  sourceIds: true,
+  countries: true,
+  languages: true,
+  from: true,
+  to: true,
+});
+
 export const ArticleDetailSchema = SharedArticleDetailSchema.openapi('ArticleDetail');
+
+/** Days of the same source's articles, up to this one, that make the outlet peer set. */
+export const OUTLET_WINDOW_DAYS = 90;
 
 interface ArticleRow {
   id: string;
@@ -31,9 +52,101 @@ interface ArticleRow {
   source_url: string;
 }
 
+interface BlendRow {
+  axis_id: AxisId;
+  scorer_version: string;
+  value: number;
+  confidence: number;
+  calibrated: boolean;
+}
+
+interface PeerRow {
+  peer_set: keyof PeerSets;
+  axis_id: AxisId;
+  value: number;
+}
+
+/** Latest blend row per axis (by created_at: blend versions carry a hash and do not sort). */
+function readBlends(sql: Sql, id: string) {
+  return sql<BlendRow[]>`
+    select distinct on (axis_id) axis_id, scorer_version, value, confidence, calibrated
+    from article_scores
+    where article_id = ${id}::uuid and scorer_version like 'blend@%'
+    order by axis_id, created_at desc, scorer_version desc
+  `;
+}
+
+/** Peer scores on the same axis and scorer version as `blends`, excluding the article itself. */
+function readPeers(sql: Sql, id: string, blends: readonly BlendRow[], feed?: FeedFilter) {
+  const sets = [
+    sql`select 'event'::text, other.article_id
+      from event_articles mine join event_articles other on other.event_id = mine.event_id
+      where mine.article_id = ${id}::uuid`,
+    sql`select 'outlet'::text, a.id
+      from articles me join articles a on a.source_id = me.source_id
+      where me.id = ${id}::uuid and a.published_at <= me.published_at
+        and a.published_at > me.published_at - make_interval(days => ${OUTLET_WINDOW_DAYS})`,
+  ];
+  const conditions = feed ? feedConditions(sql, feed) : [];
+  if (conditions.length > 0) {
+    sets.push(sql`select 'feed'::text, a.id from articles a where ${sql` and `.join(conditions)}`);
+  }
+  // distinct: an article in two of this article's events still counts once.
+  return sql<PeerRow[]>`
+    with mine (axis_id, scorer_version) as (
+      select * from unnest(${blends.map((b) => b.axis_id)}::text[],
+        ${blends.map((b) => b.scorer_version)}::text[])
+    ),
+    peers (peer_set, article_id) as (${sql` union all `.join(sets)})
+    select distinct p.peer_set, s.article_id, s.axis_id, s.value
+    from peers p
+    join article_scores s on s.article_id = p.article_id
+    join mine m on m.axis_id = s.axis_id and m.scorer_version = s.scorer_version
+    where p.article_id <> ${id}::uuid
+  `;
+}
+
+/** One entry per axis: the global score, its band and the three relative values, or nulls. */
+async function readScores(sql: Sql, id: string, feed?: FeedFilter): Promise<ArticleAxisScore[]> {
+  const blends = await readBlends(sql, id);
+  const peers = blends.length > 0 ? await readPeers(sql, id, blends, feed) : [];
+  return AXIS_IDS.map((axis) => {
+    const blend = blends.find((b) => b.axis_id === axis);
+    if (!blend) {
+      return {
+        axis,
+        score: null,
+        confidence: null,
+        low: null,
+        high: null,
+        scorerVersion: null,
+        calibrated: null,
+        relative: { event: null, feed: null, outlet: null },
+      };
+    }
+    const values = (set: keyof PeerSets) =>
+      peers.filter((p) => p.axis_id === axis && p.peer_set === set).map((p) => p.value);
+    const { low, high } = uncertaintyBand(blend.value, blend.confidence);
+    return {
+      axis,
+      score: blend.value,
+      confidence: blend.confidence,
+      low,
+      high,
+      scorerVersion: blend.scorer_version,
+      calibrated: blend.calibrated,
+      relative: relativeScores(blend.value, {
+        event: values('event'),
+        feed: values('feed'),
+        outlet: values('outlet'),
+      }),
+    };
+  });
+}
+
 /** Article lookup backed by Postgres. */
 export function makeGetArticle(sql: Sql): GetArticle {
-  return async (id) => {
+  return async (id, feed) => {
     const [row] = await sql<ArticleRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
         s.name as source_name, s.url as source_url
@@ -52,6 +165,7 @@ export function makeGetArticle(sql: Sql): GetArticle {
       country: row.country,
       publishedAt: row.published_at.toISOString(),
       source: { id: row.source_id, name: row.source_name, url: row.source_url },
+      scores: await readScores(sql, id, feed),
     };
   };
 }

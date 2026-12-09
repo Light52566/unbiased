@@ -101,7 +101,9 @@ const splitList = (value: string | undefined) =>
  * Turns query params into a FeedFilter, applying the shared Filter rules
  * (canonical codes, no empty lists, `from` not after `to`).
  */
-export function feedFilterFromParams(params: FeedQueryParams) {
+export function feedFilterFromParams(
+  params: Pick<FeedQueryParams, 'sourceIds' | 'countries' | 'languages' | 'from' | 'to'>,
+) {
   const raw: Record<string, unknown> = {};
   const sourceIds = splitList(params.sourceIds);
   const countries = splitList(params.countries);
