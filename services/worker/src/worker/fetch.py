@@ -326,9 +326,14 @@ class FeedFetcher:
 
         async def fetch_if_due(source: Source) -> FetchResult | None:
             async with limit:
-                state = None
                 try:
                     state = await self.store.get_state(source.id)
+                except Exception:
+                    # Without the real state a failure cannot be recorded: saving one
+                    # built from scratch would wipe its ETag and failure count.
+                    log.exception("could not load fetch state of source %s", source.id)
+                    return FetchResult(source.id, FetchStatus.UNEXPECTED_ERROR, 0, FetchState())
+                try:
                     if state and state.next_fetch_at and state.next_fetch_at > self.clock():
                         return None
                     return await self.fetch_source(source, state)
