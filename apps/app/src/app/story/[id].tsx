@@ -5,20 +5,25 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { isWebUrl, openStory } from '@/feed/openStory';
-import { loadStoryMetadata, storyMetadataCache } from '@/story/metadata';
-import { firstParam } from '@/story/params';
+import { genericMetadata, loadStoryMetadata, storyMetadataCache } from '@/story/metadata';
+import { firstParam, isStoryId } from '@/story/params';
 import { isNotFound, useArticle } from '@/story/useArticle';
 import { useTheme } from '@/theme/useTheme';
 
 /**
  * Link previews: the web server renders the `og:`/`twitter:` tags on each request,
  * because crawlers do not run JavaScript. `API_INTERNAL_URL` is only read on the server.
+ * An id that is not a UUID gets the generic tags without touching the API or the cache,
+ * so requests for random ids cannot evict real entries.
  */
-export const generateMetadata: GenerateMetadataFunction = (_request, params) =>
-  loadStoryMetadata(firstParam(params.id), {
+export const generateMetadata: GenerateMetadataFunction = async (_request, params) => {
+  const id = firstParam(params.id);
+  if (!isStoryId(id)) return genericMetadata;
+  return loadStoryMetadata(id, {
     apiUrl: process.env.API_INTERNAL_URL,
     cache: storyMetadataCache,
   });
+};
 
 export default function StoryScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();

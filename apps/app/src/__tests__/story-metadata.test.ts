@@ -10,6 +10,7 @@ import {
   loadStoryMetadata,
   StoryMetadataCache,
   storyMetadata,
+  storyMetadataCache,
 } from '@/story/metadata';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -235,5 +236,32 @@ describe('story route generateMetadata', () => {
     const metadata = await generateMetadata(undefined, { id: [ID, 'other'] });
     expect(fetchMock).toHaveBeenCalledWith(`${API}/articles/${ID}`, expect.anything());
     expect(metadata).toEqual(storyMetadata(turkish));
+  });
+
+  it.each([
+    ['a random word', 'robots.txt'],
+    ['a number', '12345'],
+    ['a uuid with extra text', `${ID}x`],
+    ['a path traversal', '../admin'],
+  ])('answers %s with the generic tags, no API call and no cache entry', async (_case, id) => {
+    process.env.API_INTERNAL_URL = API;
+    const fetchMock = jest.fn(async () => json(turkish));
+    globalThis.fetch = fetchMock;
+    const sizeBefore = storyMetadataCache.size;
+    expect(await generateMetadata(undefined, { id })).toBe(genericMetadata);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(storyMetadataCache.size).toBe(sizeBefore);
+  });
+
+  it('caches a valid id it has not seen before', async () => {
+    process.env.API_INTERNAL_URL = API;
+    const otherId = '33333333-3333-4333-8333-333333333333';
+    const fetchMock = jest.fn(async () => json({ ...turkish, id: otherId }));
+    globalThis.fetch = fetchMock;
+    const sizeBefore = storyMetadataCache.size;
+    const metadata = await generateMetadata(undefined, { id: otherId });
+    expect(fetchMock).toHaveBeenCalledWith(`${API}/articles/${otherId}`, expect.anything());
+    expect(metadata).toEqual(storyMetadata({ ...turkish, id: otherId }));
+    expect(storyMetadataCache.size).toBe(sizeBefore + 1);
   });
 });
