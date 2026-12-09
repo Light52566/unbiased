@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { ArticleDetailSchema, ArticleParamsSchema, type GetArticle } from './articles.js';
 import { AxisListSchema, type ListAxes } from './axes.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
+import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
 import type { SourceStore } from './sources/store.js';
@@ -39,10 +40,16 @@ export interface AppDeps {
   sourcesRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
   /** Browser origins allowed by CORS (exact match). Empty or omitted: no CORS headers. */
   corsOrigins?: readonly string[];
+  /** Worker that POST /score forwards to. Omit `workerUrl` and POST /score answers 503. */
+  score?: ScoreRouteDeps;
+  /** Per-client limit on POST /score. Defaults to 10 per minute by socket address. */
+  scoreRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
 export const DEFAULT_SOURCES_RATE_WINDOW_MS = 60_000;
+export const DEFAULT_SCORE_RATE_LIMIT = 10;
+export const DEFAULT_SCORE_RATE_WINDOW_MS = 60_000;
 
 export const ErrorSchema = z
   .object({
@@ -257,6 +264,15 @@ export function createApp(deps: AppDeps) {
     fetchPage: deps.fetchPage ?? createSafeFetcher(),
     discoveryDeadlineMs: deps.discoveryDeadlineMs,
   });
+
+  // Each POST /score makes paid LLM calls in the worker, so it is rate limited per client.
+  const limitScore = rateLimit({
+    limit: deps.scoreRateLimit?.limit ?? DEFAULT_SCORE_RATE_LIMIT,
+    windowMs: deps.scoreRateLimit?.windowMs ?? DEFAULT_SCORE_RATE_WINDOW_MS,
+    clientKey: deps.scoreRateLimit?.clientKey ?? clientAddress(false),
+  });
+  app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScore(c, next) : next()));
+  registerScoreRoute(app, deps.score ?? {});
 
   app.doc31('/openapi.json', OPENAPI_CONFIG);
 

@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { ArticleSchema, AxisSchema, ScoreSchema, SourceSchema } from './index.ts';
+import {
+  ArticleSchema,
+  AxisSchema,
+  ScoreSchema,
+  ScoreSnippetRequestSchema,
+  ScoreSnippetResponseSchema,
+  SourceSchema,
+} from './index.ts';
 
 const SOURCE_ID = '3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f';
 const ARTICLE_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -92,6 +99,37 @@ describe('Score', () => {
   test('evidence spans need end > start', () => {
     const bad = { ...score, evidence: [{ start: 5, end: 5, quote: 'x' }] };
     assert.equal(ScoreSchema.safeParse(bad).success, false);
+  });
+});
+
+describe('Score snippet', () => {
+  test('accepts a Turkish snippet with country and language', () => {
+    const req = { text: 'Merkez Bankası faiz kararını açıkladı.', country: 'TR', language: 'tr' };
+    assert.deepEqual(ScoreSnippetRequestSchema.parse(req), req);
+    assert.ok(ScoreSnippetRequestSchema.parse({ text: 'x' }));
+  });
+
+  test('rejects blank, too long and unknown fields', () => {
+    for (const body of [{ text: ' ' }, { text: 'a'.repeat(20_001) }, { text: 'x', foo: 1 }]) {
+      assert.equal(ScoreSnippetRequestSchema.safeParse(body).success, false);
+    }
+  });
+
+  test('response bands stay on the axis', () => {
+    const axisScore = {
+      axis: 'economic',
+      score: 0.2,
+      confidence: 0.5,
+      low: -0.1,
+      high: 0.5,
+      evidence: [],
+      scorerVersion: 'llm-rubric@1.0.0',
+      calibrated: false,
+    };
+    const res = { language: 'tr', country: 'ZZ', words: 5, scores: [axisScore] };
+    assert.deepEqual(ScoreSnippetResponseSchema.parse(res), res);
+    const off = { ...res, scores: [{ ...axisScore, high: 1.2 }] };
+    assert.equal(ScoreSnippetResponseSchema.safeParse(off).success, false);
   });
 });
 

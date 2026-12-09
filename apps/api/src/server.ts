@@ -24,6 +24,12 @@ const app = createApp({
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
   },
   corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
+  score: { workerUrl: process.env.WORKER_URL || undefined },
+  scoreRateLimit: {
+    limit: envInt(process.env.SCORE_RATE_LIMIT, 10),
+    windowMs: envInt(process.env.SCORE_RATE_WINDOW_SECONDS, 60) * 1000,
+    clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
+  },
 });
 const port = Number(process.env.PORT ?? 3000);
 
