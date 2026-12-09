@@ -10,7 +10,7 @@ import pytest
 
 from worker.fetch import FeedFetcher, FetchStatus, MemoryFetchStore, Source
 from worker.netguard import Resolver
-from worker.sitemap import is_sitemap, parse_sitemap
+from worker.sitemap import MAX_SITEMAP_BYTES, SitemapTooLarge, is_sitemap, parse_sitemap
 
 FEEDS = Path(__file__).parent / "fixtures" / "feeds"
 NOW = datetime(2026, 12, 7, 20, 0, tzinfo=UTC)
@@ -163,3 +163,59 @@ async def test_child_redirect_to_private_address_is_blocked() -> None:
 
     assert (result.status, result.new_items) == (FetchStatus.OK, 1)
     assert all(r.url.host != "10.0.0.5" for r in server.requests)
+
+
+def oversized(name: str) -> bytes:
+    """A real sitemap fixture padded past `MAX_SITEMAP_BYTES` with trailing whitespace."""
+    body = (FEEDS / name).read_bytes()
+    return body + b" " * (MAX_SITEMAP_BYTES + 1 - len(body))
+
+
+def test_oversized_sitemap_is_refused_before_parsing() -> None:
+    with pytest.raises(SitemapTooLarge, match="over"):
+        parse_sitemap(oversized("tr_news_sitemap.xml"))
+
+
+async def test_oversized_child_is_skipped_with_its_reason() -> None:
+    body = oversized("tr_news_sitemap.xml")
+    server = index_server({CHILD_100: lambda r: httpx.Response(200, content=body)})
+    store = MemoryFetchStore()
+    result = await fetcher(server, store).fetch_source(WIRE)
+
+    assert (result.status, result.new_items) == (FetchStatus.OK, 2)
+    assert not any(item.language == "tr" for item in store.items.values())
+    skipped = dict(s.split(": ", 1) for s in result.skipped_sitemaps)
+    assert f"over {MAX_SITEMAP_BYTES}" in skipped[CHILD_100]
+
+
+async def test_oversized_top_level_sitemap_is_a_parse_error() -> None:
+    body = oversized("tr_news_sitemap.xml")
+    source = Source(id="aa", feed_url=CHILD_100, country="TR", language="tr")
+    server = index_server({CHILD_100: lambda r: httpx.Response(200, content=body)})
+    store = MemoryFetchStore()
+    result = await fetcher(server, store).fetch_source(source)
+
+    assert result.status is FetchStatus.PARSE_ERROR
+    assert f"over {MAX_SITEMAP_BYTES}" in (result.state.last_error or "")
+    assert store.items == {}
+
+
+async def test_partly_failed_index_lists_skipped_children_in_result() -> None:
+    server = index_server({CHILD_0: lambda r: httpx.Response(503)})
+    store = MemoryFetchStore()
+    result = await fetcher(server, store).fetch_source(WIRE)
+
+    # The Turkish child is still read; the failing and off-host children are reported.
+    assert (result.status, result.new_items) == (FetchStatus.OK, 1)
+    skipped = dict(s.split(": ", 1) for s in result.skipped_sitemaps)
+    assert set(skipped) == {CHILD_0, ELSEWHERE}
+    assert "503" in skipped[CHILD_0]
+    assert "host" in skipped[ELSEWHERE]
+
+
+async def test_feed_and_fully_read_sitemap_report_nothing_skipped() -> None:
+    source = Source(id="ap", feed_url=CHILD_0, country="US", language="en")
+    result = await fetcher(index_server(), MemoryFetchStore()).fetch_source(source)
+
+    assert result.status is FetchStatus.OK
+    assert result.skipped_sitemaps == ()

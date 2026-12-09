@@ -3,7 +3,9 @@
 - A `feed_url` may also be a Google News sitemap or sitemap index, for outlets with
   no public feed (AP, Reuters; #131). See `worker.sitemap`. Child sitemaps listed
   in an index must be on the index's host and pass robots.txt and the
-  private-address guard (`worker.netguard`) on every hop.
+  private-address guard (`worker.netguard`) on every hop. Sitemaps over
+  `sitemap.MAX_SITEMAP_BYTES` are not parsed. Children that cannot be read are
+  skipped and listed, with the reason, in `FetchResult.skipped_sitemaps`.
 
 - Each source is polled every 15 to 60 minutes (its `interval_minutes`, clamped).
 - Requests are conditional (ETag / Last-Modified), so unchanged feeds cost a 304.
@@ -128,6 +130,8 @@ class FetchResult:
     state: FetchState
     #: The source's new `feed_url` when this fetch found it had moved permanently.
     moved_to: str | None = None
+    #: Child sitemaps of an index that were skipped, as "url: reason".
+    skipped_sitemaps: tuple[str, ...] = ()
 
 
 class FetchStore(Protocol):
@@ -366,7 +370,7 @@ class FeedFetcher:
         state = state or await self.store.get_state(source.id) or FetchState()
         now = self.clock()
         status, http_status, error, new_items = FetchStatus.OK, None, None, 0
-        moved_to = None
+        moved_to, skipped = None, ()
         try:
             response, moved_to = await self._get_feed(source.feed_url, self._headers(state), now)
             if response is None:
@@ -376,7 +380,7 @@ class FeedFetcher:
                 if response.status_code == 304:
                     status = FetchStatus.NOT_MODIFIED
                 elif response.is_success:
-                    items = await self._parse(response, source, now)
+                    items, skipped = await self._parse(response, source, now)
                     new_items = await self.store.add_items(items)
                     state = replace(
                         state,
@@ -405,14 +409,15 @@ class FeedFetcher:
             moved_to = await self._move_feed(source, moved_to)
         else:
             moved_to = None
-        return FetchResult(source.id, status, new_items, state, moved_to)
+        return FetchResult(source.id, status, new_items, state, moved_to, skipped)
 
     async def _parse(
         self, response: httpx.Response, source: Source, now: datetime
-    ) -> list[RawItem]:
-        """Items of a feed, news sitemap or sitemap index (whose children are fetched)."""
+    ) -> tuple[list[RawItem], tuple[str, ...]]:
+        """Items of a feed, news sitemap or sitemap index (whose children are fetched),
+        and the child sitemaps skipped, as "url: reason"."""
         if not sitemap.is_sitemap(response.content):
-            return parse_feed(response.content, source, now)
+            return parse_feed(response.content, source, now), ()
         parsed = sitemap.parse_sitemap(response.content)
         entries, errors = list(parsed.entries), []
         for child in parsed.children:
@@ -423,7 +428,7 @@ class FeedFetcher:
                 errors.append(f"{child}: {e}")
         if parsed.children and len(errors) == len(parsed.children):
             raise ValueError(f"no child sitemap could be read; first: {errors[0]}")
-        return [
+        items = [
             RawItem(
                 source_id=source.id,
                 guid=e.url,
@@ -436,6 +441,7 @@ class FeedFetcher:
             )
             for e in entries
         ]
+        return items, tuple(errors)
 
     async def _child_sitemap(
         self, url: str, index_url: httpx.URL, now: datetime

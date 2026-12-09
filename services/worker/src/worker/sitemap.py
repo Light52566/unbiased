@@ -15,6 +15,9 @@ SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 NEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
 #: Child sitemaps read from one index; news indexes list the newest first.
 MAX_CHILD_SITEMAPS = 3
+#: Largest sitemap body parsed. A news sitemap holds at most 1,000 URLs, well under
+#: this; anything bigger is refused before the XML parser loads it.
+MAX_SITEMAP_BYTES = 10 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,10 @@ class Sitemap:
     entries: list[SitemapEntry] = field(default_factory=list)
     #: Child sitemap URLs, when the document is a sitemap index.
     children: list[str] = field(default_factory=list)
+
+
+class SitemapTooLarge(ValueError):
+    """The sitemap body is over `MAX_SITEMAP_BYTES`."""
 
 
 def is_sitemap(body: bytes) -> bool:
@@ -61,7 +68,10 @@ def parse_sitemap(body: bytes) -> Sitemap:
 
     Entries without `news:news` or a `news:title` are skipped: a plain sitemap lists
     every page on the site, not news, and an item needs a title.
+    Raises `SitemapTooLarge` for a body over `MAX_SITEMAP_BYTES`.
     """
+    if len(body) > MAX_SITEMAP_BYTES:
+        raise SitemapTooLarge(f"sitemap is {len(body)} bytes, over {MAX_SITEMAP_BYTES}")
     # The stdlib parser never fetches external entities; refusing internal ones too
     # rules out entity-expansion bombs in an untrusted document.
     if b"<!ENTITY" in body.upper():
