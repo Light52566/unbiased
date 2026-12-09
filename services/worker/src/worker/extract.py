@@ -110,6 +110,9 @@ class ArticleStore(Protocol):
 class MemoryArticleStore:
     by_url: dict[str, Article] = field(default_factory=dict)
     by_hash: dict[str, Article] = field(default_factory=dict)
+    #: Ids of summary-only sources; their articles are never upgraded with text,
+    #: as in `PostgresArticleStore`.
+    summary_only_sources: set[str] = field(default_factory=set)
 
     async def add(self, article: Article) -> Article | None:
         if article.text is not None and article.content_hash not in self.by_hash:
@@ -125,6 +128,8 @@ class MemoryArticleStore:
 
     def _upgrade(self, article: Article) -> Article | None:
         """Give `article`'s text to its source's stored text-less copy, if there is one."""
+        if article.source_id in self.summary_only_sources:
+            return None
         for old in (self.by_url.get(article.url), self.by_hash.get(summary_hash(article))):
             if old and old.text is None and old.source_id == article.source_id:
                 new = replace(
