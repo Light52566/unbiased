@@ -44,11 +44,101 @@ export function storyMetadata(article: ArticleDetail): Metadata {
   };
 }
 
+/** `null` means the lookup failed; the caller answers with the generic tags. */
+type MetadataResult = Metadata | null;
+
+interface CacheEntry {
+  expiresAt: number;
+  value: Promise<MetadataResult>;
+}
+
+export interface StoryMetadataCacheOptions {
+  /** How long a found story's tags are reused. */
+  ttlMs?: number;
+  /** How long a failed lookup is reused, so a down API is not hit by every crawler. */
+  failureTtlMs?: number;
+  /** Oldest entries are dropped beyond this many ids. */
+  maxEntries?: number;
+  now?: () => number;
+}
+
+/**
+ * Small per-process cache of story metadata, keyed by article id. Concurrent requests
+ * for the same id share one API call. Failures are kept only for `failureTtlMs`.
+ */
+export class StoryMetadataCache {
+  private readonly entries = new Map<string, CacheEntry>();
+  private readonly ttlMs: number;
+  private readonly failureTtlMs: number;
+  private readonly maxEntries: number;
+  private readonly now: () => number;
+
+  constructor({
+    ttlMs = 60_000,
+    failureTtlMs = 5_000,
+    maxEntries = 500,
+    now = Date.now,
+  }: StoryMetadataCacheOptions = {}) {
+    this.ttlMs = ttlMs;
+    this.failureTtlMs = failureTtlMs;
+    this.maxEntries = maxEntries;
+    this.now = now;
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  get(key: string, load: () => Promise<MetadataResult>): Promise<MetadataResult> {
+    const hit = this.entries.get(key);
+    if (hit && hit.expiresAt > this.now()) {
+      // Re-insert so the Map's order stays least-recently-used first.
+      this.entries.delete(key);
+      this.entries.set(key, hit);
+      return hit.value;
+    }
+    this.entries.delete(key);
+
+    const entry: CacheEntry = { expiresAt: this.now() + this.ttlMs, value: load() };
+    void entry.value.then((result) => {
+      if (result === null) {
+        entry.expiresAt = Math.min(entry.expiresAt, this.now() + this.failureTtlMs);
+      }
+    });
+    this.entries.set(key, entry);
+    for (const oldest of this.entries.keys()) {
+      if (this.entries.size <= this.maxEntries) break;
+      this.entries.delete(oldest);
+    }
+    return entry.value;
+  }
+}
+
+/** The cache the story route uses; one per web server process. */
+export const storyMetadataCache = new StoryMetadataCache();
+
 interface LoadOptions {
   /** API base URL reachable from the web server, e.g. `http://api:3000`. */
   apiUrl: string | undefined;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Reuse recent lookups; without one, every call hits the API. */
+  cache?: StoryMetadataCache;
+}
+
+async function fetchStoryMetadata(
+  id: string,
+  apiUrl: string,
+  customFetch: typeof fetch | undefined,
+  timeoutMs: number,
+): Promise<MetadataResult> {
+  try {
+    const api = createApiClient({ baseUrl: apiUrl, fetch: customFetch });
+    const article = await api.getArticle(id, { signal: AbortSignal.timeout(timeoutMs) });
+    return storyMetadata(article);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -57,14 +147,10 @@ interface LoadOptions {
  */
 export async function loadStoryMetadata(
   id: string | undefined,
-  { apiUrl, fetch: customFetch, timeoutMs = FETCH_TIMEOUT_MS }: LoadOptions,
+  { apiUrl, fetch: customFetch, timeoutMs = FETCH_TIMEOUT_MS, cache }: LoadOptions,
 ): Promise<Metadata> {
   if (!id?.trim() || !apiUrl) return genericMetadata;
-  try {
-    const api = createApiClient({ baseUrl: apiUrl, fetch: customFetch });
-    const article = await api.getArticle(id, { signal: AbortSignal.timeout(timeoutMs) });
-    return storyMetadata(article);
-  } catch {
-    return genericMetadata;
-  }
+  const load = () => fetchStoryMetadata(id, apiUrl, customFetch, timeoutMs);
+  const result = await (cache ? cache.get(id, load) : load());
+  return result ?? genericMetadata;
 }

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { isWebUrl, openStory } from '@/feed/openStory';
-import { loadStoryMetadata } from '@/story/metadata';
+import { loadStoryMetadata, storyMetadataCache } from '@/story/metadata';
 import { firstParam } from '@/story/params';
 import { isNotFound, useArticle } from '@/story/useArticle';
 import { useTheme } from '@/theme/useTheme';
@@ -15,7 +15,10 @@ import { useTheme } from '@/theme/useTheme';
  * because crawlers do not run JavaScript. `API_INTERNAL_URL` is only read on the server.
  */
 export const generateMetadata: GenerateMetadataFunction = (_request, params) =>
-  loadStoryMetadata(firstParam(params.id), { apiUrl: process.env.API_INTERNAL_URL });
+  loadStoryMetadata(firstParam(params.id), {
+    apiUrl: process.env.API_INTERNAL_URL,
+    cache: storyMetadataCache,
+  });
 
 export default function StoryScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();

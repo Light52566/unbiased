@@ -1,5 +1,5 @@
 {
-  "id": "a3f75fb2-3160-465a-8150-0a47f8217045",
+  "id": "a6e978af-3a18-46bc-85cd-b5b6f9077482",
   "prevId": "02d3834f-283f-49f6-9b37-bf867e3113f6",
   "version": "7",
   "dialect": "postgresql",
@@ -204,19 +204,6 @@
         "embedding_model": {
           "name": "embedding_model",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "embed_attempts": {
-          "name": "embed_attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "embed_failed_at": {
-          "name": "embed_failed_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -768,6 +755,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "skipped_sitemaps": {
+          "name": "skipped_sitemaps",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         }
       },
       "indexes": {
