@@ -1,0 +1,28 @@
+# Test fixture: fictitious parties and made-up positions, not real data.
+country: TR
+sources:
+  - id: survey-a
+    name: Örnek Uzman Anketi
+    url: https://example.org/anket
+    retrieved: 2026-12-01
+    scale: [0, 10]
+  - id: manifesto-b
+    name: Example Manifesto Index
+    url: https://example.org/manifesto
+    retrieved: 2026-12-01
+    scale: [-100, 100]
+parties:
+  - name: Örnek Emek Partisi
+    abbrev: ÖEP
+    economic: 1.5
+    social: 2.5
+    source: survey-a
+  - name: Örnek Muhafazakâr Parti
+    abbrev: ÖMP
+    economic: 6.5
+    social: 8.5
+    source: survey-a
+  - name: Örnek Liberal Parti
+    abbrev: ÖLP
+    economic: 50
+    source: manifesto-b

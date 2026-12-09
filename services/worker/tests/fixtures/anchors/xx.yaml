@@ -1,0 +1,4 @@
+# Test fixture: a country no dataset covers, waiting for an expert panel.
+country: XX
+expert_panel: true
+note: No expert survey or manifesto dataset covers this country.
