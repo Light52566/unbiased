@@ -18,6 +18,7 @@ from worker.extract import (
     content_hash,
     detect_language,
     extract_html,
+    summary_hash,
 )
 from worker.fetch import FeedFetcher, MemoryFetchStore, RawItem, Source
 
@@ -635,3 +636,53 @@ def test_extract_html_drops_repeated_headline() -> None:
     assert extracted is not None
     assert extracted.title == "Meclis'te bütçe görüşmeleri başladı"
     assert extracted.text.startswith("Türkiye Büyük Millet Meclisi")
+
+
+TR_BUTCE = "https://haber.example.com.tr/politika/butce"
+TR_TITLE = "Meclis'te bütçe görüşmeleri başladı"
+TR_BLURB = "Genel Kurul'da görüşmeler gece yarısına kadar sürecek."
+
+
+async def test_same_title_and_summary_from_two_sources_are_two_articles() -> None:
+    # Without text, a matching headline and blurb do not show it is the same page.
+    store = MemoryArticleStore()
+    extractor, _, _ = make_extractor(store)
+    a = source("a", "tr", summary_only=True)
+    b = source("b", "tr", summary_only=True)
+
+    first = await extractor.extract_item(item(a, TR_BUTCE, TR_TITLE, TR_BLURB), a)
+    second = await extractor.extract_item(
+        item(b, "https://gazete.example.com.tr/butce", TR_TITLE, TR_BLURB), b
+    )
+
+    assert (first.status, second.status) == (ExtractStatus.NEW, ExtractStatus.NEW)
+    assert first.article.content_hash != second.article.content_hash
+    assert len(store.by_url) == 2
+
+
+def test_summary_hash_is_scoped_to_the_source_and_not_a_text_hash() -> None:
+    a, b = source("a", "tr"), source("b", "tr")
+    hashed = summary_hash(item(a, TR_BUTCE, TR_TITLE, TR_BLURB))
+    assert hashed != summary_hash(item(b, TR_BUTCE, TR_TITLE, TR_BLURB))
+    assert hashed == summary_hash(item(a, TR_BUTCE, TR_TITLE.upper(), TR_BLURB))
+    assert summary_hash(item(a, TR_BUTCE, TR_TITLE)) != content_hash(TR_TITLE)
+
+
+async def test_page_re_extracted_with_full_text_upgrades_the_article() -> None:
+    store = MemoryArticleStore()
+    src = source("haber", "tr")
+    raw = item(src, TR_BUTCE, TR_TITLE, TR_BLURB)
+    # First pass: robots.txt blocks the page, so only the summary is kept.
+    blocked, _, _ = make_extractor(store, blocked=frozenset({TR_BUTCE}))
+    first = await blocked.extract_item(raw, src)
+    assert first.article.text is None
+
+    extractor, _, _ = make_extractor(store)
+    again = await extractor.extract_item(raw, src)
+
+    assert again.status is ExtractStatus.DUPLICATE
+    assert again.article.text is not None
+    assert again.article.text.startswith("Türkiye Büyük Millet Meclisi")
+    assert again.article.content_hash == content_hash(again.article.text)
+    assert list(store.by_url.values()) == [again.article]
+    assert list(store.by_hash.values()) == [again.article]
