@@ -5,6 +5,9 @@
   in an index must be on the index's host and pass robots.txt and the
   private-address guard (`worker.netguard`) on every hop. A child that fails is
   skipped and listed in `FetchResult.skipped_sitemaps`; the others are still read.
+  The skipped children are also kept in `FetchState.skipped_sitemaps` (#282) until the
+  next fetch that reads the feed body replaces them; one that reads every child
+  clears them. A 304 or a failed request leaves them as they were.
 - A successful response body (feed, sitemap or child sitemap) is read as a stream and
   dropped once it passes `MAX_BODY_BYTES`, decoded, before anything parses it (#258).
 
@@ -139,6 +142,17 @@ class FetchStatus(StrEnum):
 
 
 @dataclass(frozen=True)
+class SkippedSitemap:
+    """A child sitemap of an index that a fetch could not read, and why."""
+
+    url: str
+    reason: str
+
+    def __str__(self) -> str:
+        return f"{self.url}: {self.reason}"
+
+
+@dataclass(frozen=True)
 class FetchState:
     """Fetch status of one source, kept between runs."""
 
@@ -150,6 +164,8 @@ class FetchState:
     last_http_status: int | None = None
     last_error: str | None = None
     consecutive_failures: int = 0
+    #: Children skipped by the last fetch that read the feed body; empty if it read all.
+    skipped_sitemaps: tuple[SkippedSitemap, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -332,6 +348,14 @@ class _TooLarge(ValueError):
     pass
 
 
+class _NoChildSitemaps(ValueError):
+    """Every child sitemap of an index was skipped."""
+
+    def __init__(self, skipped: Sequence[SkippedSitemap]) -> None:
+        super().__init__(f"no child sitemap could be read; first: {skipped[0]}")
+        self.skipped = tuple(skipped)
+
+
 #: A child sitemap that fails with one of these is skipped; the others are still read.
 _CHILD_SITEMAP_ERRORS = (
     BlockedURL,
@@ -421,7 +445,7 @@ class FeedFetcher:
         now = self.clock()
         status, http_status, error, new_items = FetchStatus.OK, None, None, 0
         moved_to: str | None = None
-        skipped: list[str] = []
+        skipped: tuple[SkippedSitemap, ...] = ()
         try:
             response, moved_to = await self._get_feed(source.feed_url, self._headers(state), now)
             if response is None:
@@ -437,6 +461,7 @@ class FeedFetcher:
                         state,
                         etag=response.headers.get("etag"),
                         last_modified=response.headers.get("last-modified"),
+                        skipped_sitemaps=skipped,
                     )
                 else:
                     status, error = FetchStatus.HTTP_ERROR, f"HTTP {response.status_code}"
@@ -451,6 +476,9 @@ class FeedFetcher:
             status, error = FetchStatus.TIMEOUT, repr(e)
         except httpx.HTTPError as e:
             status, error = FetchStatus.NETWORK_ERROR, repr(e)
+        except _NoChildSitemaps as e:
+            status, error, skipped = FetchStatus.PARSE_ERROR, str(e), e.skipped
+            state = replace(state, skipped_sitemaps=skipped)
         except ValueError as e:
             status, error = FetchStatus.PARSE_ERROR, str(e)
 
@@ -460,25 +488,26 @@ class FeedFetcher:
             moved_to = await self._move_feed(source, moved_to)
         else:
             moved_to = None
-        return FetchResult(source.id, status, new_items, state, moved_to, tuple(skipped))
+        skipped_text = tuple(str(s) for s in skipped)
+        return FetchResult(source.id, status, new_items, state, moved_to, skipped_text)
 
     async def _parse(
         self, response: httpx.Response, source: Source, now: datetime
-    ) -> tuple[list[RawItem], list[str]]:
+    ) -> tuple[list[RawItem], tuple[SkippedSitemap, ...]]:
         """Items of a feed, news sitemap or sitemap index (whose children are fetched),
-        and the child sitemaps skipped, as "<url>: <reason>"."""
+        and the child sitemaps skipped."""
         if not sitemap.is_sitemap(response.content):
-            return parse_feed(response.content, source, now), []
+            return parse_feed(response.content, source, now), ()
         parsed = sitemap.parse_sitemap(response.content)
-        entries, errors = list(parsed.entries), []
+        entries, errors = list(parsed.entries), list[SkippedSitemap]()
         for child in parsed.children:
             try:
                 entries.extend(await self._child_sitemap(child, response.url, now))
             except _CHILD_SITEMAP_ERRORS as e:
                 log.warning("child sitemap %s of source %s skipped: %s", child, source.id, e)
-                errors.append(f"{child}: {e}")
+                errors.append(SkippedSitemap(child, str(e)))
         if parsed.children and len(errors) == len(parsed.children):
-            raise ValueError(f"no child sitemap could be read; first: {errors[0]}")
+            raise _NoChildSitemaps(errors)
         items = [
             RawItem(
                 source_id=source.id,
@@ -492,7 +521,7 @@ class FeedFetcher:
             )
             for e in entries
         ]
-        return items, errors
+        return items, tuple(errors)
 
     async def _child_sitemap(
         self, url: str, index_url: httpx.URL, now: datetime

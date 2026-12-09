@@ -26,6 +26,7 @@ from worker.fetch import (
     FetchStore,
     MemoryFetchStore,
     RawItem,
+    SkippedSitemap,
     Source,
 )
 from worker.jobs import MAX_EXTRACT_ATTEMPTS, extract_pending, fetch_feeds
@@ -151,6 +152,7 @@ async def test_state_round_trips_and_is_overwritten(backend: Backend) -> None:
         last_http_status=503,
         last_error="HTTP 503",
         consecutive_failures=2,
+        skipped_sitemaps=(SkippedSitemap("https://a.example/tr/sitemap.xml", "HTTP 503"),),
     )
     await backend.store.save_state(source.id, first)
     assert await backend.store.get_state(source.id) == first
@@ -158,6 +160,72 @@ async def test_state_round_trips_and_is_overwritten(backend: Backend) -> None:
     second = FetchState(last_fetched_at=NOW, last_status=FetchStatus.OK)
     await backend.store.save_state(source.id, second)
     assert await backend.store.get_state(source.id) == second
+
+
+WIRE_INDEX = "https://wire.example.com/news-sitemap-index.xml"
+WIRE_EN = "https://wire.example.com/news-sitemap/en.xml"
+WIRE_TR = "https://wire.example.com/news-sitemap/tr.xml"
+WIRE_DOWN = "https://wire.example.com/news-sitemap/down.xml"
+WIRE_INDEX_BODY = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+    + "".join(f"<sitemap><loc>{u}</loc></sitemap>" for u in (WIRE_EN, WIRE_TR, WIRE_DOWN))
+    + "</sitemapindex>"
+).encode()
+
+
+async def test_skipped_child_sitemaps_are_stored_then_cleared(backend: Backend) -> None:
+    source = await backend.add_source(WIRE_INDEX, "TR", "tr")
+    tr_sitemap = (FEEDS / "tr_news_sitemap.xml").read_bytes()
+    limit = 4096
+    assert len(tr_sitemap) <= limit
+    tr_oversized = tr_sitemap + b"<!-- " + b"x" * limit + b" -->"
+    index_etag = '"v1"'
+    children = {
+        WIRE_EN: (200, (FEEDS / "en_news_sitemap.xml").read_bytes()),
+        WIRE_TR: (200, tr_oversized),
+        WIRE_DOWN: (503, b""),
+    }
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == WIRE_INDEX:
+            if request.headers.get("if-none-match") == index_etag:
+                return httpx.Response(304)
+            return httpx.Response(200, content=WIRE_INDEX_BODY, headers={"ETag": index_etag})
+        status, body = children.get(url, (404, b""))
+        return httpx.Response(status, content=body)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    fetcher = FeedFetcher(
+        client, backend.store, clock=lambda: NOW, resolve=public_resolve, max_body_bytes=limit
+    )
+
+    # One child answers 503 and the Turkish one is too large; the English one is read.
+    first = await fetcher.fetch_source(source)
+    assert (first.status, first.new_items) == (FetchStatus.OK, 2)
+    stored = await backend.store.get_state(source.id)
+    assert stored is not None
+    assert [s.url for s in stored.skipped_sitemaps] == [WIRE_TR, WIRE_DOWN]
+    assert stored.skipped_sitemaps[0].reason == f"response larger than {limit} bytes"
+    assert "503" in stored.skipped_sitemaps[1].reason
+
+    # A 304 reads no children, so the last known skipped children are kept.
+    unchanged = await fetcher.fetch_source(source)
+    assert unchanged.status is FetchStatus.NOT_MODIFIED
+    kept = await backend.store.get_state(source.id)
+    assert kept is not None and kept.skipped_sitemaps == stored.skipped_sitemaps
+
+    # Both children recover: the next fetch reads every child and clears the list.
+    index_etag = '"v2"'
+    children[WIRE_TR] = (200, tr_sitemap)
+    children[WIRE_DOWN] = (200, tr_sitemap)
+    second = await fetcher.fetch_source(source)
+    assert (second.status, second.skipped_sitemaps) == (FetchStatus.OK, ())
+    cleared = await backend.store.get_state(source.id)
+    assert cleared is not None and cleared.skipped_sitemaps == ()
+    pending = await backend.store.pending_items(100)
+    assert any(raw.language == "tr" for raw, _ in pending)
 
 
 async def test_add_items_counts_only_new_items(backend: Backend) -> None:
