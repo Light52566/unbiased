@@ -267,6 +267,26 @@ describe('region on a Turkish device', () => {
     await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
   });
 
+  it('drops switched-on and switched-off sources a region change makes redundant', async () => {
+    // A US reader switched the US outlet off and the Turkish one on.
+    await writeStored(
+      serializePrefs({ off: [daily.id], on: [haber.id], custom: [], region: 'US' }),
+    );
+    mockApi();
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText('Story 1');
+    expect(await saved()).toEqual({ off: [daily.id], on: [haber.id], custom: [], region: 'US' });
+
+    await act(() => router.push('/settings'));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Türkiye' }));
+    await waitFor(async () =>
+      expect(await saved()).toEqual({ off: [], on: [], custom: [], region: 'TR' }),
+    );
+
+    await act(() => router.push('/sources'));
+    expect(await screen.findByText(tr.sources.predefinedOn)).toBeTruthy();
+  });
+
   it('takes any other country by code', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/settings' });

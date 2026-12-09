@@ -11,6 +11,7 @@ import {
   isSelected,
   parsePrefs,
   pickerSources,
+  pruneChoice,
   resetToPredefined,
   serializePrefs,
   toggleSource,
@@ -140,6 +141,31 @@ describe('source prefs', () => {
     expect(feedFilterFor(v1)).toEqual({ sourceIds: [b.id, c.id] });
     // Until converted it is written back unchanged.
     expect(JSON.parse(serializePrefs(v1))).toEqual({ selectedIds: [b.id, c.id], custom: [] });
+  });
+
+  it('drops entries that no longer change anything after a region change', () => {
+    const us = [a.id, c.id];
+    const turkey = [b.id];
+    // A US reader switched a US outlet off and the Turkish one on, then moves to TR.
+    let prefs = toggleSource(toggleSource(DEFAULT_PREFS, a.id, ids, us), b.id, ids, us);
+    expect(prefs).toEqual({ off: [a.id], on: [b.id], custom: [] });
+    expect(isPredefined(prefs, us)).toBe(false);
+    expect(isPredefined(prefs, turkey)).toBe(true);
+    prefs = pruneChoice(prefs, turkey);
+    expect(prefs).toEqual(DEFAULT_PREFS);
+    expect(feedFilterFor(prefs, turkey, ids)).toEqual({ sourceIds: [b.id] });
+  });
+
+  it('keeps entries that still matter, and the same object when nothing is dropped', () => {
+    const prefs = { off: [a.id], on: [b.id], custom: [] };
+    expect(pruneChoice(prefs, [a.id, c.id])).toBe(prefs);
+    // Every source is predefined in a region nothing curated covers.
+    expect(pruneChoice(prefs, null)).toEqual({ off: [a.id], on: [], custom: [] });
+    expect(isPredefined(prefs, null)).toBe(false);
+    expect(isPredefined(prefs)).toBe(false); // predefined list not known yet
+    const v1 = parsePrefs(JSON.stringify({ selectedIds: [b.id], custom: [] }));
+    expect(pruneChoice(v1, [b.id])).toBe(v1);
+    expect(isPredefined(v1, [b.id])).toBe(false);
   });
 
   it('converts a first-format allow list into switched-off and switched-on sources', () => {

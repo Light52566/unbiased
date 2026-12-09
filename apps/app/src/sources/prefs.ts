@@ -98,9 +98,29 @@ export function serializePrefs(prefs: SourcePrefs): string {
   });
 }
 
-/** True while the reader follows the predefined list unchanged. */
-export const isPredefined = (prefs: SourcePrefs) =>
-  !prefs.legacySelectedIds && prefs.off.length === 0 && prefs.on.length === 0;
+/**
+ * Drop entries that no longer change anything: `on` sources that are now predefined and
+ * `off` sources that no longer are, as after a region change. `defaults` is as in
+ * `isSelected`. Gives `prefs` itself when nothing is dropped.
+ */
+export function pruneChoice(prefs: SourcePrefs, defaults: string[] | null): SourcePrefs {
+  if (prefs.legacySelectedIds) return prefs;
+  const predefined = (id: string) => defaults?.includes(id) ?? true;
+  const on = prefs.on.filter((id) => !predefined(id));
+  const off = prefs.off.filter(predefined);
+  if (on.length === prefs.on.length && off.length === prefs.off.length) return prefs;
+  return { ...prefs, off, on };
+}
+
+/**
+ * True while the reader's choice equals the predefined list. Pass `defaults` (as in
+ * `isSelected`) once known, so entries that no longer change anything are ignored.
+ */
+export function isPredefined(prefs: SourcePrefs, defaults?: string[] | null) {
+  if (prefs.legacySelectedIds) return false;
+  const { off, on } = defaults === undefined ? prefs : pruneChoice(prefs, defaults);
+  return off.length === 0 && on.length === 0;
+}
 
 /**
  * `defaults` is the region's predefined list (see `defaultSourceIds`); null means every
