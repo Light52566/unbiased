@@ -2,14 +2,14 @@
 
 import gzip
 import ipaddress
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
 
-from worker.fetch import FeedFetcher, FetchStatus, MemoryFetchStore, Source
+from worker.fetch import MAX_BODY_BYTES, FeedFetcher, FetchStatus, MemoryFetchStore, Source
 from worker.netguard import Resolver
 from worker.sitemap import is_sitemap, parse_sitemap
 
@@ -73,10 +73,15 @@ def index_server(extra: dict[str, Handler] | None = None) -> Server:
 
 
 def fetcher(
-    server: Server, store: MemoryFetchStore, resolve: Resolver = public, **kwargs: int
+    server: Server,
+    store: MemoryFetchStore,
+    resolve: Resolver = public,
+    max_body_bytes: int = MAX_BODY_BYTES,
 ) -> FeedFetcher:
     client = httpx.AsyncClient(transport=httpx.MockTransport(server))
-    return FeedFetcher(client, store, clock=lambda: NOW, resolve=resolve, **kwargs)
+    return FeedFetcher(
+        client, store, clock=lambda: NOW, resolve=resolve, max_body_bytes=max_body_bytes
+    )
 
 
 class Chunks(httpx.AsyncByteStream):
@@ -85,7 +90,7 @@ class Chunks(httpx.AsyncByteStream):
     def __init__(self, chunk: bytes, count: int) -> None:
         self.chunk, self.count, self.sent = chunk, count, 0
 
-    async def __aiter__(self):  # noqa: ANN204
+    async def __aiter__(self) -> AsyncIterator[bytes]:
         for _ in range(self.count):
             self.sent += 1
             yield self.chunk

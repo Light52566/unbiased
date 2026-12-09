@@ -384,7 +384,8 @@ class FeedFetcher:
         state = state or await self.store.get_state(source.id) or FetchState()
         now = self.clock()
         status, http_status, error, new_items = FetchStatus.OK, None, None, 0
-        moved_to, skipped = None, []
+        moved_to: str | None = None
+        skipped: list[str] = []
         try:
             response, moved_to = await self._get_feed(source.feed_url, self._headers(state), now)
             if response is None:
