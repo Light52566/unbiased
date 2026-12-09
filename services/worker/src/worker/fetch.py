@@ -13,7 +13,8 @@
 - Errors back off exponentially, capped at `MAX_BACKOFF`.
 - robots.txt is checked before every feed request (cached per origin for a day).
   Following RFC 9309, a 4xx robots.txt allows everything and an unreachable one
-  (5xx, timeout) blocks the fetch.
+  (5xx, timeout) blocks the fetch. For article pages `FeedFetcher.allowed` raises
+  `RobotsUnreachable` in that case, so the extractor retries instead of giving up.
 - Redirects are followed by hand, up to `MAX_REDIRECTS` hops and only to http(s)
   URLs. robots.txt redirects are followed as RFC 9309 asks; more hops, or a bad
   target, block the fetch like an unreachable robots.txt. Each feed redirect hop is
@@ -295,6 +296,11 @@ class _RobotsUnavailable(Exception):
     pass
 
 
+class RobotsUnreachable(_RobotsUnavailable):
+    """robots.txt could not be loaded for a reason that may pass on retry: a 5xx
+    response, a timeout or a network error. Not cached, so the next check asks again."""
+
+
 class _BadRedirect(Exception):
     pass
 
@@ -560,9 +566,17 @@ class FeedFetcher:
         return headers
 
     async def allowed(self, url: str) -> bool:
-        """Whether robots.txt lets us fetch `url`; False when robots.txt is unreachable."""
+        """Whether robots.txt lets us fetch `url`.
+
+        Raises `RobotsUnreachable` when robots.txt could not be loaded for a reason
+        that may pass (5xx, timeout, network error), so the caller can retry. Other
+        unusable robots.txt answers (too many redirects, a non-public address) are
+        treated as a disallow.
+        """
         try:
             return await self._allowed(url, self.clock())
+        except RobotsUnreachable:
+            raise
         except _RobotsUnavailable:
             return False
 
@@ -587,6 +601,8 @@ class FeedFetcher:
                 target = _redirect_target(response)
             except BlockedURL as e:
                 raise _RobotsUnavailable(f"robots.txt: {e}") from e
+            except httpx.TransportError as e:
+                raise RobotsUnreachable(f"robots.txt: {e!r}") from e
             except httpx.HTTPError as e:
                 raise _RobotsUnavailable(f"robots.txt: {e!r}") from e
             except _BadRedirect as e:
@@ -596,8 +612,10 @@ class FeedFetcher:
             url = target
         else:
             raise _RobotsUnavailable(f"robots.txt: more than {MAX_REDIRECTS} redirects")
+        if response.status_code >= 500:
+            raise RobotsUnreachable(f"robots.txt: HTTP {response.status_code}")
         # A 3xx without a usable Location is not a robots.txt we can read.
-        if response.status_code >= 500 or response.is_redirect:
+        if response.is_redirect:
             raise _RobotsUnavailable(f"robots.txt: HTTP {response.status_code}")
         # RFC 9309: a 4xx robots.txt (usually 404) means no restrictions.
         parser.parse(response.text.splitlines() if response.is_success else [])
