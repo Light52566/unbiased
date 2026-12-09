@@ -19,6 +19,7 @@ from worker.config import get_settings
 from worker.embed import BgeM3Embedder, Embedder, embed_pending
 from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
+from worker.netguard import GuardedTransport
 from worker.store import PostgresArticleStore, PostgresEmbedStore, PostgresFetchStore
 
 log = logging.getLogger(__name__)
@@ -123,8 +124,12 @@ async def startup(ctx: dict[str, Any]) -> None:
         client, PostgresFetchStore(pool), max_concurrency=settings.fetch_concurrency
     )
     ctx["fetcher"] = fetcher
-    # Shares the fetcher's robots.txt cache for article pages.
-    ctx["extractor"] = Extractor(client, PostgresArticleStore(pool), allowed=fetcher.allowed)
+    # Article URLs come from feeds, so page fetches use a client that connects only to
+    # the public addresses it checked (no DNS rebinding). Shares the fetcher's
+    # robots.txt cache.
+    page_client = httpx.AsyncClient(timeout=HTTP_TIMEOUT, transport=GuardedTransport())
+    ctx["page_http"] = page_client
+    ctx["extractor"] = Extractor(page_client, PostgresArticleStore(pool), allowed=fetcher.allowed)
     # One embedder for the life of the worker keeps the model in memory between runs.
     ctx["embedder"] = None
     if importlib.util.find_spec("sentence_transformers"):
@@ -135,6 +140,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 async def shutdown(ctx: dict[str, Any]) -> None:
     await ctx["http"].aclose()
+    await ctx["page_http"].aclose()
     await ctx["pool"].close()
 
 
