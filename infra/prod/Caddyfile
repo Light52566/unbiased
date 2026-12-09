@@ -7,9 +7,9 @@
 		reverse_proxy api:3000
 	}
 
-	# Everything else is the Expo web app.
+	# Everything else is the Expo web app (Node server, see web.Dockerfile).
 	handle {
-		reverse_proxy web:80
+		reverse_proxy web:8081
 	}
 
 	header {

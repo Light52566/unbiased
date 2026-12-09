@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 
 import { api } from '@/api/client';
 
-import { addCustomSource, fromLegacy, pickerSources } from './prefs';
+import { addCustomSource, fromLegacy, pickerSources, pruneChoice, type SourcePrefs } from './prefs';
 import { defaultSourceIds, detectRegion } from './region';
 import { updateSourcePrefs, useSourcePrefs } from './useSourcePrefs';
 
@@ -59,6 +59,15 @@ export function useDefaultSources() {
       ),
     );
   }, [legacy, data, region]);
+
+  // After a region change (or a change to the curated list), drop `on`/`off` entries
+  // that no longer change anything, so the saved choice stays minimal.
+  useEffect(() => {
+    if (!loaded || legacy || !data) return;
+    const prune = (p: SourcePrefs) =>
+      pruneChoice(p, defaultSourceIds(data, p.custom, p.region ?? region));
+    if (prune(prefs) !== prefs) updateSourcePrefs(prune);
+  }, [loaded, legacy, data, region, prefs]);
 
   return { ...current, sources, defaults, known, ready, defaultsFailed };
 }

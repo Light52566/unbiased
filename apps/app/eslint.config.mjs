@@ -7,7 +7,7 @@ export default [
   ...base,
   {
     // CommonJS files that Expo, Jest and ESLint load with require().
-    files: ['jest.config.js', 'eslint-rules/**/*.js'],
+    files: ['jest.config.js', 'server.js', 'eslint-rules/**/*.js'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },

@@ -3,9 +3,11 @@
 - A `feed_url` may also be a Google News sitemap or sitemap index, for outlets with
   no public feed (AP, Reuters; #131). See `worker.sitemap`. Child sitemaps listed
   in an index must be on the index's host and pass robots.txt and the
-  private-address guard (`worker.netguard`) on every hop. Sitemaps over
-  `sitemap.MAX_SITEMAP_BYTES` are not parsed. Children that cannot be read are
-  skipped and listed, with the reason, in `FetchResult.skipped_sitemaps`.
+  private-address guard (`worker.netguard`) on every hop. A child that fails is
+  skipped and listed in `FetchResult.skipped_sitemaps`; the others are still read.
+  `sitemap.parse_sitemap` also refuses a body over `sitemap.MAX_SITEMAP_BYTES`.
+- A successful response body (feed, sitemap or child sitemap) is read as a stream and
+  dropped once it passes `MAX_BODY_BYTES`, decoded, before anything parses it (#258).
 
 - Each source is polled every 15 to 60 minutes (its `interval_minutes`, clamped).
 - Requests are conditional (ETag / Last-Modified), so unchanged feeds cost a 304.
@@ -32,6 +34,7 @@ Storage is behind the `FetchStore` protocol: `MemoryFetchStore` for tests,
 import asyncio
 import calendar
 import logging
+import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -60,6 +63,28 @@ REDIRECT_SCHEMES = frozenset({"http", "https"})
 PERMANENT_REDIRECTS = frozenset({301, 308})
 #: How many feeds `fetch_due` requests at once.
 DEFAULT_CONCURRENCY = 8
+#: Largest decoded response body read. News sitemaps hold at most 1,000 URLs and feeds
+#: are smaller still; the general sitemap limit is 50 MB.
+MAX_BODY_BYTES = 10 * 1024 * 1024
+#: Response headers that describe the wire body, not the decoded one we keep.
+_WIRE_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
+#: Longest `last_error` stored for an unexpected error; the full traceback is only logged.
+MAX_ERROR_LENGTH = 200
+#: The user:password part of a URL or DSN (`scheme://user:pw@host`).
+_URL_CREDENTIALS = re.compile(r"(?<=://)[^\s/@]+@")
+
+
+def _error_summary(error: Exception) -> str:
+    """`Type: message` with URL credentials redacted, cut to `MAX_ERROR_LENGTH`.
+
+    Unexpected errors can come from the database driver, whose messages may hold a
+    connection string or SQL parameters; this is what is safe to store.
+    """
+    message = _URL_CREDENTIALS.sub("***@", " ".join(str(error).split()))
+    summary = f"{type(error).__name__}: {message}" if message else type(error).__name__
+    if len(summary) > MAX_ERROR_LENGTH:
+        summary = summary[: MAX_ERROR_LENGTH - 1] + "…"
+    return summary
 
 
 @dataclass(frozen=True)
@@ -130,7 +155,7 @@ class FetchResult:
     state: FetchState
     #: The source's new `feed_url` when this fetch found it had moved permanently.
     moved_to: str | None = None
-    #: Child sitemaps of an index that were skipped, as "url: reason".
+    #: Child sitemaps of an index that were skipped, as "<url>: <reason>".
     skipped_sitemaps: tuple[str, ...] = ()
 
 
@@ -293,6 +318,10 @@ class _BadRedirect(Exception):
     pass
 
 
+class _TooLarge(ValueError):
+    pass
+
+
 #: A child sitemap that fails with one of these is skipped; the others are still read.
 _CHILD_SITEMAP_ERRORS = (
     BlockedURL,
@@ -324,10 +353,14 @@ class FeedFetcher:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         max_concurrency: int = DEFAULT_CONCURRENCY,
         resolve: Resolver = system_resolver,
+        max_body_bytes: int = MAX_BODY_BYTES,
     ) -> None:
         """`resolve` looks up host addresses for the public-address check (see `netguard`)."""
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
+        if max_body_bytes < 1:
+            raise ValueError("max_body_bytes must be at least 1")
+        self.max_body_bytes = max_body_bytes
         self.client = client
         self.store = store
         self.user_agent = user_agent
@@ -370,7 +403,8 @@ class FeedFetcher:
         state = state or await self.store.get_state(source.id) or FetchState()
         now = self.clock()
         status, http_status, error, new_items = FetchStatus.OK, None, None, 0
-        moved_to, skipped = None, ()
+        moved_to: str | None = None
+        skipped: list[str] = []
         try:
             response, moved_to = await self._get_feed(source.feed_url, self._headers(state), now)
             if response is None:
@@ -409,15 +443,15 @@ class FeedFetcher:
             moved_to = await self._move_feed(source, moved_to)
         else:
             moved_to = None
-        return FetchResult(source.id, status, new_items, state, moved_to, skipped)
+        return FetchResult(source.id, status, new_items, state, moved_to, tuple(skipped))
 
     async def _parse(
         self, response: httpx.Response, source: Source, now: datetime
-    ) -> tuple[list[RawItem], tuple[str, ...]]:
+    ) -> tuple[list[RawItem], list[str]]:
         """Items of a feed, news sitemap or sitemap index (whose children are fetched),
-        and the child sitemaps skipped, as "url: reason"."""
+        and the child sitemaps skipped, as "<url>: <reason>"."""
         if not sitemap.is_sitemap(response.content):
-            return parse_feed(response.content, source, now), ()
+            return parse_feed(response.content, source, now), []
         parsed = sitemap.parse_sitemap(response.content)
         entries, errors = list(parsed.entries), []
         for child in parsed.children:
@@ -441,7 +475,7 @@ class FeedFetcher:
             )
             for e in entries
         ]
-        return items, tuple(errors)
+        return items, errors
 
     async def _child_sitemap(
         self, url: str, index_url: httpx.URL, now: datetime
@@ -475,7 +509,9 @@ class FeedFetcher:
     ) -> FetchResult:
         """Count an unexpected error as a failure so the source backs off; save if we can."""
         status = FetchStatus.UNEXPECTED_ERROR
-        state = _next_state(source, state or FetchState(), self.clock(), status, None, repr(error))
+        # The caller logs the full traceback; only a short, redacted summary is stored.
+        summary = _error_summary(error)
+        state = _next_state(source, state or FetchState(), self.clock(), status, None, summary)
         try:
             await self.store.save_state(source.id, state)
         except Exception:
@@ -500,7 +536,7 @@ class FeedFetcher:
             if not await self._allowed(url, now):
                 return None, None
             # The shared client may follow redirects itself; that would skip robots.txt.
-            response = await self.client.get(url, headers=headers, follow_redirects=False)
+            response = await self._get(url, headers)
             target = _redirect_target(response)
             if target is None:
                 return response, moved_to
@@ -508,6 +544,33 @@ class FeedFetcher:
             moved_to = target if permanent else None
             url = target
         raise _BadRedirect(f"more than {MAX_REDIRECTS} redirects")
+
+    async def _get(self, url: str, headers: dict[str, str]) -> httpx.Response:
+        """GET `url` without following redirects, reading at most `max_body_bytes`.
+
+        Only a successful body is read; others are not needed. Raises `_TooLarge`
+        once the decoded body passes the cap, so a gzip bomb counts at full size.
+        """
+        request = self.client.build_request("GET", url, headers=headers)
+        response = await self.client.send(request, stream=True, follow_redirects=False)
+        try:
+            body = await self._read_capped(response) if response.is_success else b""
+        finally:
+            await response.aclose()
+        kept = [(k, v) for k, v in response.headers.multi_items() if k not in _WIRE_HEADERS]
+        return httpx.Response(response.status_code, headers=kept, content=body, request=request)
+
+    async def _read_capped(self, response: httpx.Response) -> bytes:
+        too_large = _TooLarge(f"response larger than {self.max_body_bytes} bytes")
+        declared = response.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > self.max_body_bytes:
+            raise too_large
+        body = bytearray()
+        async for chunk in response.aiter_bytes():
+            body += chunk
+            if len(body) > self.max_body_bytes:
+                raise too_large
+        return bytes(body)
 
     def _headers(self, state: FetchState) -> dict[str, str]:
         headers = {"User-Agent": self.user_agent}
