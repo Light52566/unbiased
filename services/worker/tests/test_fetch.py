@@ -292,6 +292,11 @@ class FailingStore(MemoryFetchStore):
             raise RuntimeError("database connection lost")
         return await super().add_items(items)
 
+    async def get_state(self, source_id: str) -> FetchState | None:
+        if self.method == "get_state" and source_id == self.failing_id:
+            raise RuntimeError("database connection lost")
+        return await super().get_state(source_id)
+
     async def save_state(self, source_id: str, state: FetchState) -> None:
         if self.method == "save_state" and source_id == self.failing_id:
             raise RuntimeError("database connection lost")
@@ -340,6 +345,35 @@ async def test_fetch_due_survives_a_failure_to_save_state(
     assert by_id["tr"].state.consecutive_failures == 1
     assert "tr" not in store.states
     assert "could not record failure" in caplog.text
+
+
+async def test_fetch_due_keeps_existing_state_when_get_state_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # get_state fails but the store is back by the time the failure would be saved:
+    # saving a state built from scratch would wipe the real ETag and failure count.
+    store = FailingStore("tr", "get_state")
+    existing = FetchState(etag='"old"', last_modified="Sun, 06 Dec 2026", consecutive_failures=3)
+    store.states["tr"] = existing
+    results = await make_fetcher(two_feeds(), store, [NOW]).fetch_due([TR, EN])
+
+    by_id = {r.source_id: r for r in results}
+    assert [r.source_id for r in results] == ["tr", "en"]
+    assert by_id["en"].status is FetchStatus.OK
+    assert store.states["en"] == by_id["en"].state
+    assert by_id["tr"].status is FetchStatus.UNEXPECTED_ERROR
+    assert store.states["tr"] == existing
+    assert "could not load fetch state of source tr" in caplog.text
+    assert "database connection lost" in caplog.text
+
+
+async def test_fetch_due_records_failure_of_a_new_source() -> None:
+    # A new source has no state yet; an unexpected error still starts its backoff.
+    store = FailingStore("tr", "add_items")
+    results = await make_fetcher(two_feeds(), store, [NOW]).fetch_due([TR])
+
+    assert results[0].status is FetchStatus.UNEXPECTED_ERROR
+    assert store.states["tr"].consecutive_failures == 1
 
 
 def test_max_concurrency_must_be_positive() -> None:
