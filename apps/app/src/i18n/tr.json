@@ -64,6 +64,13 @@
     "language": "Dil",
     "sources": "Haber kaynakları"
   },
+  "axes": {
+    "title": "Yanlılık eksenleri",
+    "intro": "Haber kartlarında hangi yanlılık eksenlerinin görüneceğini seçin.",
+    "loading": "Yanlılık eksenleri yükleniyor",
+    "error": "Yanlılık eksenleri yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "retry": "Tekrar dene"
+  },
   "region": {
     "title": "Bölge",
     "intro": "Bölgeniz, akışınızın varsayılan haber kaynaklarını belirler.",

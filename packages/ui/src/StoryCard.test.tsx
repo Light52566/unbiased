@@ -37,6 +37,76 @@ describe('StoryCard', () => {
   });
 });
 
+describe('StoryCard bias meters', () => {
+  const meterColors = {
+    track: '#eee',
+    band: '#ccd',
+    marker: '#24d',
+    text: '#000',
+    textMuted: '#555',
+    border: '#ddd',
+  };
+  const meters = [
+    {
+      axis: {
+        id: 'economic' as const,
+        name: { en: 'Economic', tr: 'Ekonomik' },
+        negativePole: { en: 'Left', tr: 'Sol' },
+        positivePole: { en: 'Right', tr: 'Sağ' },
+      },
+      value: -0.4,
+      calibrated: true,
+    },
+    {
+      axis: {
+        id: 'government_alignment' as const,
+        name: { en: 'Government alignment', tr: 'Hükümete yakınlık' },
+        negativePole: { en: 'Opposition', tr: 'Muhalif' },
+        positivePole: { en: 'Government-aligned', tr: 'Hükümet yanlısı' },
+      },
+      value: 0.6,
+      calibrated: false,
+    },
+  ];
+
+  it('shows only the selected axes', async () => {
+    await render(
+      <StoryCard
+        article={article}
+        locale="tr"
+        colors={colors}
+        bias={{ meters, visibleAxes: ['government_alignment'], colors: meterColors }}
+      />,
+    );
+
+    expect(screen.getAllByTestId('bias-meter')).toHaveLength(1);
+    expect(screen.getByText('Hükümete yakınlık')).toBeTruthy();
+    expect(screen.queryByText('Ekonomik')).toBeNull();
+  });
+
+  it('shows every meter when no selection is given, and none when nothing is selected', async () => {
+    const view = await render(
+      <StoryCard
+        article={article}
+        locale="en"
+        colors={colors}
+        bias={{ meters, colors: meterColors }}
+      />,
+    );
+    expect(screen.getAllByTestId('bias-meter')).toHaveLength(2);
+
+    await view.rerender(
+      <StoryCard
+        article={article}
+        locale="en"
+        colors={colors}
+        bias={{ meters, visibleAxes: [], colors: meterColors }}
+      />,
+    );
+    expect(screen.queryAllByTestId('bias-meter')).toHaveLength(0);
+  });
+});
+
 describe('formatPublishedAt', () => {
   it('formats for the locale and keeps unparseable input as is', () => {
     expect(formatPublishedAt('2026-12-07T09:00:00.000Z', 'en')).toMatch(/2026/);
