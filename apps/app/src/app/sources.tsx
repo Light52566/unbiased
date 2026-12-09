@@ -53,6 +53,8 @@ export default function SourcesScreen() {
   // GET /sources, `visibleIds` holds only the reader's own sources, so a toggle would save
   // a choice that drops every curated one.
   const canToggle = loaded && sources.data !== undefined;
+  // `defaults` is null both before GET /sources answers and for an uncurated region.
+  const predefined = isPredefined(prefs, sources.data ? defaults : undefined);
 
   const text = { color: colors.text, fontSize: fontSize.md };
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
@@ -84,13 +86,13 @@ export default function SourcesScreen() {
     <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
       <Text style={text}>{t('sources.intro')}</Text>
       <Text style={muted}>
-        {isPredefined(prefs)
+        {predefined
           ? t('sources.predefinedOn')
           : t('sources.custom', {
               count: (selectedIds(prefs, defaults, known) ?? visibleIds).length,
             })}
       </Text>
-      {isPredefined(prefs) ? null : (
+      {predefined ? null : (
         <Pressable
           accessibilityRole="button"
           onPress={() => updateSourcePrefs(resetToPredefined)}
