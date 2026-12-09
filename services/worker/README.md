@@ -52,6 +52,13 @@ Scorer contract (`worker.scoring`): a `Scorer` has a `version` and the `axes` it
 axis. `DummyScorer` is a deterministic stand-in. Every scorer listed in `SCORERS` in
 `tests/test_scoring.py` runs the contract suite (en, tr and de fixtures); add new scorers there.
 
+Source prior (`worker.prior`): `SourcePriorScorer.prior(source, axis=..., article_kind=..., now=...)`
+scores the outlet rather than the text, so it is not in `SCORERS`, but its results pass
+`check_score`. It uses known MBFC/AllSides `prior_ratings` labels that name the axis. Without them
+it falls back to the median of the outlet's calibrated scores from the last 90 days (at least 10
+scores). Otherwise it returns a neutral prior (score 0, confidence 0). Opinion halves the confidence.
+Wire copy and `news_agency` sources get no prior (confidence 0).
+
 Model cache: BGE-M3 (~2 GB) downloads into the Hugging Face cache (`HF_HOME`) on the first embed
 run. The image sets `HF_HOME=/home/worker/.cache/huggingface`, and `infra/docker-compose.yml`
 mounts the named volume `hf-cache` there, so restarts and rebuilds reuse the model instead of
