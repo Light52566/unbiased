@@ -8,6 +8,7 @@ import dataclasses
 from typing import Any
 
 import pytest
+from fake_llm import fake_scorer
 
 from worker.scoring import (
     AXIS_IDS,
@@ -21,7 +22,7 @@ from worker.scoring import (
     check_score,
 )
 
-SCORERS: list[Scorer] = [DummyScorer()]
+SCORERS: list[Scorer] = [DummyScorer(), fake_scorer()]
 
 #: (text, language, country)
 FIXTURES = [

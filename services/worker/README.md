@@ -59,13 +59,24 @@ it falls back to the median of the outlet's calibrated scores from the last 90 d
 scores). Otherwise it returns a neutral prior (score 0, confidence 0). Opinion halves the confidence.
 Wire copy and `news_agency` sources get no prior (confidence 0).
 
+LLM rubric scorer (`worker.llm_scorer`): `build_llm_scorer()` scores with `LLM_MODEL` (default
+`claude-sonnet-5-5`) using the axis rubric in `docs/rubrics/` and the country's anchors. The
+model answers in structured JSON with verbatim quotes; quotes not found in the text are dropped.
+Its `version` hashes the model, every rubric and every anchors file, so any change gives a new
+`scorer_version`. Responses are cached by input hash + version; each call logs tokens and cost
+(`LLM_*_USD_PER_MTOK`), and a country without an anchors file logs a warning once. Results are
+uncalibrated. Unit tests use a fake client (`tests/fake_llm.py`); the live test needs
+`ANTHROPIC_API_KEY` and runs with `uv run pytest -m llm`.
+
 Model cache: BGE-M3 (~2 GB) downloads into the Hugging Face cache (`HF_HOME`) on the first embed
 run. The image sets `HF_HOME=/home/worker/.cache/huggingface`, and `infra/docker-compose.yml`
 mounts the named volume `hf-cache` there, so restarts and rebuilds reuse the model instead of
 downloading it again. Clear it with `docker volume rm unbiased_hf-cache`. Outside Docker the
 default cache (`~/.cache/huggingface`) is used unless you set `HF_HOME`.
 
-Env vars: `REDIS_URL`, `DATABASE_URL`, optional `HF_HOME` (see `/.env.example`).
+Env vars: `REDIS_URL`, `DATABASE_URL`, optional `HF_HOME`, and for the LLM scorer
+`ANTHROPIC_API_KEY`, `LLM_MODEL`, `LLM_INPUT_USD_PER_MTOK`, `LLM_OUTPUT_USD_PER_MTOK`
+(see `/.env.example`).
 
 Postgres tests: tests that need Postgres are skipped when `DATABASE_URL` is unset. When it is
 set, `tests/conftest.py` creates a throwaway database on that server, applies the Drizzle
