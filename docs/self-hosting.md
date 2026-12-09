@@ -146,7 +146,10 @@ It then runs `node db/dist/seed.js`, which loads the curated sources (`data/sour
 shipped in the API image) and the bias axes. Without the seed the worker has no sources
 to fetch and the feed stays empty (#334). Both steps are idempotent, so running them when
 nothing changed is harmless.
-If a migration fails, the deploy stops and the old containers keep running.
+If a migration or the seed fails, the deploy stops and the old containers keep running.
+The seed is an upsert, so every deploy resets curated sources to what the YAML files say:
+hand edits to curated rows in the beta database are undone on the next deploy. Change the
+YAML instead.
 Turn it off only if you want to apply migrations by hand (run the same command in `BETA_DIR`).
 
 **One-off: normalise user-added source URLs (#250).** Sources added through
