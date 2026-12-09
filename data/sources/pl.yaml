@@ -49,22 +49,20 @@ sources:
   # ── National-conservative / right ─────────────────────────────────────────────────
   - name: wPolityce
     homepage: https://wpolityce.pl/
-    # HTTP 403 from GitHub-hosted runners (Check feeds runs 48181513261 and
-    # 48267491639). Likely bot blocking of cloud IPs rather than a dead feed, so the
-    # URL is kept (#245). The worker fetches from a home connection; checking from
-    # there is tracked in #325.
-    feed_url: https://wpolityce.pl/rss
+    # https://wpolityce.pl/rss answers HTTP 403 from GitHub runners (Check feeds runs
+    # 48181513261, 48267491639) and from the beta PC's home connection too (run
+    # 48345198227), so the worker can't fetch it. Off until a working route is found (#325).
+    feed_url: null
     kind: digital
     country: PL
     language: pl
     owner: Fratria
   - name: Do Rzeczy
     homepage: https://dorzeczy.pl/
-    # HTTP 403 from GitHub-hosted runners (Check feeds runs 48181513261 and
-    # 48267491639). Likely bot blocking of cloud IPs rather than a dead feed, so the
-    # URL is kept (#245). The worker fetches from a home connection; checking from
-    # there is tracked in #325.
-    feed_url: https://dorzeczy.pl/feed/
+    # https://dorzeczy.pl/feed/ answers HTTP 403 from GitHub runners (Check feeds runs
+    # 48181513261, 48267491639) and from the beta PC's home connection too (run
+    # 48345198227), so the worker can't fetch it. Off until a working route is found (#325).
+    feed_url: null
     kind: magazine
     country: PL
     language: pl

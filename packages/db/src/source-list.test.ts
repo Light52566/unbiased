@@ -217,10 +217,10 @@ describe('data/sources', () => {
     }
   });
 
-  it('keeps the feeds that only answer 403 to cloud IPs (#245, #260)', () => {
+  it('turns off the Polish feeds that refuse the beta PC too (#325)', () => {
     const byName = new Map(loadSourceLists(sourcesDir).map((s) => [s.name, s]));
-    assert.equal(byName.get('wPolityce')?.feed_url, 'https://wpolityce.pl/rss');
-    assert.equal(byName.get('Do Rzeczy')?.feed_url, 'https://dorzeczy.pl/feed/');
+    assert.equal(byName.get('wPolityce')?.feed_url, null);
+    assert.equal(byName.get('Do Rzeczy')?.feed_url, null);
   });
 
   it('schema.json matches the zod schema (run `pnpm --filter @unbiased/db sources:schema`)', () => {
