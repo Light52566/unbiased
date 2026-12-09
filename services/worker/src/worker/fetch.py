@@ -33,6 +33,7 @@ Storage is behind the `FetchStore` protocol: `MemoryFetchStore` for tests,
 import asyncio
 import calendar
 import logging
+import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -66,6 +67,23 @@ DEFAULT_CONCURRENCY = 8
 MAX_BODY_BYTES = 10 * 1024 * 1024
 #: Response headers that describe the wire body, not the decoded one we keep.
 _WIRE_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
+#: Longest `last_error` stored for an unexpected error; the full traceback is only logged.
+MAX_ERROR_LENGTH = 200
+#: The user:password part of a URL or DSN (`scheme://user:pw@host`).
+_URL_CREDENTIALS = re.compile(r"(?<=://)[^\s/@]+@")
+
+
+def _error_summary(error: Exception) -> str:
+    """`Type: message` with URL credentials redacted, cut to `MAX_ERROR_LENGTH`.
+
+    Unexpected errors can come from the database driver, whose messages may hold a
+    connection string or SQL parameters; this is what is safe to store.
+    """
+    message = _URL_CREDENTIALS.sub("***@", " ".join(str(error).split()))
+    summary = f"{type(error).__name__}: {message}" if message else type(error).__name__
+    if len(summary) > MAX_ERROR_LENGTH:
+        summary = summary[: MAX_ERROR_LENGTH - 1] + "…"
+    return summary
 
 
 @dataclass(frozen=True)
@@ -490,7 +508,9 @@ class FeedFetcher:
     ) -> FetchResult:
         """Count an unexpected error as a failure so the source backs off; save if we can."""
         status = FetchStatus.UNEXPECTED_ERROR
-        state = _next_state(source, state or FetchState(), self.clock(), status, None, repr(error))
+        # The caller logs the full traceback; only a short, redacted summary is stored.
+        summary = _error_summary(error)
+        state = _next_state(source, state or FetchState(), self.clock(), status, None, summary)
         try:
             await self.store.save_state(source.id, state)
         except Exception:
