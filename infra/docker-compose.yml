@@ -1,7 +1,7 @@
 # Local stack for API and worker development.
 #
 #   docker compose -f infra/docker-compose.yml up -d          # Postgres + Redis
-#   docker compose -f infra/docker-compose.yml --profile app up -d   # + api and worker
+#   docker compose -f infra/docker-compose.yml --profile app up -d   # + api, worker and jobs
 #
 # Defaults are for local development only. Override them with a .env file next
 # to this compose file or with environment variables (see .env.example).
@@ -79,6 +79,27 @@ services:
     volumes:
       # BGE-M3 (~2 GB) downloads here on the first embed run; the volume keeps it across
       # restarts and rebuilds. Clear it with `docker volume rm unbiased_hf-cache`.
+      - hf-cache:/home/worker/.cache/huggingface
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # arq job runner from the worker image: fetch_feeds and embed_articles on a schedule.
+  jobs:
+    profiles: ["app"]
+    build:
+      context: ../services/worker
+    command: ["arq", "worker.jobs.WorkerSettings"]
+    # The image's health check polls :8000/health; the job runner serves no HTTP.
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-unbiased}:${POSTGRES_PASSWORD:-unbiased}@db:5432/${POSTGRES_DB:-unbiased}
+      REDIS_URL: redis://redis:6379
+      HF_HOME: /home/worker/.cache/huggingface
+    volumes:
       - hf-cache:/home/worker/.cache/huggingface
     depends_on:
       db:

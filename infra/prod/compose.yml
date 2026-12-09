@@ -74,6 +74,26 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
 
+  # arq job runner from the worker image: fetch_feeds and embed_articles on a schedule
+  # (worker/jobs.py). Without it no articles are stored and the feed stays empty (#342).
+  jobs:
+    <<: *image_defaults
+    env_file: .env
+    image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-worker:${IMAGE_TAG:-main}
+    command: ["arq", "worker.jobs.WorkerSettings"]
+    # The image's health check polls :8000/health; the job runner serves no HTTP.
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: postgresql://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
+      REDIS_URL: redis://redis:6379
+    volumes:
+      # Shares the BGE-M3 cache with `worker`; embed_articles loads the model from here.
+      - hf-cache:/home/worker/.cache/huggingface
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
   # One-off: `docker compose --profile migrate run --rm migrate`. Runs on deploy, before
   # the new containers start, when the beta environment variable RUN_MIGRATIONS=true.
   # The API image carries the @unbiased/db package (compiled) and its SQL migrations in /app/db.
