@@ -11,7 +11,7 @@ so do not edit it by hand. Run `pnpm --filter @unbiased/db sources:schema` after
 sources:
   - name: Example Daily # display name of this edition
     homepage: https://daily.example.com/ # unique across all files; the seed matches on it
-    feed_url: https://daily.example.com/feed.xml # RSS/Atom, a Google News sitemap (see below), or null
+    feed_url: https://daily.example.com/feed.xml # RSS/Atom, a Google News sitemap (see below), or null; unique across all files
     kind: newspaper # newspaper | magazine | broadcaster | public_broadcaster | state_media | news_agency | digital
     country: US # must match the file name
     language: en # BCP 47 tag of the publishing language (en, tr, pt-BR, …)
@@ -65,10 +65,10 @@ Neither publishes an official public RSS feed. We read their **public news sitem
 licence (AP Media API, Reuters Connect) for now. An outlet is dropped only if its sitemap route
 does not work (check the **Check feeds** workflow summary).
 
-| Outlet | `feed_url` |
-|---|---|
-| Associated Press | `https://apnews.com/news-sitemap-content.xml` |
-| Reuters | `https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml` |
+| Outlet           | `feed_url`                                                                     |
+| ---------------- | ------------------------------------------------------------------------------ |
+| Associated Press | `https://apnews.com/news-sitemap-content.xml`                                  |
+| Reuters          | `https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml` |
 
 Licensing: both sites' terms forbid republishing their content without a licence. Both entries
 have `summary_only: true`, so Unbiased stores only titles and links for them and never fetches or
@@ -80,7 +80,11 @@ republishes wire copy. Storing article text would need a licence (AP Media API, 
   `@unbiased/db` lint step, so CI fails with messages like
   `tr.yaml: .sources[3].language: Expected a BCP 47 language tag, e.g. "en", "tr" or "pt-BR"`.
 - `pnpm --filter @unbiased/db seed` upserts every entry into `sources` (with `is_curated = true`),
-  matched on `homepage`. You can run it again safely.
+  matched on `homepage`. You can run it again safely. Feed URLs are unique in the database: if a
+  curated entry's `feed_url` is already held by another row (a source a user added, or a curated
+  row whose entry moved or was removed), **the curated entry wins**. The other row keeps its id,
+  articles and scores, but its `feed_url` is cleared, and the seed prints
+  `cleared feed_url <feed> on <homepage>`. This is the same rule migration 0006 used.
 - `pnpm --filter @unbiased/db sources:check-feeds` fetches every `feed_url` and prints a table:
   ok, redirected (update the URL to the final one), not a feed, or failed. Agent sandboxes
   can't reach news sites, so run the **Check feeds** workflow (Actions tab, weekly and on
