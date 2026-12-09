@@ -1,0 +1,199 @@
+import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import {
+  ScoreErrorCodeSchema,
+  ScoreSnippetRequestSchema,
+  ScoreSnippetResponseSchema,
+  SnippetAxisScoreSchema,
+  type ScoreErrorCode,
+  type ScoreSnippetRequest,
+  type ScoreSnippetResponse,
+} from '@unbiased/shared';
+
+/** How long one worker call may take, body included, before the API answers 502. */
+export const DEFAULT_SCORE_TIMEOUT_MS = 15_000;
+
+export interface ScoreRouteDeps {
+  /** Base URL of the worker, e.g. http://worker:8000. Undefined: POST /score answers 503. */
+  workerUrl?: string;
+  /** Fetch used to call the worker; injectable for tests. */
+  fetch?: typeof fetch;
+  /** Deadline for one worker call; defaults to DEFAULT_SCORE_TIMEOUT_MS. */
+  timeoutMs?: number;
+}
+
+export const ScoreErrorSchema = z
+  .object({
+    error: ScoreErrorCodeSchema.openapi({
+      description:
+        'Machine-readable code. `rate_limited` (429): wait for Retry-After. ' +
+        '`scorer_failed`, `scorer_timeout` (502): retrying may succeed. ' +
+        '`unavailable` (503): scoring is not configured.',
+      example: 'scorer_timeout',
+    }),
+    message: z.string(),
+    issues: z
+      .array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }))
+      .optional(),
+  })
+  .openapi('ScoreError');
+
+const json = <T extends z.ZodType>(schema: T, description: string) => ({
+  description,
+  content: { 'application/json': { schema } },
+});
+
+const ScoreRequestOut = ScoreSnippetRequestSchema.openapi('ScoreRequest', {
+  example: {
+    text: 'Merkez Bankası faiz kararını açıkladı.',
+    country: 'TR',
+    language: 'tr',
+  },
+});
+SnippetAxisScoreSchema.openapi('SnippetAxisScore');
+const ScoreResponseOut = ScoreSnippetResponseSchema.openapi('ScoreResponse');
+
+const scoreRoute = createRoute({
+  method: 'post',
+  path: '/score',
+  tags: ['score'],
+  summary: 'Score a pasted snippet on every bias axis',
+  description:
+    'Scores the text with the LLM rubric scorer. Each axis score comes with a `low`/`high` ' +
+    'band (wider for low confidence and short text) and evidence spans: character offsets ' +
+    'into `text`. Rate limited per client.',
+  request: {
+    body: { required: true, content: { 'application/json': { schema: ScoreRequestOut } } },
+  },
+  responses: {
+    200: json(ScoreResponseOut, 'Scores on every axis'),
+    400: json(ScoreErrorSchema, 'Invalid request body'),
+    429: {
+      ...json(ScoreErrorSchema, 'Too many requests from this client'),
+      headers: z.object({
+        'Retry-After': z.string().openapi({ description: 'Seconds until the limit resets' }),
+      }),
+    },
+    502: json(ScoreErrorSchema, 'The scorer failed or did not answer in time'),
+    503: json(ScoreErrorSchema, 'Scoring is not configured'),
+  },
+});
+
+const scoreError = (code: ScoreErrorCode, message: string) => ({ error: code, message });
+
+/** One axis score as the worker sends it (snake_case). */
+const WorkerAxisScoreSchema = z.object({
+  axis: z.string(),
+  score: z.number(),
+  confidence: z.number(),
+  low: z.number(),
+  high: z.number(),
+  evidence: z.array(z.object({ start: z.number(), end: z.number(), quote: z.string() })),
+  scorer_version: z.string(),
+  calibrated: z.boolean(),
+});
+const WorkerResponseSchema = z.object({
+  language: z.string(),
+  country: z.string(),
+  words: z.number(),
+  scores: z.array(WorkerAxisScoreSchema),
+});
+
+/** Worker answer in the API's shape, or undefined when it does not match the contract. */
+function fromWorker(body: unknown): ScoreSnippetResponse | undefined {
+  const raw = WorkerResponseSchema.safeParse(body);
+  if (!raw.success) return undefined;
+  const mapped = ScoreSnippetResponseSchema.safeParse({
+    language: raw.data.language,
+    country: raw.data.country,
+    words: raw.data.words,
+    scores: raw.data.scores.map(({ scorer_version, ...s }) => ({
+      ...s,
+      scorerVersion: scorer_version,
+    })),
+  });
+  return mapped.success ? mapped.data : undefined;
+}
+
+/** Request body for the worker. It takes a bare ISO 639 code as the language fallback. */
+const toWorker = (body: ScoreSnippetRequest) => ({
+  text: body.text,
+  country: body.country,
+  language: body.language?.split('-')[0],
+});
+
+type Outcome =
+  | { ok: true; body: ScoreSnippetResponse }
+  | { ok: false; status: 400 | 502 | 503; code: ScoreErrorCode; message: string };
+
+async function callWorker(
+  body: ScoreSnippetRequest,
+  workerUrl: string,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<Outcome> {
+  const failed = (message: string): Outcome => ({
+    ok: false,
+    status: 502,
+    code: 'scorer_failed',
+    message,
+  });
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    const res = await fetchImpl(new URL('/score', workerUrl), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(toWorker(body)),
+      signal,
+    });
+    if (res.status === 503) {
+      await res.body?.cancel();
+      return {
+        ok: false,
+        status: 503,
+        code: 'unavailable',
+        message: 'Scoring is unavailable: the scorer is not configured',
+      };
+    }
+    if (res.status === 422) {
+      await res.body?.cancel();
+      return {
+        ok: false,
+        status: 400,
+        code: 'invalid_request',
+        message: 'The scorer rejected the text',
+      };
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      return failed('The scorer gave no usable answer; try again');
+    }
+    const scored = fromWorker(await res.json());
+    return scored ? { ok: true, body: scored } : failed('The scorer sent an unexpected answer');
+  } catch (err) {
+    if (signal.aborted) {
+      return {
+        ok: false,
+        status: 502,
+        code: 'scorer_timeout',
+        message: 'The scorer did not answer in time; try again',
+      };
+    }
+    // Unreachable worker, or a body that is not JSON.
+    console.warn('POST /score: worker call failed', err);
+    return failed('The scorer could not be reached; try again');
+  }
+}
+
+export function registerScoreRoute(app: OpenAPIHono, deps: ScoreRouteDeps) {
+  const fetchImpl = deps.fetch ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_SCORE_TIMEOUT_MS;
+
+  app.openapi(scoreRoute, async (c) => {
+    if (!deps.workerUrl) {
+      return c.json(scoreError('unavailable', 'Scoring is unavailable: no worker'), 503);
+    }
+    const outcome = await callWorker(c.req.valid('json'), deps.workerUrl, fetchImpl, timeoutMs);
+    if (outcome.ok) return c.json(outcome.body, 200);
+    return c.json(scoreError(outcome.code, outcome.message), outcome.status);
+  });
+}
