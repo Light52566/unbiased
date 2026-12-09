@@ -62,6 +62,38 @@ describe('POST /sources rate limit', () => {
     expect((await post(app)).status).not.toBe(429);
   });
 
+  // infra/prod: Caddy sends the visitor's IP as the only X-Forwarded-For value and the API
+  // runs with TRUST_PROXY=1 (issue #157). The Caddy side is checked by
+  // infra/prod/check-client-ip.sh.
+  describe('behind the prod proxy (TRUST_PROXY=1)', () => {
+    const app = () =>
+      createApp({
+        version: 'x',
+        checkDb: async () => 'ok',
+        fetchPage,
+        sourcesRateLimit: { limit: 3, windowMs: 60_000, clientKey: clientAddress(true) },
+      });
+    const postFrom = (a: ReturnType<typeof createApp>, xff: string) =>
+      a.request('/sources', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': xff },
+        body: JSON.stringify({ url: 'https://x.example/rss', country: 'TR' }),
+      });
+
+    it('gives two visitors separate budgets', async () => {
+      const a = app();
+      for (let i = 0; i < 3; i++) expect((await postFrom(a, '203.0.113.1')).status).not.toBe(429);
+      expect((await postFrom(a, '203.0.113.1')).status).toBe(429);
+      expect((await postFrom(a, '203.0.113.2')).status).not.toBe(429);
+    });
+
+    it('ignores hops a visitor prepends to X-Forwarded-For', async () => {
+      const a = app();
+      for (let i = 0; i < 4; i++) await postFrom(a, '203.0.113.1');
+      expect((await postFrom(a, '6.6.6.6, 203.0.113.1')).status).toBe(429);
+    });
+  });
+
   it('does not limit GET /sources', async () => {
     const app = make();
     for (let i = 0; i < 5; i++) await post(app);
