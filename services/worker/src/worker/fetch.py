@@ -386,11 +386,18 @@ class FeedFetcher:
             async with limit:
                 try:
                     state = await self.store.get_state(source.id)
-                except Exception:
+                except Exception as e:
                     # Without the real state a failure cannot be recorded: saving one
-                    # built from scratch would wipe its ETag and failure count.
+                    # built from scratch would wipe its ETag and failure count. The
+                    # unsaved state returned says why, so it is not mistaken for a new one.
                     log.exception("could not load fetch state of source %s", source.id)
-                    return FetchResult(source.id, FetchStatus.UNEXPECTED_ERROR, 0, FetchState())
+                    error = f"could not load fetch state: {_error_summary(e)}"
+                    return FetchResult(
+                        source.id,
+                        FetchStatus.UNEXPECTED_ERROR,
+                        0,
+                        FetchState(last_error=error),
+                    )
                 try:
                     if state and state.next_fetch_at and state.next_fetch_at > self.clock():
                         return None

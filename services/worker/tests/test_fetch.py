@@ -404,6 +404,24 @@ async def test_fetch_due_keeps_existing_state_when_get_state_fails(
     assert "database connection lost" in caplog.text
 
 
+async def test_fetch_due_says_why_when_get_state_fails() -> None:
+    # The returned state is not the source's real state: it carries the reason so a
+    # reader (e.g. feedcheck) does not mistake it for a fresh state. Nothing is saved.
+    dsn = "postgresql://worker:s3cr3t-pw@db.internal:5432/unbiased"
+    store = FailingStore("tr", "get_state", f"connection to {dsn} lost")
+    results = await make_fetcher(two_feeds(), store, [NOW]).fetch_due([TR])
+
+    failed = results[0]
+    assert failed.status is FetchStatus.UNEXPECTED_ERROR
+    assert failed.state.last_error == (
+        "could not load fetch state: RuntimeError: "
+        "connection to postgresql://***@db.internal:5432/unbiased lost"
+    )
+    assert failed.state.last_status is None
+    assert failed.state.consecutive_failures == 0
+    assert "tr" not in store.states
+
+
 async def test_fetch_due_records_failure_of_a_new_source() -> None:
     # A new source has no state yet; an unexpected error still starts its backoff.
     store = FailingStore("tr", "add_items")
