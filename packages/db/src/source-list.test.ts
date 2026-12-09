@@ -223,6 +223,14 @@ describe('data/sources', () => {
     assert.equal(byName.get('Do Rzeczy')?.feed_url, null);
   });
 
+  it('turns off AP and Reuters, whose sitemaps refuse the beta PC (#271)', () => {
+    const byName = new Map(loadSourceLists(sourcesDir).map((s) => [s.name, s]));
+    for (const name of ['Associated Press', 'Reuters']) {
+      assert.equal(byName.get(name)?.feed_url, null, name);
+      assert.equal(byName.get(name)?.summary_only, true, name);
+    }
+  });
+
   it('schema.json matches the zod schema (run `pnpm --filter @unbiased/db sources:schema`)', () => {
     assert.deepEqual(JSON.parse(readFileSync(schemaPath, 'utf8')), sourceListJsonSchema());
   });

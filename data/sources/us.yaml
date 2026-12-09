@@ -73,12 +73,15 @@ sources:
     owner: Axel Springer
 
   # --- Center (wires first) ---
-  # AP and Reuters publish no official public RSS feed; their feed_url is their
-  # public Google News sitemap instead (#131, see README.md "News sitemaps").
-  # Their terms forbid republishing, so store only titles and links (summary_only).
+  # AP and Reuters publish no official public RSS feed. Their public news sitemaps
+  # (#131) refuse both GitHub runners and the beta PC's home connection (AP: HTTP
+  # 403, Reuters: HTTP 401, Check feeds run 48345198227), so both are off (#271).
+  # See README.md "News sitemaps". Their terms forbid republishing, so if a route is
+  # found, store only titles and links (summary_only).
   - name: Associated Press
     homepage: https://apnews.com/
-    feed_url: https://apnews.com/news-sitemap-content.xml
+    # was https://apnews.com/news-sitemap-content.xml (HTTP 403)
+    feed_url: null
     kind: news_agency
     country: US
     language: en
@@ -87,7 +90,8 @@ sources:
 
   - name: Reuters
     homepage: https://www.reuters.com/
-    feed_url: https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml
+    # was https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml (HTTP 401)
+    feed_url: null
     kind: news_agency
     country: US
     language: en
