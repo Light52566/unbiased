@@ -37,6 +37,11 @@ describe('looksLikeFeed', () => {
     assert.equal(looksLikeFeed(atom), true);
     assert.equal(looksLikeFeed('<rdf:RDF xmlns:rdf="x">'), true);
   });
+  it('accepts news sitemaps and sitemap indexes', () => {
+    const ns = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
+    assert.equal(looksLikeFeed(`<?xml version="1.0"?>\n<urlset ${ns}>`), true);
+    assert.equal(looksLikeFeed(`<?xml version="1.0"?>\n<sitemapindex ${ns}>`), true);
+  });
   it('rejects HTML', () => {
     assert.equal(looksLikeFeed(html), false);
   });

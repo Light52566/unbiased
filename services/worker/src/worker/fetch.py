@@ -1,5 +1,10 @@
 """Fetch step: poll each source's RSS/Atom feed and keep the raw items.
 
+- A `feed_url` may also be a Google News sitemap or sitemap index, for outlets with
+  no public feed (AP, Reuters; #131). See `worker.sitemap`. Child sitemaps listed
+  in an index must be on the index's host and pass robots.txt and the
+  private-address guard (`worker.netguard`) on every hop.
+
 - Each source is polled every 15 to 60 minutes (its `interval_minutes`, clamped).
 - Requests are conditional (ETag / Last-Modified), so unchanged feeds cost a 304.
 - Errors back off exponentially, capped at `MAX_BACKOFF`.
@@ -36,7 +41,7 @@ from urllib.robotparser import RobotFileParser
 import feedparser
 import httpx
 
-from worker import __version__
+from worker import __version__, sitemap
 from worker.netguard import BlockedURL, Resolver, check_public_url, system_resolver
 
 log = logging.getLogger(__name__)
@@ -284,6 +289,17 @@ class _BadRedirect(Exception):
     pass
 
 
+#: A child sitemap that fails with one of these is skipped; the others are still read.
+_CHILD_SITEMAP_ERRORS = (
+    BlockedURL,
+    _RobotsUnavailable,
+    _BadRedirect,
+    httpx.HTTPError,
+    httpx.InvalidURL,
+    ValueError,
+)
+
+
 def _redirect_target(response: httpx.Response) -> str | None:
     """Absolute URL `response` redirects to, or None if it is not a redirect."""
     if not response.has_redirect_location:
@@ -360,7 +376,7 @@ class FeedFetcher:
                 if response.status_code == 304:
                     status = FetchStatus.NOT_MODIFIED
                 elif response.is_success:
-                    items = parse_feed(response.content, source, now)
+                    items = await self._parse(response, source, now)
                     new_items = await self.store.add_items(items)
                     state = replace(
                         state,
@@ -390,6 +406,49 @@ class FeedFetcher:
         else:
             moved_to = None
         return FetchResult(source.id, status, new_items, state, moved_to)
+
+    async def _parse(
+        self, response: httpx.Response, source: Source, now: datetime
+    ) -> list[RawItem]:
+        """Items of a feed, news sitemap or sitemap index (whose children are fetched)."""
+        if not sitemap.is_sitemap(response.content):
+            return parse_feed(response.content, source, now)
+        parsed = sitemap.parse_sitemap(response.content)
+        entries, errors = list(parsed.entries), []
+        for child in parsed.children:
+            try:
+                entries.extend(await self._child_sitemap(child, response.url, now))
+            except _CHILD_SITEMAP_ERRORS as e:
+                log.warning("child sitemap %s of source %s skipped: %s", child, source.id, e)
+                errors.append(f"{child}: {e}")
+        if parsed.children and len(errors) == len(parsed.children):
+            raise ValueError(f"no child sitemap could be read; first: {errors[0]}")
+        return [
+            RawItem(
+                source_id=source.id,
+                guid=e.url,
+                url=e.url,
+                title=e.title,
+                summary=None,
+                language=e.language or source.language,
+                country=source.country,
+                published_at=e.published_at or now,
+            )
+            for e in entries
+        ]
+
+    async def _child_sitemap(
+        self, url: str, index_url: httpx.URL, now: datetime
+    ) -> list[sitemap.SitemapEntry]:
+        """Entries of one sitemap listed in an index; nested indexes are not followed."""
+        if httpx.URL(url).host != index_url.host:
+            raise BlockedURL(f"not on the index's host {index_url.host!r}")
+        headers = {"User-Agent": self.user_agent}
+        response, _ = await self._get_feed(url, headers, now)
+        if response is None:
+            raise BlockedURL("disallowed by robots.txt")
+        response.raise_for_status()
+        return sitemap.parse_sitemap(response.content).entries
 
     async def _move_feed(self, source: Source, new_url: str) -> str | None:
         """Point `source` at `new_url`; the new URL, or None if it was not moved."""

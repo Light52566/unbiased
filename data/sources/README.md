@@ -11,7 +11,7 @@ so do not edit it by hand. Run `pnpm --filter @unbiased/db sources:schema` after
 sources:
   - name: Example Daily # display name of this edition
     homepage: https://daily.example.com/ # unique across all files; the seed matches on it
-    feed_url: https://daily.example.com/feed.xml # RSS/Atom, or null
+    feed_url: https://daily.example.com/feed.xml # RSS/Atom, a Google News sitemap (see below), or null
     kind: newspaper # newspaper | magazine | broadcaster | public_broadcaster | state_media | news_agency | digital
     country: US # must match the file name
     language: en # BCP 47 tag of the publishing language (en, tr, pt-BR, …)
@@ -43,6 +43,36 @@ List each language edition of an outlet as its own entry with its own `homepage`
   one source or for all of them. Deleting every `prior_ratings` entry, for example if a
   rater's licence changes, must leave the app working, just with neutral priors. Re-running
   the seed clears ratings that were removed from the YAML.
+
+## News sitemaps (outlets with no RSS)
+
+When an outlet has no public RSS/Atom feed, `feed_url` may point at its
+[Google News sitemap](https://developers.google.com/search/docs/crawling-indexing/sitemaps/news-sitemap)
+(`<urlset>` with `news:news` entries) or a sitemap index listing them. The worker's fetch step
+detects the format by content (`services/worker/src/worker/sitemap.py`):
+
+- Each `<url>` with a `news:title` becomes an item (no summary; the extract step fetches the page).
+  `news:language` overrides the source's `language`; `news:publication_date` (or `lastmod`) sets the date.
+- From an index, the first 3 child sitemaps are read. A child must be on the index's host and pass
+  robots.txt and the private-address guard on every redirect hop; failing children are skipped.
+- Pages without `news:news` are ignored, so a plain site sitemap yields nothing.
+
+Find an outlet's sitemaps in the `Sitemap:` lines of its `robots.txt`.
+
+### Decision: AP and Reuters (#131, maintainer, 2026-12-08)
+
+Neither publishes an official public RSS feed. We read their **public news sitemaps**; no paid
+licence (AP Media API, Reuters Connect) for now. An outlet is dropped only if its sitemap route
+does not work (check the **Check feeds** workflow summary).
+
+| Outlet | `feed_url` |
+|---|---|
+| Associated Press | `https://apnews.com/news-sitemap-content.xml` |
+| Reuters | `https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml` |
+
+Licensing: both sites' terms forbid republishing their content without a licence. Both entries
+have `summary_only: true`, so Unbiased stores only titles and links for them and never fetches or
+republishes wire copy. Storing article text would need a licence (AP Media API, Reuters Connect).
 
 ## Checks
 

@@ -73,23 +73,26 @@ sources:
     owner: Axel Springer
 
   # --- Center (wires first) ---
-  # AP and Reuters publish no official public RSS feed; ingestion for them needs
-  # another route (licensed API or sitemap), so feed_url is null for now.
+  # AP and Reuters publish no official public RSS feed; their feed_url is their
+  # public Google News sitemap instead (#131, see README.md "News sitemaps").
+  # Their terms forbid republishing, so store only titles and links (summary_only).
   - name: Associated Press
     homepage: https://apnews.com/
-    feed_url: null
+    feed_url: https://apnews.com/news-sitemap-content.xml
     kind: news_agency
     country: US
     language: en
     owner: The Associated Press (not-for-profit cooperative)
+    summary_only: true
 
   - name: Reuters
     homepage: https://www.reuters.com/
-    feed_url: null
+    feed_url: https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml
     kind: news_agency
     country: US
     language: en
     owner: Thomson Reuters
+    summary_only: true
 
   - name: United Press International
     homepage: https://www.upi.com/

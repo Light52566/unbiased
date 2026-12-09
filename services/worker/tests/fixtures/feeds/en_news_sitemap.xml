@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">
+  <url>
+    <loc>https://wire.example.com/article/senate-budget-vote-1a2b3c</loc>
+    <lastmod>2026-12-07T19:45:00Z</lastmod>
+    <news:news>
+      <news:publication>
+        <news:name>Example Wire</news:name>
+        <news:language>en</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-07T19:30:00-05:00</news:publication_date>
+      <news:title>Senate passes stopgap budget after late-night vote</news:title>
+    </news:news>
+  </url>
+  <url>
+    <loc>https://wire.example.com/article/ap-spanish-elecciones-4d5e6f</loc>
+    <news:news>
+      <news:publication>
+        <news:name>Example Wire</news:name>
+        <news:language>es</news:language>
+      </news:publication>
+      <news:publication_date>2026-12-07</news:publication_date>
+      <news:title>El Senado aprueba un presupuesto provisional</news:title>
+    </news:news>
+  </url>
+  <url>
+    <!-- A plain page with no news:news block: not news, skipped. -->
+    <loc>https://wire.example.com/about</loc>
+  </url>
+  <url>
+    <loc>https://wire.example.com/article/no-title</loc>
+    <news:news><news:publication_date>2026-12-07T10:00:00Z</news:publication_date></news:news>
+  </url>
+</urlset>
