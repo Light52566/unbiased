@@ -1,6 +1,8 @@
 """Runtime settings, read from environment variables (see /.env.example)."""
 
+import os
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -18,6 +20,17 @@ class Settings(BaseSettings):
     #: USD per million tokens, only used to log the cost of each LLM call.
     llm_input_usd_per_mtok: float = Field(default=3.0, ge=0)
     llm_output_usd_per_mtok: float = Field(default=15.0, ge=0)
+
+
+#: The repository root in a source checkout (services/worker/src/worker/config.py).
+REPO_ROOT = Path(__file__).resolve().parents[4]
+
+
+def data_dir(env_var: str, repo_relative: str) -> Path:
+    """A data folder the worker reads: `env_var` when set (the worker image sets
+    RUBRICS_DIR and ANCHORS_DIR, #366), else the folder in the source checkout."""
+    value = os.environ.get(env_var)
+    return Path(value) if value else REPO_ROOT / repo_relative
 
 
 @lru_cache

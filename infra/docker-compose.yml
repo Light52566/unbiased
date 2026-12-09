@@ -69,7 +69,8 @@ services:
   worker:
     profiles: ["app"]
     build:
-      context: ../services/worker
+      context: ..
+      dockerfile: services/worker/Dockerfile
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-unbiased}:${POSTGRES_PASSWORD:-unbiased}@db:5432/${POSTGRES_DB:-unbiased}
       REDIS_URL: redis://redis:6379
@@ -90,7 +91,8 @@ services:
   jobs:
     profiles: ["app"]
     build:
-      context: ../services/worker
+      context: ..
+      dockerfile: services/worker/Dockerfile
     command: ["arq", "worker.jobs.WorkerSettings"]
     healthcheck: { disable: true }  # the image's check calls the HTTP server
     environment:

@@ -44,7 +44,7 @@ jobs:
             dockerfile: apps/api/Dockerfile
             needs_file: apps/api/Dockerfile
           - name: worker
-            context: services/worker
+            context: .
             dockerfile: services/worker/Dockerfile
             needs_file: services/worker/Dockerfile
           - name: web
