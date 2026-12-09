@@ -179,11 +179,33 @@ async def test_failures_are_recorded_until_the_article_is_given_up(
     assert await store.pending_embeddings(MODEL_VERSION, 100) == []
     assert await embed_pending(store, embedder, limit=100) == EmbedResult()
 
-    # Clearing the marker retries it; a success resets the attempt count.
-    async with store.pool.connection() as conn:
-        await conn.execute("UPDATE articles SET embed_failed_at = NULL WHERE id = %s", (bad_id,))
+    # Retrying clears the marker and the count; a success keeps the count at 0.
+    assert await store.retry_embeds([bad_id]) == 1
+    assert await bad_state() == (0, False)
     assert (await embed_pending(store, FixtureEmbedder(), limit=100)).embedded == 1
     assert await bad_state() == (0, False)
+
+
+async def test_a_retried_article_gets_a_full_set_of_attempts(store: PostgresEmbedStore) -> None:
+    class OneBad(FixtureEmbedder):
+        def embed(self, texts: Sequence[str]) -> list[list[float]]:
+            if BAD_TEXT in texts:
+                raise RuntimeError("tokenizer crashed")
+            return [self.vectors[t] for t in texts]
+
+    bad_id, embedder = ids[BAD["key"]], OneBad()
+    await embed_pending(store, embedder, limit=100)
+    for _ in range(MAX_EMBED_ATTEMPTS - 1):
+        await embed_pending(store, embedder, limit=100)
+    assert await store.pending_embeddings(MODEL_VERSION, 100) == []
+
+    assert await store.retry_embeds([bad_id]) == 1
+    assert [i.id for i in await store.pending_embeddings(MODEL_VERSION, 100)] == [bad_id]
+    results = [await embed_pending(store, embedder, limit=100) for _ in range(MAX_EMBED_ATTEMPTS)]
+    assert [r.gave_up for r in results] == [0] * (MAX_EMBED_ATTEMPTS - 1) + [1]
+    assert await store.pending_embeddings(MODEL_VERSION, 100) == []
+    # Only given-up articles are touched.
+    assert await store.retry_embeds([ids[s["key"]] for s in STORIES if s is not BAD]) == 0
 
 
 class MemoryStore:
