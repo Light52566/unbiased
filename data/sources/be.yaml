@@ -14,16 +14,16 @@ sources:
     country: BE
     language: en
     owner: Axel Springer
-  - name: Euractiv
-    homepage: https://www.euractiv.com/
-    # https://www.euractiv.com/feed/ redirects to https://www.rapporteur.com/feed/, a
-    # different site (Check feeds run 48181513261). Not adopted; the worker skips
-    # Euractiv until a current Euractiv feed is found (#245).
-    feed_url: null
+  # Formerly Euractiv: bought by Mediahuis and relaunched as Rapporteur in September
+  # 2026 (#289). https://www.euractiv.com/feed/ now redirects to the feed below
+  # (Check feeds run 48181513261).
+  - name: Rapporteur
+    homepage: https://www.rapporteur.com/
+    feed_url: https://www.rapporteur.com/feed/
     kind: digital
     country: BE
     language: en
-    owner: Euractiv Media Network
+    owner: Mediahuis
   - name: EUobserver
     homepage: https://euobserver.com/
     feed_url: https://euobserver.com/feed/
