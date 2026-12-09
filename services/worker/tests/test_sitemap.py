@@ -1,5 +1,6 @@
 """News-sitemap ingestion (#131): AP and Reuters publish sitemaps, not RSS."""
 
+import gzip
 import ipaddress
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -71,9 +72,23 @@ def index_server(extra: dict[str, Handler] | None = None) -> Server:
     return Server(routes | (extra or {}))
 
 
-def fetcher(server: Server, store: MemoryFetchStore, resolve: Resolver = public) -> FeedFetcher:
+def fetcher(
+    server: Server, store: MemoryFetchStore, resolve: Resolver = public, **kwargs: int
+) -> FeedFetcher:
     client = httpx.AsyncClient(transport=httpx.MockTransport(server))
-    return FeedFetcher(client, store, clock=lambda: NOW, resolve=resolve)
+    return FeedFetcher(client, store, clock=lambda: NOW, resolve=resolve, **kwargs)
+
+
+class Chunks(httpx.AsyncByteStream):
+    """A streamed body with no Content-Length, so only the bytes read reveal its size."""
+
+    def __init__(self, chunk: bytes, count: int) -> None:
+        self.chunk, self.count, self.sent = chunk, count, 0
+
+    async def __aiter__(self):  # noqa: ANN204
+        for _ in range(self.count):
+            self.sent += 1
+            yield self.chunk
 
 
 def test_parses_news_entries_and_skips_pages_without_news_or_title() -> None:
@@ -163,3 +178,90 @@ async def test_child_redirect_to_private_address_is_blocked() -> None:
 
     assert (result.status, result.new_items) == (FetchStatus.OK, 1)
     assert all(r.url.host != "10.0.0.5" for r in server.requests)
+
+
+async def test_partly_failed_index_lists_skipped_children_in_result() -> None:
+    server = index_server({CHILD_100: lambda r: httpx.Response(503)})
+    store = MemoryFetchStore()
+    result = await fetcher(server, store).fetch_source(WIRE)
+
+    assert (result.status, result.new_items) == (FetchStatus.OK, 2)
+    assert [s.split(": ", 1)[0] for s in result.skipped_sitemaps] == [CHILD_100, ELSEWHERE]
+    assert "503" in result.skipped_sitemaps[0]
+    assert "not on the index's host" in result.skipped_sitemaps[1]
+
+
+async def test_fully_read_feed_has_no_skipped_sitemaps() -> None:
+    source = Source(id="ap", feed_url=CHILD_0, country="US", language="en")
+    result = await fetcher(index_server(), MemoryFetchStore()).fetch_source(source)
+
+    assert result.skipped_sitemaps == ()
+
+
+TR_PADDED = (FEEDS / "tr_news_sitemap.xml").read_bytes() + b"<!-- " + b"x" * 4096 + b" -->"
+
+
+@pytest.mark.parametrize(
+    "oversized",
+    [
+        # Content-Length says so up front.
+        lambda r: httpx.Response(200, content=TR_PADDED),
+        # No Content-Length: the cap trips while streaming.
+        lambda r: httpx.Response(200, stream=Chunks(b"x" * 1024, 64)),
+    ],
+    ids=["content-length", "streamed"],
+)
+async def test_oversized_child_is_skipped_with_a_reason(oversized: Handler) -> None:
+    server = index_server({CHILD_100: oversized})
+    store = MemoryFetchStore()
+    result = await fetcher(server, store, max_body_bytes=4096).fetch_source(WIRE)
+
+    assert (result.status, result.new_items) == (FetchStatus.OK, 2)
+    assert result.skipped_sitemaps[0] == f"{CHILD_100}: response larger than 4096 bytes"
+    assert all(item.language != "tr" for item in store.items.values())
+
+
+async def test_streamed_body_stops_being_read_at_the_cap() -> None:
+    body = Chunks(b"x" * 1024, 1000)
+    server = index_server({CHILD_100: lambda r: httpx.Response(200, stream=body)})
+    await fetcher(server, MemoryFetchStore(), max_body_bytes=4096).fetch_source(WIRE)
+
+    assert body.sent == 5
+
+
+async def test_oversized_top_level_sitemap_is_a_parse_error() -> None:
+    server = index_server({WIRE.feed_url: lambda r: httpx.Response(200, content=TR_PADDED)})
+    store = MemoryFetchStore()
+    result = await fetcher(server, store, max_body_bytes=4096).fetch_source(WIRE)
+
+    assert result.status is FetchStatus.PARSE_ERROR
+    assert result.state.last_error == "response larger than 4096 bytes"
+    assert store.items == {}
+    assert CHILD_0 not in {str(r.url) for r in server.requests}
+
+
+async def test_body_under_the_cap_is_read_whole_when_streamed() -> None:
+    tr = (FEEDS / "tr_news_sitemap.xml").read_bytes()
+    source = Source(id="aa", feed_url=CHILD_100, country="TR", language="tr")
+    server = index_server({CHILD_100: lambda r: httpx.Response(200, stream=Chunks(tr, 1))})
+    store = MemoryFetchStore()
+    result = await fetcher(server, store, max_body_bytes=len(tr)).fetch_source(source)
+
+    assert (result.status, result.new_items) == (FetchStatus.OK, 1)
+
+
+async def test_gzipped_body_is_decoded_and_capped_at_its_decoded_size() -> None:
+    tr = (FEEDS / "tr_news_sitemap.xml").read_bytes()
+    zipped = gzip.compress(tr)
+    source = Source(id="aa", feed_url=CHILD_100, country="TR", language="tr")
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=zipped, headers={"Content-Encoding": "gzip"})
+
+    store = MemoryFetchStore()
+    server = index_server({CHILD_100: serve})
+    ok = await fetcher(server, store, max_body_bytes=len(tr)).fetch_source(source)
+    assert (ok.status, ok.new_items) == (FetchStatus.OK, 1)
+
+    capped = await fetcher(server, store, max_body_bytes=len(tr) - 1).fetch_source(source)
+    assert capped.status is FetchStatus.PARSE_ERROR
