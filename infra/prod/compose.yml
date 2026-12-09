@@ -37,6 +37,9 @@ services:
   web:
     <<: *image_defaults
     image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-web:${IMAGE_TAG:-main}
+    environment:
+      # Story pages read their link-preview tags from the API over the compose network.
+      API_INTERNAL_URL: http://api:3000
 
   api:
     <<: *image_defaults

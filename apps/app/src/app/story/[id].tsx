@@ -1,12 +1,21 @@
 import { formatPublishedAt } from '@unbiased/ui';
 import { Stack, useLocalSearchParams } from 'expo-router';
+import type { GenerateMetadataFunction } from 'expo-router/server';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { isWebUrl, openStory } from '@/feed/openStory';
+import { loadStoryMetadata } from '@/story/metadata';
 import { firstParam } from '@/story/params';
 import { isNotFound, useArticle } from '@/story/useArticle';
 import { useTheme } from '@/theme/useTheme';
+
+/**
+ * Link previews: the web server renders the `og:`/`twitter:` tags on each request,
+ * because crawlers do not run JavaScript. `API_INTERNAL_URL` is only read on the server.
+ */
+export const generateMetadata: GenerateMetadataFunction = (_request, params) =>
+  loadStoryMetadata(firstParam(params.id), { apiUrl: process.env.API_INTERNAL_URL });
 
 export default function StoryScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
