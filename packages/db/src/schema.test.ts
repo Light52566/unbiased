@@ -43,6 +43,17 @@ describe('articles', () => {
     assert.ok(!model?.notNull);
   });
 
+  it('records failed embed attempts and when the worker gave up', () => {
+    const { columns } = getTableConfig(articles);
+    const attempts = columns.find((c) => c.name === 'embed_attempts');
+    assert.equal(attempts?.getSQLType(), 'integer');
+    assert.ok(attempts?.notNull);
+    assert.equal(attempts?.default, 0);
+    const failedAt = columns.find((c) => c.name === 'embed_failed_at');
+    assert.equal(failedAt?.getSQLType(), 'timestamp with time zone');
+    assert.ok(!failedAt?.notNull);
+  });
+
   it('has an HNSW cosine index on embedding', () => {
     const { indexes } = getTableConfig(articles);
     const hnsw = indexes.find((i) => i.config.method === 'hnsw');

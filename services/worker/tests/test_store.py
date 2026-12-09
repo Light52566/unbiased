@@ -67,6 +67,9 @@ class Backend:
         )
         if self.pool is None:
             assert isinstance(self.store, MemoryFetchStore)
+            assert isinstance(self.articles, MemoryArticleStore)
+            if summary_only:
+                self.articles.summary_only_sources.add(source.id)
             if feed_url:
                 self.store.sources.append(source)
             return source
@@ -407,6 +410,19 @@ async def test_text_less_article_of_another_source_is_not_upgraded(backend: Back
     assert await backend.articles.add(article(b, TR_PAGES[1], body, text=body)) == summary_article(
         a, TR_PAGES[1]
     )
+    assert await backend.stored_texts() == [None]
+
+
+async def test_text_less_article_of_summary_only_source_is_not_upgraded(
+    backend: Backend,
+) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr", summary_only=True)
+    stored = summary_article(source, TR_PAGES[1])
+    assert await backend.articles.add(stored) is None
+    body = "Merkez Bankası politika faizini yüzde 40'ta sabit tuttu."
+
+    # Text never belongs to a summary-only source: the stored row is kept as it is.
+    assert await backend.articles.add(article(source, TR_PAGES[1], body, text=body)) == stored
     assert await backend.stored_texts() == [None]
 
 

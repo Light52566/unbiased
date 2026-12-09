@@ -32,6 +32,10 @@ Embed step (`worker.embed`): the `embed_articles` cron job embeds the title and 
 summary, else the start of the body) of up to `EMBED_BATCH` articles with BGE-M3 (1024 dims,
 normalised, pinned revision) into `articles.embedding`, and stores the model version in
 `articles.embedding_model`; articles embedded by another version are re-embedded.
+An article whose vector is bad or whose embed raises is skipped and its
+`articles.embed_attempts` bumped; after `MAX_EMBED_ATTEMPTS` (3) `embed_failed_at` is set and
+it is no longer pending (set it back to null to retry). The job result reports `failed` and
+`gave_up` counts, and each give-up is logged at ERROR with the article id, for alerting.
 `PostgresEmbedStore.similar_articles` returns the nearest articles by cosine similarity,
 comparing only vectors of the same version. The model needs the `embed` dependency group
 (`uv sync --dev --group embed`, CPU torch); without it the job does nothing. The similar-story
