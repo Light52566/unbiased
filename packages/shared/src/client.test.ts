@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import {
   ApiError,
   articleQueryKey,
+  axesQueryKey,
   createApiClient,
   feedQueryKey,
   feedSearchParams,
@@ -11,6 +12,7 @@ import {
   SOURCE_ERROR_CODES,
   sourcesQueryKey,
   type ArticleDetail,
+  type Axis,
   type FeedPage,
   type Source,
 } from './index.ts';
@@ -119,6 +121,37 @@ describe('createApiClient().getArticle', () => {
 describe('articleQueryKey', () => {
   test('is keyed by id', () => {
     assert.deepEqual(articleQueryKey('a'), ['article', 'a']);
+  });
+});
+
+describe('createApiClient() axes', () => {
+  const AXIS: Axis = {
+    id: 'government_alignment',
+    name: { en: 'Government alignment', tr: 'Hükümete yakınlık' },
+    description: { en: 'How closely coverage follows the government line.' },
+    negativePole: { en: 'Opposition', tr: 'Muhalif' },
+    positivePole: { en: 'Government-aligned', tr: 'Hükümet yanlısı' },
+  };
+
+  test('getAxes calls GET /axes and returns the list', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json({ axes: [AXIS] }));
+    const client = createApiClient({ baseUrl: 'https://example.org/api/', fetch: fetchFn });
+
+    assert.deepEqual(await client.getAxes(), [AXIS]);
+    assert.deepEqual(urls, ['https://example.org/api/axes']);
+  });
+
+  test('throws ApiError for an unknown axis id', async () => {
+    const { fetchFn } = recordingFetch(() =>
+      Response.json({ axes: [{ ...AXIS, id: 'religious' }] }),
+    );
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await assert.rejects(client.getAxes(), ApiError);
+  });
+
+  test('axesQueryKey is stable', () => {
+    assert.deepEqual(axesQueryKey(), ['axes']);
   });
 });
 

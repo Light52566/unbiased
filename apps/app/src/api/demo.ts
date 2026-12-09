@@ -1,9 +1,16 @@
 // Sample stories for builds with no API to talk to, such as PR previews before the
 // beta server exists. They go through the real API client (and its zod checks) via
-// a fake fetch, so the app behaves as it would against GET /feed, GET /articles/{id}
-// and GET/POST /sources.
+// a fake fetch, so the app behaves as it would against GET /feed, GET /articles/{id},
+// GET/POST /sources and GET /axes.
 // Every headline here is made up; the feed shows a banner saying so.
-import type { AddSourceRequest, Article, ArticleDetail, FeedPage, Source } from '@unbiased/shared';
+import type {
+  AddSourceRequest,
+  Article,
+  ArticleDetail,
+  Axis,
+  FeedPage,
+  Source,
+} from '@unbiased/shared';
 
 type Sample = Pick<Article, 'title' | 'summary' | 'language' | 'country'>;
 
@@ -198,6 +205,40 @@ export function demoAddSource(body: AddSourceRequest): { status: number; body: u
   return { status: 201, body: source };
 }
 
+/** The launch axes, as `pnpm --filter @unbiased/db seed` writes them. */
+export const DEMO_AXES: Axis[] = [
+  {
+    id: 'economic',
+    name: { en: 'Economic', tr: 'Ekonomik' },
+    description: {
+      en: 'Attitude to markets, redistribution and the role of the state in the economy.',
+      tr: 'Piyasalara, yeniden dağıtıma ve devletin ekonomideki rolüne bakış.',
+    },
+    negativePole: { en: 'Left', tr: 'Sol' },
+    positivePole: { en: 'Right', tr: 'Sağ' },
+  },
+  {
+    id: 'social',
+    name: { en: 'Social', tr: 'Toplumsal' },
+    description: {
+      en: 'Attitude to personal freedom versus authority and order.',
+      tr: 'Bireysel özgürlüğe karşı otorite ve düzene bakış.',
+    },
+    negativePole: { en: 'Libertarian', tr: 'Özgürlükçü' },
+    positivePole: { en: 'Authoritarian', tr: 'Otoriter' },
+  },
+  {
+    id: 'government_alignment',
+    name: { en: 'Government alignment', tr: 'Hükümete yakınlık' },
+    description: {
+      en: 'How closely coverage follows the line of the government in power.',
+      tr: 'Haberin iktidardaki hükümetin çizgisini ne kadar izlediği.',
+    },
+    negativePole: { en: 'Opposition', tr: 'Muhalif' },
+    positivePole: { en: 'Government-aligned', tr: 'Hükümet yanlısı' },
+  },
+];
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -208,6 +249,7 @@ export const demoFetch: typeof fetch = async (input, init) => {
   );
   await new Promise((resolve) => setTimeout(resolve, 400));
   if (url.pathname.endsWith('/feed')) return json(demoFeedPage(url));
+  if (url.pathname.endsWith('/axes')) return json({ axes: DEMO_AXES });
   if (url.pathname.endsWith('/sources')) {
     if (init?.method !== 'POST') return json({ sources: demoSources(url) });
     const result = demoAddSource(JSON.parse(String(init.body)) as AddSourceRequest);

@@ -2,6 +2,7 @@ import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { AxisSettings } from '@/components/AxisSettings';
 import { RegionPicker } from '@/components/RegionPicker';
 import { resources, setLocale, supportedLocales, type Locale } from '@/i18n';
 import { useTheme } from '@/theme/useTheme';
@@ -85,6 +86,7 @@ export default function SettingsScreen() {
       >
         {t('settings.sources')}
       </Link>
+      <AxisSettings />
     </ScrollView>
   );
 }

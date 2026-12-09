@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 
 import { ArticleDetailSchema, type ArticleDetail } from './article.ts';
+import { AxisListSchema, type Axis } from './axis.ts';
 import { FeedPageSchema, feedSearchParams, type FeedPage, type FeedPageRequest } from './feed.ts';
 import {
   SourceListSchema,
@@ -43,6 +44,8 @@ export interface ApiClient {
    * same site or feed. A rejected URL throws ApiError with the API's `code` (e.g. `no_feed`).
    */
   addSource(request: AddSourceRequest, options?: { signal?: AbortSignal }): Promise<Source>;
+  /** Every bias axis with localized names, descriptions and pole labels. */
+  getAxes(options?: { signal?: AbortSignal }): Promise<Axis[]>;
 }
 
 /** The `error` code of an API error body, if the body has one. */
@@ -128,6 +131,10 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
     async addSource(request, { signal } = {}) {
       const body = await requestJson('/sources', { signal, body: request });
       return parse(SourceSchema, body, '/sources');
+    },
+
+    async getAxes({ signal } = {}) {
+      return parse(AxisListSchema, await requestJson('/axes', { signal }), '/axes').axes;
     },
   };
 }

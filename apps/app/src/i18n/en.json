@@ -64,6 +64,13 @@
     "language": "Language",
     "sources": "News sources"
   },
+  "axes": {
+    "title": "Bias axes",
+    "intro": "Choose which bias axes story cards show.",
+    "loading": "Loading bias axes",
+    "error": "Couldn't load the bias axes. Check your connection and try again.",
+    "retry": "Try again"
+  },
   "region": {
     "title": "Region",
     "intro": "Your region picks the default news sources for your feed.",

@@ -1,11 +1,37 @@
-import type { Article } from '@unbiased/shared';
+import type { Article, Axis, AxisId } from '@unbiased/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { BiasMeter, type BiasMeterColors } from './BiasMeter';
 
 export interface StoryCardColors {
   surface: string;
   text: string;
   textMuted: string;
   border: string;
+}
+
+/** One axis score to show on a card. */
+export interface StoryCardMeter {
+  axis: Pick<Axis, 'id' | 'name' | 'negativePole' | 'positivePole'>;
+  /** Position on the axis, -1 to 1. */
+  value: number;
+  band?: { low: number; high: number };
+  calibrated: boolean;
+}
+
+export interface StoryCardBias {
+  meters: readonly StoryCardMeter[];
+  /** Axes the reader chose to see; leave out to show every meter. */
+  visibleAxes?: readonly AxisId[];
+  colors: BiasMeterColors;
+}
+
+/** The meters for the axes the reader chose, in the order given. */
+export function visibleMeters(
+  meters: readonly StoryCardMeter[],
+  visibleAxes?: readonly AxisId[],
+): StoryCardMeter[] {
+  return visibleAxes ? meters.filter((m) => visibleAxes.includes(m.axis.id)) : [...meters];
 }
 
 export interface StoryCardProps {
@@ -16,6 +42,8 @@ export interface StoryCardProps {
   onPress?: () => void;
   /** Screen reader hint for the press action, already translated. */
   accessibilityHint?: string;
+  /** Bias scores; only the axes in `bias.visibleAxes` are shown. */
+  bias?: StoryCardBias;
 }
 
 /** Formats an ISO timestamp for the reader's locale; falls back to the raw value. */
@@ -36,7 +64,15 @@ export function formatPublishedAt(iso: string, locale: string): string {
  * Holds no UI strings of its own; colours and hints come from the app, so it follows
  * the app's theme and language.
  */
-export function StoryCard({ article, locale, colors, onPress, accessibilityHint }: StoryCardProps) {
+export function StoryCard({
+  article,
+  locale,
+  colors,
+  onPress,
+  accessibilityHint,
+  bias,
+}: StoryCardProps) {
+  const meters = bias ? visibleMeters(bias.meters, bias.visibleAxes) : [];
   const meta = [
     article.country,
     article.language,
@@ -61,6 +97,21 @@ export function StoryCard({ article, locale, colors, onPress, accessibilityHint 
       <View style={styles.metaRow}>
         <Text style={[styles.meta, { color: colors.textMuted }]}>{meta}</Text>
       </View>
+      {bias && meters.length > 0 ? (
+        <View style={styles.meters}>
+          {meters.map((meter) => (
+            <BiasMeter
+              key={meter.axis.id}
+              axis={meter.axis}
+              value={meter.value}
+              band={meter.band}
+              calibrated={meter.calibrated}
+              locale={locale}
+              colors={bias.colors}
+            />
+          ))}
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -71,4 +122,5 @@ const styles = StyleSheet.create({
   summary: { fontSize: 15, lineHeight: 20 },
   metaRow: { flexDirection: 'row' },
   meta: { fontSize: 13 },
+  meters: { gap: 12, paddingTop: 4 },
 });

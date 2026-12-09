@@ -30,3 +30,10 @@ export const AxisSchema = z.object({
   positivePole: LocalizedTextSchema,
 });
 export type Axis = z.infer<typeof AxisSchema>;
+
+/** `GET /axes`: every bias axis, in the order of AXIS_IDS. */
+export const AxisListSchema = z.object({ axes: z.array(AxisSchema) });
+export type AxisList = z.infer<typeof AxisListSchema>;
+
+/** Cache key for a `GET /axes` query. */
+export const axesQueryKey = () => ['axes'] as const;
