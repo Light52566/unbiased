@@ -93,6 +93,14 @@
           "summary_only": {
             "default": false,
             "type": "boolean"
+          },
+          "previous_homepages": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
           }
         },
         "required": ["name", "homepage", "feed_url", "kind", "country", "language", "owner"],

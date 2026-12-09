@@ -30,6 +30,7 @@ const source: SourceEntry & { feed_url: string } = {
   owner: null,
   prior_ratings: [],
   summary_only: false,
+  previous_homepages: [],
 };
 
 describe('looksLikeFeed', () => {

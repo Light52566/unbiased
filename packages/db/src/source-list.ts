@@ -59,6 +59,11 @@ export const SourceEntrySchema = z.strictObject({
   prior_ratings: z.array(PriorRatingSchema).default([]),
   /** Store only the feed's title and summary, never full text (publisher does not allow it). */
   summary_only: z.boolean().default(false),
+  /**
+   * Homepages this outlet was listed under before (e.g. after a rebrand). The seed moves an
+   * existing row for an old homepage to `homepage`, or merges it into the row already there.
+   */
+  previous_homepages: z.array(HttpUrlSchema).default([]),
 });
 export type SourceEntry = z.infer<typeof SourceEntrySchema>;
 
@@ -133,7 +138,8 @@ export { normaliseHomepage };
  * Loads and validates every data/sources/*.yaml file. Throws a SourceListError
  * listing every problem (including duplicate homepages, compared after
  * normaliseHomepage, and duplicate feed URLs, compared exactly as the
- * sources_feed_url_key index does, within and across files).
+ * sources_feed_url_key index does, within and across files). A `previous_homepages` entry
+ * must not match any current homepage or another entry's previous homepage.
  */
 export function loadSourceLists(dir: string = sourcesDir): SourceEntry[] {
   const files = readdirSync(dir)
@@ -143,6 +149,7 @@ export function loadSourceLists(dir: string = sourcesDir): SourceEntry[] {
   const problems: string[] = [];
   const seen = new Map<string, string>();
   const seenFeeds = new Map<string, string>();
+  const previous: { where: string; homepage: string }[] = [];
   for (const f of files) {
     const result = parseSourceList(f, readFileSync(join(dir, f), 'utf8'));
     problems.push(...result.problems);
@@ -157,8 +164,21 @@ export function loadSourceLists(dir: string = sourcesDir): SourceEntry[] {
         if (prevFeed) problems.push(`${where}.feed_url: duplicate of ${prevFeed} (${s.feed_url})`);
         else seenFeeds.set(s.feed_url, where);
       }
+      s.previous_homepages.forEach((homepage, j) =>
+        previous.push({ where: `${where}.previous_homepages[${j}]`, homepage }),
+      );
       all.push(s);
     });
+  }
+  // Second pass, so a previous homepage is checked against every current one in every file.
+  const seenPrevious = new Map<string, string>();
+  for (const { where, homepage } of previous) {
+    const key = normaliseHomepage(homepage);
+    const current = seen.get(key);
+    const earlier = seenPrevious.get(key);
+    if (current) problems.push(`${where}: is the current homepage of ${current} (${homepage})`);
+    else if (earlier) problems.push(`${where}: duplicate of ${earlier} (${homepage})`);
+    else seenPrevious.set(key, where);
   }
   if (problems.length) throw new SourceListError(problems);
   return all;

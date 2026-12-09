@@ -19,6 +19,9 @@ sources:
   # (Check feeds run 48181513261).
   - name: Rapporteur
     homepage: https://www.rapporteur.com/
+    # The seed moves the old Euractiv row (and its articles) to this homepage (#298).
+    previous_homepages:
+      - https://www.euractiv.com/
     feed_url: https://www.rapporteur.com/feed/
     kind: digital
     country: BE
