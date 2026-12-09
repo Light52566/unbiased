@@ -1,10 +1,17 @@
 # Checks every feed_url in data/sources/*.yaml from a GitHub runner and writes
 # a table to the job summary. Agent sandboxes can't reach news sites, so use
 # this run's summary when repairing the source lists. It never edits them.
+# The on_beta_pc option runs the same check on the home beta PC instead, to see
+# whether a site only blocks cloud IPs (the worker fetches from that connection).
 name: Check feeds
 
 on:
   workflow_dispatch:
+    inputs:
+      on_beta_pc:
+        description: Run on the home beta PC (main branch only) instead of a GitHub runner
+        type: boolean
+        default: false
   schedule:
     - cron: '23 5 * * 1'
 
@@ -13,6 +20,7 @@ permissions:
 
 jobs:
   check:
+    if: ${{ !inputs.on_beta_pc }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,3 +33,26 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter "@unbiased/db^..." run --if-present build
       - run: pnpm --filter @unbiased/db sources:check-feeds
+
+  check-on-beta-pc:
+    # Never run branch code on the home PC: main only, and only when started by hand.
+    if: ${{ inputs.on_beta_pc && github.ref == 'refs/heads/main' }}
+    runs-on: [self-hosted, unbiased-beta]
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      # Inside a throwaway container with a read-only copy of the checkout, so
+      # nothing is installed on the PC and no root-owned files are left behind.
+      - name: Check feeds from the beta PC's connection
+        run: |
+          docker run --rm -v "$PWD:/src:ro" node:22-slim sh -c '
+            cp -r /src /repo && cd /repo &&
+            corepack enable 1>&2 &&
+            pnpm install --frozen-lockfile --filter "@unbiased/db..." 1>&2 &&
+            pnpm --filter "@unbiased/db^..." run --if-present build 1>&2 &&
+            cd packages/db && node src/check-feeds.ts' > feed-check.md
+          cat feed-check.md >> "$GITHUB_STEP_SUMMARY"
+          cat feed-check.md
