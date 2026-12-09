@@ -175,6 +175,70 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
     }
   });
 
+  it('moves a feed URL from a user-added source to the curated entry that lists it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sources-'));
+    const curated = `https://feed-claim-${run}.example.com.tr/`;
+    const userAdded = `https://feed-claim-${run}-user.example.com.tr/`;
+    const feedUrl = `https://feed-claim-${run}.example.com.tr/rss`;
+    const like = sql`${sources.url} LIKE ${`%feed-claim-${run}%`}`;
+    try {
+      const [user] = await conn.db
+        .insert(sources)
+        .values({
+          name: 'Kullanıcı Kaynağı',
+          url: userAdded,
+          country: 'TR',
+          language: 'tr',
+          feedUrl,
+        })
+        .returning();
+      writeFileSync(
+        join(dir, 'tr.yaml'),
+        `sources:\n  - { name: Örnek Haber, homepage: "${curated}", feed_url: "${feedUrl}", kind: digital, country: TR, language: tr, owner: null }\n`,
+      );
+      const result = await seed(url, { sourcesDir: dir });
+      assert.deepEqual(result.releasedFeeds, [{ url: userAdded, feedUrl }]);
+      // Idempotent: nothing left to release on the second run.
+      assert.deepEqual((await seed(url, { sourcesDir: dir })).releasedFeeds, []);
+
+      const rows = await conn.db.select().from(sources).where(like);
+      const byUrl = new Map(rows.map((r) => [r.url, r]));
+      assert.equal(byUrl.get(curated)?.feedUrl, feedUrl);
+      assert.equal(byUrl.get(curated)?.isCurated, true);
+      // The user-added row is kept (with its id, so its articles survive) but loses the feed.
+      assert.equal(byUrl.get(userAdded)?.id, user!.id);
+      assert.equal(byUrl.get(userAdded)?.feedUrl, null);
+    } finally {
+      await conn.db.delete(sources).where(like);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('seeds two curated entries that swap feed URLs', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sources-'));
+    const site = (n: number) => `https://feed-swap-${run}-${n}.example.com.tr/`;
+    const feed = (n: number) => `https://feed-swap-${run}-${n}.example.com.tr/rss`;
+    const list = (a: number, b: number) =>
+      `sources:\n` +
+      `  - { name: Bir, homepage: "${site(1)}", feed_url: "${feed(a)}", kind: digital, country: TR, language: tr, owner: null }\n` +
+      `  - { name: İki, homepage: "${site(2)}", feed_url: "${feed(b)}", kind: digital, country: TR, language: tr, owner: null }\n`;
+    const like = sql`${sources.url} LIKE ${`%feed-swap-${run}%`}`;
+    try {
+      writeFileSync(join(dir, 'tr.yaml'), list(1, 2));
+      await seed(url, { sourcesDir: dir });
+      writeFileSync(join(dir, 'tr.yaml'), list(2, 1));
+      await seed(url, { sourcesDir: dir });
+      const rows = await conn.db.select().from(sources).where(like);
+      assert.deepEqual(rows.map((r) => [r.url, r.feedUrl]).sort(), [
+        [site(1), feed(2)],
+        [site(2), feed(1)],
+      ]);
+    } finally {
+      await conn.db.delete(sources).where(like);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps one row when a list switches between spellings of a homepage', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sources-'));
     const host = `respelled-${run}.example.com.tr`;

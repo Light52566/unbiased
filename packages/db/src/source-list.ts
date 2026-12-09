@@ -132,7 +132,8 @@ export { normaliseHomepage };
 /**
  * Loads and validates every data/sources/*.yaml file. Throws a SourceListError
  * listing every problem (including duplicate homepages, compared after
- * normaliseHomepage, within and across files).
+ * normaliseHomepage, and duplicate feed URLs, compared exactly as the
+ * sources_feed_url_key index does, within and across files).
  */
 export function loadSourceLists(dir: string = sourcesDir): SourceEntry[] {
   const files = readdirSync(dir)
@@ -141,6 +142,7 @@ export function loadSourceLists(dir: string = sourcesDir): SourceEntry[] {
   const all: SourceEntry[] = [];
   const problems: string[] = [];
   const seen = new Map<string, string>();
+  const seenFeeds = new Map<string, string>();
   for (const f of files) {
     const result = parseSourceList(f, readFileSync(join(dir, f), 'utf8'));
     problems.push(...result.problems);
@@ -150,6 +152,11 @@ export function loadSourceLists(dir: string = sourcesDir): SourceEntry[] {
       const prev = seen.get(key);
       if (prev) problems.push(`${where}.homepage: duplicate of ${prev} (${s.homepage})`);
       else seen.set(key, where);
+      if (s.feed_url !== null) {
+        const prevFeed = seenFeeds.get(s.feed_url);
+        if (prevFeed) problems.push(`${where}.feed_url: duplicate of ${prevFeed} (${s.feed_url})`);
+        else seenFeeds.set(s.feed_url, where);
+      }
       all.push(s);
     });
   }

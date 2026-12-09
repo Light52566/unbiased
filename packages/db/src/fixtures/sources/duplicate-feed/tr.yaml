@@ -1,0 +1,30 @@
+# Test fixture: two outlets listing the same feed URL.
+sources:
+  - name: Örnek Gazete
+    homepage: https://ornek-gazete.example.com.tr/
+    feed_url: https://ornek-gazete.example.com.tr/rss
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: null
+  - name: Örnek Haber
+    homepage: https://ornek-haber.example.com.tr/
+    feed_url: https://ornek-gazete.example.com.tr/rss
+    kind: digital
+    country: TR
+    language: tr
+    owner: null
+  - name: Örnek Radyo
+    homepage: https://ornek-radyo.example.com.tr/
+    feed_url: null
+    kind: broadcaster
+    country: TR
+    language: tr
+    owner: null
+  - name: Örnek TV
+    homepage: https://ornek-tv.example.com.tr/
+    feed_url: null
+    kind: broadcaster
+    country: TR
+    language: tr
+    owner: null

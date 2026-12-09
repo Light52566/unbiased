@@ -111,6 +111,12 @@ describe('source lists', () => {
     assert.match(problems[0]!, /us\.yaml: \.sources\[1\]\.homepage: duplicate of us\.yaml/);
   });
 
+  it('rejects the same feed URL listed twice, but allows any number of null feeds', () => {
+    assert.deepEqual(validateSources(fixtures('duplicate-feed')), [
+      'tr.yaml: .sources[1].feed_url: duplicate of tr.yaml: .sources[0] (https://ornek-gazete.example.com.tr/rss)',
+    ]);
+  });
+
   it('normalises homepage host case, default port and trailing slash', () => {
     for (const spelling of [
       'https://example.com',
