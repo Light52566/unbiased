@@ -83,9 +83,11 @@ services:
     image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-api:${IMAGE_TAG:-main}
     profiles: [migrate]
     restart: "no"
-    command: ["node", "db/dist/migrate.js"]
+    # Migrations, then the curated sources and bias axes (an idempotent upsert, #334).
+    command: ["sh", "-c", "node db/dist/migrate.js && node db/dist/seed.js"]
     environment:
       DATABASE_URL: postgres://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
+      SOURCES_DIR: /app/data/sources
     depends_on:
       postgres: { condition: service_healthy }
 

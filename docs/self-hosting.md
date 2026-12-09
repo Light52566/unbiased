@@ -142,7 +142,10 @@ Repo › Settings › Environments › **beta** › add variables:
 create the tables, and leave it on. Before restarting the stack, each deploy then runs
 `docker compose --profile migrate run --rm migrate`, which runs `node db/dist/migrate.js`
 inside the new API image and applies only the migrations Postgres doesn't have yet.
-The migrations are idempotent, so running them when nothing changed is harmless.
+It then runs `node db/dist/seed.js`, which loads the curated sources (`data/sources/`,
+shipped in the API image) and the bias axes. Without the seed the worker has no sources
+to fetch and the feed stays empty (#334). Both steps are idempotent, so running them when
+nothing changed is harmless.
 If a migration fails, the deploy stops and the old containers keep running.
 Turn it off only if you want to apply migrations by hand (run the same command in `BETA_DIR`).
 

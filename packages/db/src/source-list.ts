@@ -17,6 +17,14 @@ import { z } from 'zod';
 /** data/sources/ at the repo root. */
 export const sourcesDir = fileURLToPath(new URL('../../../data/sources/', import.meta.url));
 
+/**
+ * Where the seed reads the curated lists: SOURCES_DIR when set (the API image ships the
+ * lists at /app/data/sources, see infra/prod/compose.yml), else data/sources/ in the repo.
+ */
+export function seedSourcesDir(env: NodeJS.ProcessEnv = process.env): string {
+  return env.SOURCES_DIR || sourcesDir;
+}
+
 export const SOURCE_KINDS = [
   'newspaper',
   'magazine',
