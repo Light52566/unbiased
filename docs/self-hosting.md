@@ -108,6 +108,16 @@ On WSL, Cloudflare Tunnel is the simpler choice, because it runs inside the stac
 
 Either way, the URL you get is `PUBLIC_URL` below.
 
+**Visitor IPs.** Rate limits (e.g. on `POST /sources`) are per visitor IP, so Caddy must
+pass the visitor's IP to the API rather than the tunnel's. Caddy has one listener per
+tunnel. `caddy:80` is for cloudflared and reads `CF-Connecting-IP`, which Cloudflare's edge
+always overwrites. `127.0.0.1:8080` is for Tailscale Funnel and reads the last
+`X-Forwarded-For` hop, which tailscaled sets. Caddy then sends that IP to the API as the
+only `X-Forwarded-For` value, and the API, started with `TRUST_PROXY=1` by `compose.yml`,
+uses it as the client's key. A visitor's own `X-Forwarded-For` or `CF-Connecting-IP` header
+cannot change the key. This only holds while the API has no published port, so keep it that
+way. To check the Caddy side, run `infra/prod/check-client-ip.sh` (needs Docker).
+
 ## 4. GitHub Actions runner on the PC
 
 1. Repo › Settings › Actions › Runners › **New self-hosted runner**. Pick **Linux** (also on
@@ -180,5 +190,5 @@ IMAGE_TAG=<older-sha> docker compose up -d                       # roll back to 
 `.deploy.env` records the build the last deploy started. A plain `docker compose up -d`
 uses the `:main` images, which are the latest merge.
 
-Redis and Postgres have no published ports. Caddy only listens on `127.0.0.1:8080`, so only the tunnel can reach it.
+Redis and Postgres have no published ports. Caddy is only published on `127.0.0.1:8080` (plus `caddy:80` inside the compose network for cloudflared), so only the tunnel can reach it.
 If a deploy fails partway, the old containers keep running. While the PC is off, merges wait: the deploy job starts when the runner comes back online (GitHub cancels jobs that wait in the queue for more than 24 hours).

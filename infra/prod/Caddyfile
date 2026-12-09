@@ -1,10 +1,36 @@
 # Plain HTTP inside the PC; HTTPS is handled by the tunnel in front.
-:80 {
+#
+# Two listeners, one per tunnel, because each tunnel reports the visitor's address its own way:
+#   :80   Cloudflare Tunnel. cloudflared (on the compose network) dials http://caddy:80, and
+#         Cloudflare's edge sets CF-Connecting-IP to the visitor's address (it overwrites any
+#         value the visitor sent). Not published on the host.
+#   :8080 Tailscale Funnel. tailscaled dials 127.0.0.1:8080 on the host and puts the visitor's
+#         address last in X-Forwarded-For. Read right to left, so values the visitor prepended
+#         are ignored, and CF-Connecting-IP is never read here.
+# Only the tunnels can reach these listeners (private addresses), so they are trusted.
+# The resolved address ({client_ip}) is sent to the API as the only X-Forwarded-For value;
+# the API (TRUST_PROXY=1) keys its rate limit on it. See docs/self-hosting.md.
+{
+	servers :80 {
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP
+	}
+	servers :8080 {
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+:80, :8080 {
 	encode zstd gzip
 
 	# API under /api (the prefix is stripped before it reaches Hono).
 	handle_path /api/* {
-		reverse_proxy api:3000
+		reverse_proxy api:3000 {
+			# Replace the chain Caddy would build (which ends with the tunnel's own address).
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# Everything else is the Expo web app (Node server, see web.Dockerfile).

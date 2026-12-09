@@ -11,12 +11,14 @@ x-image: &image_defaults
     options: { max-size: "10m", max-file: "5" }
 
 services:
-  # Caddy routes /api to the API and the rest to the web app. It only listens on
-  # 127.0.0.1:8080; the public HTTPS URL comes from the tunnel (Cloudflare or Tailscale).
+  # Caddy routes /api to the API and the rest to the web app. The public HTTPS URL comes
+  # from the tunnel: cloudflared dials caddy:80 on the compose network, Tailscale Funnel
+  # dials 127.0.0.1:8080 on the host. Each listener reads the visitor's IP from its tunnel
+  # (see Caddyfile).
   caddy:
     image: caddy:2
     restart: unless-stopped
-    ports: ["127.0.0.1:8080:80"]
+    ports: ["127.0.0.1:8080:8080"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
@@ -50,6 +52,9 @@ services:
       REDIS_URL: redis://redis:6379
       WORKER_URL: http://worker:8000
       PORT: "3000"
+      # Rate limits key on the X-Forwarded-For value Caddy sets (the visitor's IP). Safe
+      # because the API has no published port: only Caddy reaches it.
+      TRUST_PROXY: "1"
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
