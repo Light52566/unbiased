@@ -1,7 +1,101 @@
+from collections.abc import Awaitable, Callable, Iterable
+from datetime import UTC, datetime
+
+import httpcore
 import pytest
 
 from worker.config import Settings
-from worker.jobs import FETCH_EVERY_MINUTES, WorkerSettings, embed_articles, fetch_feeds, ping
+from worker.fetch import FeedFetcher, FetchStatus, MemoryFetchStore, Source
+from worker.jobs import (
+    FETCH_EVERY_MINUTES,
+    WorkerSettings,
+    embed_articles,
+    fetch_feeds,
+    guarded_client,
+    ping,
+)
+
+NOW = datetime(2026, 12, 9, 8, 0, tzinfo=UTC)
+TR = Source(
+    id="tr-gundem",
+    feed_url="https://haber.örnek.com.tr/rss/gündem.xml",
+    language="tr",
+    country="TR",
+    interval_minutes=15,
+)
+ARTICLE = "https://haber.örnek.com.tr/gündem/seçim-sonuçları-açıklandı"
+_ROBOTS_BODY = "# Gündem botları\nUser-agent: *\nAllow: /\n".encode()
+ROBOTS = (
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
+    + f"Content-Length: {len(_ROBOTS_BODY)}\r\nConnection: close\r\n\r\n".encode()
+    + _ROBOTS_BODY
+)
+
+
+class RecordingBackend(httpcore.AsyncMockBackend):
+    """A mock network that records which address each connection went to."""
+
+    def __init__(self, response: bytes) -> None:
+        super().__init__([response])
+        self.connected: list[str] = []
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        self.connected.append(host)
+        return await super().connect_tcp(host, port, timeout, local_address, socket_options)
+
+
+def rebinds_after(public_lookups: int) -> Callable[[str, int], Awaitable[list[str]]]:
+    """A short-TTL host: public for the first lookups, then a private address."""
+    lookups = 0
+
+    async def resolve(host: str, port: int) -> list[str]:
+        nonlocal lookups
+        lookups += 1
+        return ["93.184.216.34"] if lookups <= public_lookups else ["10.0.0.7"]
+
+    return resolve
+
+
+def fetcher_on(
+    backend: RecordingBackend, resolve: Callable[[str, int], Awaitable[list[str]]]
+) -> FeedFetcher:
+    client = guarded_client(resolve, backend=backend)
+    return FeedFetcher(client, MemoryFetchStore(), clock=lambda: NOW, resolve=resolve)
+
+
+async def test_guarded_client_reads_turkish_robots_from_the_checked_address() -> None:
+    backend = RecordingBackend(ROBOTS)
+    fetcher = fetcher_on(backend, rebinds_after(1_000))
+    assert await fetcher.allowed(ARTICLE)
+    assert backend.connected == ["93.184.216.34"]
+
+
+async def test_robots_rebinding_to_a_private_address_is_refused_at_connect_time() -> None:
+    # Lookup 1 is `check_public_url`; lookup 2, at connect time, answers privately.
+    backend = RecordingBackend(ROBOTS)
+    fetcher = fetcher_on(backend, rebinds_after(1))
+    assert not await fetcher.allowed(ARTICLE)
+    assert backend.connected == []
+
+
+async def test_feed_rebinding_to_a_private_address_is_a_blocked_fetch() -> None:
+    # Public for the feed check, the robots.txt check and its connection; private when
+    # the feed itself connects (robots.txt closed its connection, so a new one opens).
+    backend = RecordingBackend(ROBOTS)
+    fetcher = fetcher_on(backend, rebinds_after(3))
+    result = await fetcher.fetch_source(TR)
+    assert result.status is FetchStatus.NETWORK_ERROR
+    assert result.state.last_error is not None
+    assert result.state.last_error.startswith("blocked:")
+    assert "10.0.0.7" in result.state.last_error
+    assert backend.connected == ["93.184.216.34"]
 
 
 async def test_ping_job_returns_pong() -> None:

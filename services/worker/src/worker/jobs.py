@@ -10,6 +10,7 @@ import logging
 from datetime import timedelta
 from typing import Any, ClassVar
 
+import httpcore
 import httpx
 from arq.connections import RedisSettings
 from arq.cron import CronJob, cron
@@ -19,7 +20,7 @@ from worker.config import get_settings
 from worker.embed import BgeM3Embedder, Embedder, embed_pending
 from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
-from worker.netguard import GuardedTransport
+from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.store import PostgresArticleStore, PostgresEmbedStore, PostgresFetchStore
 
 log = logging.getLogger(__name__)
@@ -111,23 +112,38 @@ async def embed_articles(ctx: dict[str, Any]) -> dict[str, int]:
     return {"embedded": await embed_pending(store, embedder, limit=EMBED_BATCH)}
 
 
+def guarded_client(
+    resolve: Resolver = system_resolver, *, backend: httpcore.AsyncNetworkBackend | None = None
+) -> httpx.AsyncClient:
+    """An HTTP client that connects only to addresses checked as public (`netguard`).
+
+    A connection refused that way raises `BlockedURL`, which `FeedFetcher` and
+    `Extractor` already treat as a blocked fetch. Redirects are not followed: the
+    fetcher and extractor follow them by hand so each hop is checked.
+    """
+    return httpx.AsyncClient(
+        timeout=HTTP_TIMEOUT, transport=GuardedTransport(resolve, backend=backend)
+    )
+
+
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
     pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
         settings.database_url, min_size=1, max_size=settings.fetch_concurrency, open=False
     )
     await pool.open()
-    client = httpx.AsyncClient(timeout=HTTP_TIMEOUT, follow_redirects=True)
+    # Feeds, robots.txt (also of article hosts, via `fetcher.allowed`) and pages all
+    # use clients that connect only to the public addresses they just checked, so a
+    # host cannot pass `check_public_url` and then rebind to an internal address.
+    client = guarded_client()
     ctx["pool"], ctx["http"] = pool, client
     # One fetcher for the life of the worker keeps its robots.txt cache warm.
     fetcher = FeedFetcher(
         client, PostgresFetchStore(pool), max_concurrency=settings.fetch_concurrency
     )
     ctx["fetcher"] = fetcher
-    # Article URLs come from feeds, so page fetches use a client that connects only to
-    # the public addresses it checked (no DNS rebinding). Shares the fetcher's
-    # robots.txt cache.
-    page_client = httpx.AsyncClient(timeout=HTTP_TIMEOUT, transport=GuardedTransport())
+    # Page fetches share the fetcher's robots.txt cache.
+    page_client = guarded_client()
     ctx["page_http"] = page_client
     ctx["extractor"] = Extractor(page_client, PostgresArticleStore(pool), allowed=fetcher.allowed)
     # One embedder for the life of the worker keeps the model in memory between runs.

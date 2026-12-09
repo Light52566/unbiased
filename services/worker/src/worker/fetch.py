@@ -22,7 +22,10 @@
 - Every request, on every redirect hop, first goes through
   `netguard.check_public_url`. A feed hop to a non-public address is not requested
   and is recorded as a network error; a robots.txt hop to one counts as an
-  unreachable robots.txt, so the fetch is blocked.
+  unreachable robots.txt, so the fetch is blocked. The worker's client
+  (`jobs.guarded_client`) checks again at connect time and connects only to the
+  addresses it checked; a `BlockedURL` from there is handled the same way, so a
+  host that rebinds to an internal address after the first check is not contacted.
 - A feed that only moved permanently (every hop a 301 or 308) and then answered
   successfully gets its `feed_url` updated to the final URL, unless another source
   already polls that URL. Temporary redirects (302, 303, 307) leave it alone.
