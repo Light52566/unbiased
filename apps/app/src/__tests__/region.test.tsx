@@ -10,9 +10,9 @@ import RootLayout from '@/app/_layout';
 import SettingsScreen from '@/app/settings';
 import SourcesScreen from '@/app/sources';
 import { resources } from '@/i18n';
-import { parsePrefs } from '@/sources/prefs';
+import { parsePrefs, serializePrefs } from '@/sources/prefs';
 import { defaultSourceIds, detectRegion } from '@/sources/region';
-import { readStored } from '@/sources/storage';
+import { readStored, writeStored } from '@/sources/storage';
 import { makeArticle } from '@/test-utils/mockFeed';
 
 // A phone set to Turkish in Türkiye.
@@ -205,6 +205,37 @@ describe('region on a Turkish device', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: tr.region.change }));
     expect(view).toHavePathname('/settings');
+  });
+
+  it('shows the first-run card when every source is off, and Keep settles it', async () => {
+    await writeStored(serializePrefs({ off: [haber.id], on: [], custom: [] }));
+    const fetchMock = mockApi();
+    await renderRouter(routes, { initialUrl: '/' });
+
+    expect(await screen.findByText(tr.feed.noSources)).toBeTruthy();
+    expect(screen.getByText(firstRunText('Türkiye'))).toBeTruthy();
+    expect(feedUrls(fetchMock)).toEqual([]);
+
+    await fireEvent.press(screen.getByRole('button', { name: tr.region.keep }));
+    expect(screen.queryByText(firstRunText('Türkiye'))).toBeNull();
+    expect(screen.getByText(tr.feed.noSources)).toBeTruthy();
+    expect((await saved()).region).toBe('TR');
+  });
+
+  it('from the no-sources screen, Change opens settings and a new region loads its feed', async () => {
+    await writeStored(serializePrefs({ off: [haber.id], on: [], custom: [] }));
+    const fetchMock = mockApi();
+    const view = await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText(tr.feed.noSources);
+
+    await fireEvent.press(screen.getByRole('button', { name: tr.region.change }));
+    expect(view).toHavePathname('/settings');
+    await fireEvent.press(screen.getByRole('radio', { name: tr.region.eu }));
+    expect((await saved()).region).toBe('EU');
+
+    await act(() => router.back());
+    expect(await screen.findByText('Story 1')).toBeTruthy();
+    expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?sourceIds=${wire.id}&limit=20`]);
   });
 
   it('disables the default-sources retry and shows a spinner while it runs', async () => {

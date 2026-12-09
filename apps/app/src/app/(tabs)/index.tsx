@@ -78,7 +78,7 @@ export default function FeedScreen() {
       </View>
     </View>
   ) : null;
-  // Loading and error screens keep the first-run card on top, so the region can be settled there too.
+  // Loading, error and no-sources screens keep the first-run card on top, so the region can be settled there too.
   const withFirstRun = (body: ReactNode) => (
     <View style={[styles.fill, { backgroundColor: colors.background }]}>
       {firstRunCard ? <View style={{ padding: spacing.md }}>{firstRunCard}</View> : null}
@@ -87,10 +87,8 @@ export default function FeedScreen() {
   );
 
   if (ready && filter === null) {
-    return (
-      <View style={[styles.fill, { backgroundColor: colors.background }]}>
-        {message(t('feed.noSources'), () => router.push('/sources'), t('feed.chooseSources'))}
-      </View>
+    return withFirstRun(
+      message(t('feed.noSources'), () => router.push('/sources'), t('feed.chooseSources')),
     );
   }
 
