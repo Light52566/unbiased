@@ -127,7 +127,55 @@ describe('source prefs', () => {
       ],
       custom: [],
     });
-    expect(parsePrefs(text)).toEqual({ off: [], on: [b.id], custom: [] });
+    expect(parsePrefs(text)).toMatchObject({ off: [], on: [b.id], custom: [], active: 'work' });
+  });
+
+  it('writes back every saved list, changing only the active one', () => {
+    const stored = {
+      version: 2,
+      active: 'work',
+      lists: [
+        { id: 'main', off: [a.id], on: [] },
+        { id: 'work', off: [], on: [b.id] },
+        { id: 'travel', off: [c.id], on: [b.id] },
+      ],
+      custom: [],
+      region: 'TR',
+    };
+    const prefs = parsePrefs(JSON.stringify(stored));
+    expect(JSON.parse(serializePrefs(prefs))).toEqual(stored);
+    // Flipping a switch and going back to the predefined list edit only the active list.
+    const toggled = JSON.parse(serializePrefs(toggleSource(prefs, a.id, ids)));
+    expect(toggled.lists).toEqual([
+      stored.lists[0],
+      { id: 'work', off: [a.id], on: [b.id] },
+      stored.lists[2],
+    ]);
+    const reset = JSON.parse(serializePrefs(resetToPredefined(prefs)));
+    expect(reset.lists).toEqual([
+      stored.lists[0],
+      { id: 'work', off: [], on: [] },
+      stored.lists[2],
+    ]);
+  });
+
+  it('falls back to the first list when the active id is unknown, keeping the rest', () => {
+    const lists = [
+      { id: 'work', off: [a.id], on: [] },
+      { id: 'travel', off: [], on: [b.id] },
+    ];
+    const prefs = parsePrefs(JSON.stringify({ version: 2, active: 'gone', lists, custom: [] }));
+    expect(prefs).toMatchObject({ off: [a.id], on: [], active: 'work' });
+    expect(isSelected(prefs, a.id)).toBe(false);
+    expect(JSON.parse(serializePrefs(prefs))).toEqual({
+      version: 2,
+      active: 'work',
+      lists,
+      custom: [],
+    });
+    // No lists at all reads as the predefined list.
+    const empty = JSON.stringify({ version: 2, active: 'main', lists: [], custom: [] });
+    expect(parsePrefs(empty)).toEqual(DEFAULT_PREFS);
   });
 
   it('loads data saved in the first format (an allow list)', () => {
