@@ -52,7 +52,7 @@ sources:
     # HTTP 403 from GitHub-hosted runners (Check feeds runs 48181513261 and
     # 48267491639). Likely bot blocking of cloud IPs rather than a dead feed, so the
     # URL is kept (#245). The worker fetches from a home connection; checking from
-    # there is tracked in #260.
+    # there is tracked in #325.
     feed_url: https://wpolityce.pl/rss
     kind: digital
     country: PL
@@ -63,7 +63,7 @@ sources:
     # HTTP 403 from GitHub-hosted runners (Check feeds runs 48181513261 and
     # 48267491639). Likely bot blocking of cloud IPs rather than a dead feed, so the
     # URL is kept (#245). The worker fetches from a home connection; checking from
-    # there is tracked in #260.
+    # there is tracked in #325.
     feed_url: https://dorzeczy.pl/feed/
     kind: magazine
     country: PL
