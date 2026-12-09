@@ -48,6 +48,10 @@ jobs:
           fetch-depth: 0  # gitleaks scans the pushed commit range
       - name: Lint GitHub workflows (actionlint)
         uses: raven-actions/actionlint@v2
+      - name: Shell scripts are executable
+        run: |
+          bad=$(git ls-files -s -- '*.sh' | awk '$1 != "100755" {print $4}')
+          [ -z "$bad" ] || { echo "::error::not executable (run git update-index --chmod=+x): $bad"; exit 1; }
       - name: Test the board script (scripts/board.sh)
         run: bash scripts/board.test.sh
       - name: Validate YAML/JSON config files
