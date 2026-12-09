@@ -15,14 +15,15 @@ sources:
     kind: newspaper
     country: DE
     language: de
-    owner: taz Verlagsgenossenschaft (reader cooperative)
+    owner: taz, die tageszeitung Verlagsgenossenschaft eG
   - name: Der Spiegel
     homepage: https://www.spiegel.de/
     feed_url: https://www.spiegel.de/schlagzeilen/index.rss
     kind: magazine
     country: DE
     language: de
-    owner: SPIEGEL-Gruppe (employee KG, Augstein heirs, Gruner + Jahr)
+    # Held by its employees' KG, the Augstein heirs and Gruner + Jahr.
+    owner: SPIEGEL-Verlag Rudolf Augstein GmbH & Co. KG
   - name: Süddeutsche Zeitung
     homepage: https://www.sueddeutsche.de/
     feed_url: https://rss.sueddeutsche.de/rss/Topthemen
@@ -38,14 +39,14 @@ sources:
     kind: public_broadcaster
     country: DE
     language: de
-    owner: ARD (public broadcaster)
+    owner: ARD
   - name: DW
     homepage: https://www.dw.com/en/
     feed_url: https://rss.dw.com/rdf/rss-en-all
     kind: public_broadcaster
     country: DE
     language: en
-    owner: Deutsche Welle (federally funded public broadcaster)
+    owner: Deutsche Welle
 
   # ── Centre-right / right ──────────────────────────────────────────────────────────
   - name: Frankfurter Allgemeine Zeitung

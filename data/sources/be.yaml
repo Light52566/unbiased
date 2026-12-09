@@ -30,7 +30,7 @@ sources:
     kind: digital
     country: BE
     language: en
-    owner: EUobserver (independent, reader-funded)
+    owner: EUobserver
   - name: The Brussels Times
     homepage: https://www.brusselstimes.com/
     # https://www.brusselstimes.com/feed answers HTML, not a feed (Check feeds run
@@ -40,4 +40,4 @@ sources:
     kind: digital
     country: BE
     language: en
-    owner: Brussels Times (independent)
+    owner: The Brussels Times

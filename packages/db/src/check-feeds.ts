@@ -8,7 +8,7 @@ import { appendFileSync } from 'node:fs';
 import { isMain } from './is-main.ts';
 import { loadSourceLists, sourcesDir, type SourceEntry } from './source-list.ts';
 
-export type FeedStatus = 'ok' | 'redirected' | 'not_a_feed' | 'failed';
+export type FeedStatus = 'ok' | 'redirected' | 'empty' | 'not_a_feed' | 'failed';
 
 export interface FeedCheck {
   name: string;
@@ -33,6 +33,17 @@ export function looksLikeFeed(body: string): boolean {
   return /<(rss|feed|rdf:rdf|urlset|sitemapindex)[\s>]/.test(head);
 }
 
+/**
+ * True when the body holds at least one RSS/RDF `<item>`, Atom `<entry>`, sitemap
+ * `<url>` or sitemap-index `<sitemap>`. Only the first MAX_BODY_BYTES are read, so
+ * a feed whose header alone is larger than that would count as empty.
+ */
+export function hasItems(body: string): boolean {
+  if (/<(item|entry)[\s>]/i.test(body)) return true;
+  // Sitemap entries must hold a <loc>: RSS uses a bare <url> inside <image> for the logo.
+  return /<(url|sitemap)[\s>](?:(?!<\/\1>)[\s\S])*?<loc[\s>]/i.test(body);
+}
+
 export function classify(
   feedUrl: string,
   response: { status: number; url: string; body: string },
@@ -42,11 +53,17 @@ export function classify(
   if (response.status < 200 || response.status >= 300)
     return { status: 'failed', detail, finalUrl };
   if (!looksLikeFeed(response.body)) return { status: 'not_a_feed', detail, finalUrl };
+  // A valid but empty feed gives the worker nothing, so it does not count as working.
+  if (!hasItems(response.body)) return { status: 'empty', detail, finalUrl };
   return { status: finalUrl ? 'redirected' : 'ok', detail, finalUrl };
 }
 
-/** Bytes of each response we read; looksLikeFeed only needs the first 2 KB. */
-export const MAX_BODY_BYTES = 16 * 1024;
+/**
+ * Bytes of each response we read. looksLikeFeed only needs the first 2 KB, but hasItems
+ * must reach the first item: RDF feeds such as DW's list every item in <items><rdf:Seq>
+ * before the first <item>, which can take more than 16 KB.
+ */
+export const MAX_BODY_BYTES = 256 * 1024;
 
 /**
  * Decodes at most `maxBytes` of the body as UTF-8, then cancels the stream so a
@@ -118,7 +135,7 @@ export async function checkFeed(
 }
 
 export function renderTable(checks: FeedCheck[]): string {
-  const order: FeedStatus[] = ['failed', 'not_a_feed', 'redirected', 'ok'];
+  const order: FeedStatus[] = ['failed', 'not_a_feed', 'empty', 'redirected', 'ok'];
   const sorted = [...checks].sort(
     (a, b) =>
       order.indexOf(a.status) - order.indexOf(b.status) || a.country.localeCompare(b.country),
