@@ -4,9 +4,9 @@
 #   issue labelled ready / milestone 0 -> Status = Ready
 #   issue assigned or labelled agent:implement -> In progress
 #   PR opened / ready       -> linked issues -> In review
-#   issue closed            -> Done, then archived (it leaves the board)
+#   issue closed            -> archived (it leaves the board; there is no Done column)
 #   issue reopened          -> unarchived, Backlog
-#   PR closed               -> PR card archived; if merged, its issues -> Done, archived
+#   PR closed               -> PR card archived; if merged, its issues are archived too
 #   PR reopened             -> PR card unarchived, In review
 #   workflow_dispatch       -> archive every card whose issue or PR is already closed
 # Needs the PROJECT_TOKEN secret (classic PAT with `repo` + `project` scopes) and
@@ -56,8 +56,7 @@ jobs:
           case "$ACTION" in
             opened)          ./scripts/board.sh set "$URL" Backlog ;;
             reopened)        ./scripts/board.sh restore "$URL" Backlog ;;
-            closed)          ./scripts/board.sh set "$URL" Done
-                             ./scripts/board.sh archive "$URL" ;;
+            closed)          ./scripts/board.sh archive "$URL" ;;
             assigned)        ./scripts/board.sh set "$URL" "In progress" ;;
             labeled)
               case "$LABEL" in
@@ -88,7 +87,6 @@ jobs:
           gh api "repos/$REPO/pulls/$NUMBER" --jq .body | grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+' | grep -oE '[0-9]+' | sort -u | while read -r n; do
             issue="https://github.com/$REPO/issues/$n"
             if [ "$ACTION" = closed ]; then
-              ./scripts/board.sh set "$issue" Done
               ./scripts/board.sh archive "$issue"
             elif [ "$(gh api "repos/$REPO/issues/$n" --jq .state)" = open ]; then
               ./scripts/board.sh set "$issue" "In review"

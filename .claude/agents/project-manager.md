@@ -49,7 +49,7 @@ Read `CLAUDE.md` first. The roadmap phases map to milestones M0 to M5.
 ## Board
 
 The kanban board is a GitHub Project. `scripts/board.sh set <url> <Status>` moves a card
-(columns: Backlog, Ready, In progress, In review, Blocked, Done) when `PROJECT_NUMBER` and a
+(columns: Backlog, Ready, In progress, In review, Blocked; closed cards are archived, not moved) when `PROJECT_NUMBER` and a
 token with `project` scope are present; `.github/workflows/project-board.yml` already moves
 cards on issue and PR events, so only fix cards that are in the wrong column.
 
