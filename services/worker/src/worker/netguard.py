@@ -6,13 +6,23 @@ that every address its host resolves to is public: not loopback, private (RFC 19
 ULA), link-local (which covers cloud metadata at 169.254.169.254), shared, reserved,
 multicast or unspecified. A host is refused if any one of its addresses is not public,
 so a DNS answer cannot mix a public and an internal address.
+
+`check_public_url` alone leaves a gap: the HTTP client resolves the host again when
+it connects, so a short-TTL name can answer with a public address for the check and
+an internal one for the connection (DNS rebinding). `GuardedTransport` closes it by
+resolving once per connection, checking those addresses and connecting to one of
+them. TLS still uses the original host name for SNI and certificates, and the Host
+header is unchanged.
 """
 
 import asyncio
 import ipaddress
 import socket
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from urllib.parse import urlsplit
+
+import httpcore
+import httpx
 
 ALLOWED_SCHEMES = frozenset({"http", "https"})
 
@@ -60,7 +70,11 @@ async def check_public_url(url: str, resolve: Resolver = system_resolver) -> Non
     host = parts.hostname
     if not host:
         raise BlockedURL("URL has no host")
-    port = port or (443 if scheme == "https" else 80)
+    await public_addresses(host, port or (443 if scheme == "https" else 80), resolve)
+
+
+async def public_addresses(host: str, port: int, resolve: Resolver) -> list[IPAddress]:
+    """Resolve `host` once; raise `BlockedURL` unless every address is public."""
     try:
         addresses = [_parse(a) for a in await resolve(host, port)]
     except (OSError, ValueError, UnicodeError) as exc:
@@ -70,3 +84,71 @@ async def check_public_url(url: str, resolve: Resolver = system_resolver) -> Non
     blocked = [str(a) for a in addresses if not is_public_address(a)]
     if blocked:
         raise BlockedURL(f"{host!r} resolves to non-public address {', '.join(blocked)}")
+    return addresses
+
+
+class GuardedBackend(httpcore.AsyncNetworkBackend):
+    """Opens TCP connections only to addresses it has just checked are public."""
+
+    def __init__(
+        self,
+        resolve: Resolver = system_resolver,
+        backend: httpcore.AsyncNetworkBackend | None = None,
+    ) -> None:
+        self.resolve = resolve
+        self.backend = backend or httpcore.AnyIOBackend()
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        error: Exception | None = None
+        for address in await public_addresses(host, port, self.resolve):
+            try:
+                return await self.backend.connect_tcp(
+                    str(address),
+                    port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=socket_options,
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                error = exc
+        assert error is not None  # public_addresses never returns an empty list
+        raise error
+
+    async def connect_unix_socket(
+        self,
+        path: str,
+        timeout: float | None = None,  # noqa: ASYNC109 (httpcore's interface)
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        raise BlockedURL("unix sockets are not allowed")
+
+    async def sleep(self, seconds: float) -> None:
+        await self.backend.sleep(seconds)
+
+
+class GuardedTransport(httpx.AsyncHTTPTransport):
+    """An httpx transport whose connections go only to checked public addresses.
+
+    It never uses a proxy from the environment: with a proxy, the check would apply
+    to the proxy instead of the site.
+    """
+
+    def __init__(
+        self,
+        resolve: Resolver = system_resolver,
+        *,
+        backend: httpcore.AsyncNetworkBackend | None = None,
+    ) -> None:
+        super().__init__(trust_env=False)
+        # httpx does not expose the network backend, so build the pool ourselves.
+        self._pool = httpcore.AsyncConnectionPool(
+            ssl_context=httpx.create_ssl_context(trust_env=False),
+            network_backend=GuardedBackend(resolve, backend),
+        )
