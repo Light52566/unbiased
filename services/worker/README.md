@@ -34,7 +34,11 @@ normalised, pinned revision) into `articles.embedding`, and stores the model ver
 `articles.embedding_model`; articles embedded by another version are re-embedded.
 An article whose vector is bad or whose embed raises is skipped and its
 `articles.embed_attempts` bumped; after `MAX_EMBED_ATTEMPTS` (3) `embed_failed_at` is set and
-it is no longer pending (set it back to null to retry). The job result reports `failed` and
+it is no longer pending. To retry it with a full `MAX_EMBED_ATTEMPTS`, clear the marker and the
+count together, with `PostgresEmbedStore.retry_embeds(ids)` or
+`UPDATE articles SET embed_failed_at = NULL, embed_attempts = 0 WHERE embed_failed_at IS NOT NULL`
+(add `AND id = ...` for one article); clearing only `embed_failed_at` leaves the count at the
+limit, so the next failure gives up again. The job result reports `failed` and
 `gave_up` counts, and each give-up is logged at ERROR with the article id, for alerting.
 `PostgresEmbedStore.similar_articles` returns the nearest articles by cosine similarity,
 comparing only vectors of the same version. The model needs the `embed` dependency group

@@ -11,7 +11,8 @@
   sources (docs/decisions/0001-article-dedupe.md).
   `embedding` (BGE-M3, cosine HNSW index) is stored with the `embedding_model` that made it.
   A failed embed bumps `embed_attempts`; at the limit `embed_failed_at` is set and the
-  article is no longer pending (clear it to retry, e.g. after fixing the embedder).
+  article is no longer pending. To retry (e.g. after fixing the embedder) clear it and
+  reset `embed_attempts` to 0 together: `PostgresEmbedStore.retry_embeds`.
 """
 
 from collections.abc import Sequence
@@ -327,6 +328,21 @@ class PostgresEmbedStore:
             )
             rows = await cur.fetchall()
         return sorted(id_ for id_, gave_up in rows if gave_up)
+
+    async def retry_embeds(self, ids: Sequence[str]) -> int:
+        """Make given-up articles pending again with a full set of attempts.
+
+        Clears `embed_failed_at` and resets `embed_attempts` together: clearing only the
+        marker would leave the count at the limit, so one more failure gives up again.
+        Returns how many articles were given up on and are now pending.
+        """
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE articles SET embed_failed_at = NULL, embed_attempts = 0"
+                " WHERE id = ANY(%s::uuid[]) AND embed_failed_at IS NOT NULL",
+                (list(ids),),
+            )
+            return cur.rowcount
 
     async def similar_articles(self, article_id: str, limit: int = 10) -> list[tuple[str, float]]:
         """Nearest articles to `article_id` by cosine similarity, most similar first.
