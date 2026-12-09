@@ -63,6 +63,20 @@ describe('hasItems', () => {
     assert.equal(hasItems('<urlset xmlns="x"></urlset>'), false);
     assert.equal(hasItems('<sitemapindex xmlns="x"></sitemapindex>'), false);
   });
+  it('finds an RDF item after a long <items> sequence', () => {
+    const seq = Array.from(
+      { length: 400 },
+      (_, i) => `<rdf:li rdf:resource="https://www.dw.com/tr/haber-${i}"/>`,
+    ).join('');
+    const rdf =
+      '<rdf:RDF><channel><title>DW Türkçe</title><items><rdf:Seq>' +
+      seq +
+      '</rdf:Seq></items></channel><item rdf:about="https://www.dw.com/tr/haber-0"><title>Seçim</title></item></rdf:RDF>';
+    assert.ok(rdf.length > 16 * 1024);
+    assert.ok(rdf.length < MAX_BODY_BYTES);
+    assert.equal(hasItems(rdf), true);
+    assert.equal(hasItems(rdf.replace(/<item [\s\S]*<\/item>/, '')), false);
+  });
   it('does not count the <url> of an RSS channel image as an item', () => {
     const url = 'https://ornek.com.tr/rss';
     const rssWithLogo =

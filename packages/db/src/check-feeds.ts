@@ -58,8 +58,12 @@ export function classify(
   return { status: finalUrl ? 'redirected' : 'ok', detail, finalUrl };
 }
 
-/** Bytes of each response we read; looksLikeFeed only needs the first 2 KB. */
-export const MAX_BODY_BYTES = 16 * 1024;
+/**
+ * Bytes of each response we read. looksLikeFeed only needs the first 2 KB, but hasItems
+ * must reach the first item: RDF feeds such as DW's list every item in <items><rdf:Seq>
+ * before the first <item>, which can take more than 16 KB.
+ */
+export const MAX_BODY_BYTES = 256 * 1024;
 
 /**
  * Decodes at most `maxBytes` of the body as UTF-8, then cancels the stream so a
