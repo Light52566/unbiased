@@ -17,6 +17,7 @@ sources:
     language: en # BCP 47 tag of the publishing language (en, tr, pt-BR, …)
     owner: Example Holdings # name of the owning entity, or null when unknown; context such as "state-owned" goes in a comment
     summary_only: false # optional; true = store only the feed's title and summary, never full text
+    previous_homepages: [] # optional; old homepages of this outlet, see "Changing an outlet's homepage"
     prior_ratings: # optional; existing third-party ratings, always with where they came from
       - rater: Media Bias/Fact Check
         label: Left-Center # the rater's own label, verbatim
@@ -85,6 +86,14 @@ republishes wire copy. Storing article text would need a licence (AP Media API, 
   row whose entry moved or was removed), **the curated entry wins**. The other row keeps its id,
   articles and scores, but its `feed_url` is cleared, and the seed prints
   `cleared feed_url <feed> on <homepage>`. This is the same rule migration 0006 used.
+- **Changing an outlet's homepage** (a rebrand or a new domain): set the new `homepage` and add
+  the old one to `previous_homepages`. On the next seed the row at the old homepage is moved to
+  the new one, keeping its id, articles and scores. If a row with the new homepage already exists
+  (the seed ran before `previous_homepages` was added), the old row's articles and raw items are
+  moved onto it and the old row is deleted, so one row is left. The seed prints
+  `moved|merged source <old> into <new>`. Keep the old homepage listed until every database has
+  been re-seeded. A previous homepage may not be any entry's current homepage, nor appear twice.
+  Without `previous_homepages`, changing `homepage` adds a new row and leaves the old one behind.
 - `pnpm --filter @unbiased/db sources:check-feeds` fetches every `feed_url` and prints a table:
   ok, redirected (update the URL to the final one), empty (a feed with no items), not a feed,
   or failed. Agent sandboxes

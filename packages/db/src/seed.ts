@@ -1,9 +1,9 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { AxisId } from '@unbiased/shared';
 
 import { createDb, type Database } from './client.ts';
 import { isMain } from './is-main.ts';
-import { biasAxes, sources } from './schema.ts';
+import { articles, biasAxes, rawItems, sources } from './schema.ts';
 import { loadSourceLists, normaliseHomepage, sourcesDir, type SourceEntry } from './source-list.ts';
 
 type AxisRow = typeof biasAxes.$inferInsert;
@@ -71,6 +71,22 @@ export interface SeedResult {
   sources: number;
   /** Other sources rows whose feed_url was cleared because a curated entry now claims it. */
   releasedFeeds: { url: string; feedUrl: string }[];
+  /**
+   * Rows found under a curated entry's `previous_homepages`. `moved`: the row now has the new
+   * homepage (same id). `merged`: a row already had the new homepage, so the old row's articles
+   * and raw items were moved onto it and the old row was deleted.
+   */
+  renamed: { from: string; to: string; action: 'moved' | 'merged' }[];
+}
+
+/** (old homepage, new homepage) pairs from `previous_homepages`, both normalised. */
+export function renames(entries: SourceEntry[]): { from: string; to: string }[] {
+  return entries.flatMap((e) =>
+    e.previous_homepages.map((prev) => ({
+      from: normaliseHomepage(prev),
+      to: normaliseHomepage(e.homepage),
+    })),
+  );
 }
 
 /**
@@ -81,16 +97,25 @@ export interface SeedResult {
  * another row (a user-added source, or a curated row whose YAML entry moved or was removed),
  * the curated entry wins: the other row's feed_url is set to NULL and the row is kept, so its
  * articles and scores survive. This is the same rule migration 0006 applied. Released feeds
- * are returned and printed. Everything runs in one transaction.
+ * are returned and printed.
+ *
+ * Renamed outlets: before the upsert, a row whose url is one of an entry's
+ * `previous_homepages` is moved to the entry's homepage (keeping its id), or, when a row
+ * already has that homepage, merged into it (articles and raw items re-pointed, then the old
+ * row deleted). Either way one row is left and no article is lost.
+ *
+ * Everything runs in one transaction.
  */
 export async function seed(url?: string, options: SeedOptions = {}): Promise<SeedResult> {
-  const rows = loadSourceLists(options.sourcesDir ?? sourcesDir).map(sourceRow);
+  const entries = loadSourceLists(options.sourcesDir ?? sourcesDir);
+  const rows = entries.map(sourceRow);
   const { db, close } = createDb(url, { max: 1 });
   try {
     return await db.transaction(async (tx) => {
+      const renamed = await applyRenames(tx, renames(entries));
       const releasedFeeds = await releaseClaimedFeeds(tx, rows);
       await upsert(tx, rows);
-      return { sources: rows.length, releasedFeeds };
+      return { sources: rows.length, releasedFeeds, renamed };
     });
   } finally {
     await close();
@@ -98,6 +123,36 @@ export async function seed(url?: string, options: SeedOptions = {}): Promise<See
 }
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+
+/** Moves or merges rows still listed under a previous homepage (see `seed`). */
+async function applyRenames(
+  tx: Tx,
+  pairs: { from: string; to: string }[],
+): Promise<SeedResult['renamed']> {
+  const done: SeedResult['renamed'] = [];
+  for (const { from, to } of pairs) {
+    const [old] = await tx.select({ id: sources.id }).from(sources).where(eq(sources.url, from));
+    if (!old) continue;
+    const [current] = await tx.select({ id: sources.id }).from(sources).where(eq(sources.url, to));
+    if (!current) {
+      await tx.update(sources).set({ url: to }).where(eq(sources.id, old.id));
+      done.push({ from, to, action: 'moved' });
+      continue;
+    }
+    // articles.url is unique on its own, so re-pointing articles cannot collide.
+    await tx.update(articles).set({ sourceId: current.id }).where(eq(articles.sourceId, old.id));
+    // raw_items is unique per (source, guid): keep the new row's copy when both have one.
+    await tx.execute(sql`
+      UPDATE ${rawItems} AS r SET source_id = ${current.id}
+      WHERE r.source_id = ${old.id}
+        AND NOT EXISTS (
+          SELECT 1 FROM ${rawItems} n WHERE n.source_id = ${current.id} AND n.guid = r.guid)`);
+    // Cascades to the leftover raw items and the old fetch state; no article references it now.
+    await tx.delete(sources).where(eq(sources.id, old.id));
+    done.push({ from, to, action: 'merged' });
+  }
+  return done;
+}
 
 /** Clears feed_url on rows that hold a curated feed under a different homepage. */
 async function releaseClaimedFeeds(
@@ -154,6 +209,9 @@ async function upsert(tx: Tx, rows: SourceRow[]): Promise<void> {
 
 if (isMain(import.meta.url)) {
   const result = await seed();
+  for (const r of result.renamed) {
+    process.stdout.write(`${r.action} source ${r.from} into ${r.to} (previous_homepages)\n`);
+  }
   for (const r of result.releasedFeeds) {
     process.stdout.write(
       `cleared feed_url ${r.feedUrl} on ${r.url} (now held by a curated source)\n`,

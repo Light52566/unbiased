@@ -1,0 +1,20 @@
+sources:
+  - name: Yeni Gazete
+    homepage: https://yeni-gazete.example.com.tr/
+    previous_homepages:
+      - https://ORNEK-haber.example.com.tr
+      - https://eski.example.com.tr
+    feed_url: null
+    kind: newspaper
+    country: TR
+    language: tr
+    owner: null
+  - name: Örnek Haber
+    homepage: https://ornek-haber.example.com.tr/
+    previous_homepages:
+      - https://eski.example.com.tr/
+    feed_url: null
+    kind: digital
+    country: TR
+    language: tr
+    owner: null

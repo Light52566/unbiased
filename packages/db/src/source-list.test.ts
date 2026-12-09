@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 
-import { sourceRow } from './seed.ts';
+import { renames, sourceRow } from './seed.ts';
 import {
   loadSourceLists,
   normaliseHomepage,
@@ -154,6 +154,26 @@ describe('source lists', () => {
     );
     assert.equal(sourceRow(entry!).url, 'https://ornek-gazete.example.com.tr/');
   });
+
+  it('accepts previous homepages and pairs them, normalised, with the new homepage', () => {
+    const entries = loadSourceLists(fixtures('renamed'));
+    assert.deepEqual(entries[0]!.previous_homepages, ['https://Eski-Gazete.example.com.tr:443']);
+    // Defaults to an empty list.
+    assert.deepEqual(entries[1]!.previous_homepages, []);
+    assert.deepEqual(renames(entries), [
+      {
+        from: 'https://eski-gazete.example.com.tr/',
+        to: 'https://yeni-gazete.example.com.tr/',
+      },
+    ]);
+  });
+
+  it('rejects a previous homepage that is a current homepage or listed twice', () => {
+    assert.deepEqual(validateSources(fixtures('renamed-invalid')), [
+      'tr.yaml: .sources[0].previous_homepages[0]: is the current homepage of tr.yaml: .sources[1] (https://ORNEK-haber.example.com.tr)',
+      'tr.yaml: .sources[1].previous_homepages[0]: duplicate of tr.yaml: .sources[0].previous_homepages[1] (https://eski.example.com.tr/)',
+    ]);
+  });
 });
 
 describe('data/sources', () => {
@@ -172,6 +192,13 @@ describe('data/sources', () => {
     assert.equal(rapporteur.owner, 'Mediahuis');
     assert.equal(rapporteur.country, 'BE');
     assert.equal(rapporteur.language, 'en');
+  });
+
+  it('seeds the old Euractiv row into Rapporteur (#298)', () => {
+    assert.deepEqual(
+      renames(loadSourceLists(sourcesDir)).filter((r) => r.from.includes('euractiv')),
+      [{ from: 'https://www.euractiv.com/', to: 'https://www.rapporteur.com/' }],
+    );
   });
 
   // #245 set these to null because their old feeds were dead or not feeds. #260 found a

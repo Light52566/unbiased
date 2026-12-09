@@ -12,7 +12,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { createDb } from './client.ts';
 import { runMigrations } from './migrate.ts';
-import { articles, articleScores, EMBEDDING_DIMENSIONS, sources } from './schema.ts';
+import { articles, articleScores, EMBEDDING_DIMENSIONS, rawItems, sources } from './schema.ts';
 import { seed } from './seed.ts';
 import { loadSourceLists } from './source-list.ts';
 
@@ -237,6 +237,117 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
       await conn.db.delete(sources).where(like);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe('a curated source whose homepage changed (previous_homepages)', () => {
+    const entry = (name: string, homepage: string, feed: string | null, previous?: string) =>
+      `  - { name: ${name}, homepage: "${homepage}", feed_url: ${feed ? `"${feed}"` : 'null'}, ` +
+      `kind: digital, country: TR, language: tr, owner: null` +
+      `${previous ? `, previous_homepages: ["${previous}"]` : ''} }\n`;
+
+    const setup = (tag: string) => {
+      const dir = mkdtempSync(join(tmpdir(), 'sources-'));
+      const oldHome = `https://${tag}-${run}-eski.example.com.tr/`;
+      const newHome = `https://${tag}-${run}-yeni.example.com.tr/`;
+      const like = sql`${sources.url} LIKE ${`%${tag}-${run}-%`}`;
+      const write = (body: string) => writeFileSync(join(dir, 'tr.yaml'), `sources:\n${body}`);
+      const addArticle = (source: string, slug: string) =>
+        conn.db
+          .insert(articles)
+          .values({
+            sourceId: source,
+            url: `${oldHome}${slug}`,
+            title: 'Seçim sonuçları açıklandı',
+            language: 'tr',
+            country: 'TR',
+            publishedAt: new Date('2026-12-01T09:00:00+03:00'),
+          })
+          .returning();
+      const cleanup = async () => {
+        await conn.db.delete(sources).where(like);
+        rmSync(dir, { recursive: true, force: true });
+      };
+      return { dir, oldHome, newHome, like, write, addArticle, cleanup };
+    };
+
+    it('moves the old row to the new homepage, keeping its id and articles', async () => {
+      const t = setup('rename-move');
+      try {
+        t.write(entry('Eski Gazete', t.oldHome, null));
+        await seed(url, { sourcesDir: t.dir });
+        const [old] = await conn.db.select().from(sources).where(t.like);
+        const [article] = await t.addArticle(old!.id, 'haber');
+
+        t.write(entry('Yeni Gazete', t.newHome, `${t.newHome}rss`, t.oldHome));
+        const result = await seed(url, { sourcesDir: t.dir });
+        assert.deepEqual(result.renamed, [{ from: t.oldHome, to: t.newHome, action: 'moved' }]);
+        // Idempotent: nothing left under the old homepage.
+        assert.deepEqual((await seed(url, { sourcesDir: t.dir })).renamed, []);
+
+        const rows = await conn.db.select().from(sources).where(t.like);
+        assert.deepEqual(
+          rows.map((r) => [r.id, r.url, r.name, r.feedUrl, r.isCurated]),
+          [[old!.id, t.newHome, 'Yeni Gazete', `${t.newHome}rss`, true]],
+        );
+        const [kept] = await conn.db.select().from(articles).where(eq(articles.id, article!.id));
+        assert.equal(kept?.sourceId, old!.id);
+      } finally {
+        await t.cleanup();
+      }
+    });
+
+    it('merges the old row into a row already seeded under the new homepage', async () => {
+      // The #296 case: the list was re-seeded after the rename, before previous_homepages.
+      const t = setup('rename-merge');
+      try {
+        t.write(entry('Eski Gazete', t.oldHome, null));
+        await seed(url, { sourcesDir: t.dir });
+        t.write(entry('Yeni Gazete', t.newHome, `${t.newHome}rss`));
+        await seed(url, { sourcesDir: t.dir });
+        const before = await conn.db.select().from(sources).where(t.like);
+        assert.equal(before.length, 2, 'without previous_homepages a stale row is left');
+        const oldRow = before.find((r) => r.url === t.oldHome)!;
+        const newRow = before.find((r) => r.url === t.newHome)!;
+        const [oldArticle] = await t.addArticle(oldRow.id, 'eski-haber');
+        const [newArticle] = await t.addArticle(newRow.id, 'yeni-haber');
+        // One raw item only the old row has, one both have (same guid).
+        const raw = (sourceId: string, guid: string) => ({
+          sourceId,
+          guid,
+          url: `${t.oldHome}${guid}`,
+          title: 'Haber',
+          language: 'tr',
+          country: 'TR',
+          publishedAt: new Date('2026-12-01T09:00:00+03:00'),
+        });
+        await conn.db
+          .insert(rawItems)
+          .values([raw(oldRow.id, 'only-old'), raw(oldRow.id, 'both'), raw(newRow.id, 'both')]);
+
+        t.write(entry('Yeni Gazete', t.newHome, `${t.newHome}rss`, t.oldHome));
+        const result = await seed(url, { sourcesDir: t.dir });
+        assert.deepEqual(result.renamed, [{ from: t.oldHome, to: t.newHome, action: 'merged' }]);
+
+        const rows = await conn.db.select().from(sources).where(t.like);
+        assert.deepEqual(
+          rows.map((r) => [r.id, r.url]),
+          [[newRow.id, t.newHome]],
+        );
+        const moved = await conn.db
+          .select()
+          .from(articles)
+          .where(inArray(articles.id, [oldArticle!.id, newArticle!.id]));
+        assert.equal(moved.length, 2, 'no article was deleted');
+        assert.ok(moved.every((a) => a.sourceId === newRow.id));
+        const items = await conn.db
+          .select({ guid: rawItems.guid })
+          .from(rawItems)
+          .where(eq(rawItems.sourceId, newRow.id));
+        assert.deepEqual(items.map((i) => i.guid).sort(), ['both', 'only-old']);
+      } finally {
+        await t.cleanup();
+      }
+    });
   });
 
   it('keeps one row when a list switches between spellings of a homepage', async () => {
