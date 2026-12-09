@@ -15,7 +15,7 @@ case "$*" in
   *repositoryOwner*) echo '{"id":"P1","fields":[{"id":"F1","name":"Status","options":[{"id":"O1","name":"Done"},{"id":"O2","name":"Backlog"}]}]}' ;;
   *addProjectV2ItemById*) echo ITEM1 ;;
   *"items(first"*)
-    if [[ "$*" == *"cursor= "* ]]; then
+    if [[ "$*" != *"cursor="* ]]; then
       echo '{"pageInfo":{"hasNextPage":true,"endCursor":"C1"},"nodes":[
         {"id":"I1","isArchived":false,"content":{"state":"CLOSED"}},
         {"id":"I2","isArchived":false,"content":{"state":"OPEN"}},
@@ -53,6 +53,7 @@ check "restore sets the status" logged 'option=O2.*updateProjectV2ItemFieldValue
 check "prune archives the closed issue" logged 'item=I1 .*archiveProjectV2Item'
 check "prune archives the merged PR on page 2" logged 'item=I4 .*archiveProjectV2Item'
 check "prune follows the cursor" logged 'cursor=C1 '
+check "prune sends no empty cursor" test "$(count 'cursor= ')" = 0
 check "prune leaves open, archived and draft cards" test "$(count 'archiveProjectV2Item(input')" = 2
 check "prune reports the count" test "$out" = "archived 2 closed cards"
 

@@ -96,10 +96,11 @@ project_mutation() { # <mutation name> <item-id>: archive or unarchive one card
 }
 
 closed_items() { # ids of cards whose issue or PR is closed or merged, 100 per GraphQL page
-  local project cursor="" page
+  local project page after=()
   project=$(board_json | jq -r .id)
   while :; do
-    page=$(gh_or_die "could not list board items" api graphql -f project="$project" -f cursor="$cursor" -f query='
+    # No cursor on the first page: GitHub may reject an empty `after`.
+    page=$(gh_or_die "could not list board items" api graphql -f project="$project" "${after[@]}" -f query='
       query($project: ID!, $cursor: String) {
         node(id: $project) { ... on ProjectV2 {
           items(first: 100, after: $cursor) {
@@ -110,7 +111,7 @@ closed_items() { # ids of cards whose issue or PR is closed or merged, 100 per G
       }' --jq '.data.node.items')
     jq -r '.nodes[] | select(.isArchived | not) | select(.content.state == "CLOSED" or .content.state == "MERGED") | .id' <<<"$page"
     [ "$(jq -r .pageInfo.hasNextPage <<<"$page")" = true ] || break
-    cursor=$(jq -r .pageInfo.endCursor <<<"$page")
+    after=(-f cursor="$(jq -r .pageInfo.endCursor <<<"$page")")
   done
 }
 

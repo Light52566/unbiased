@@ -7,6 +7,7 @@
 #   issue closed            -> Done, then archived (it leaves the board)
 #   issue reopened          -> unarchived, Backlog
 #   PR closed               -> PR card archived; if merged, its issues -> Done, archived
+#   PR reopened             -> PR card unarchived, In review
 #   workflow_dispatch       -> archive every card whose issue or PR is already closed
 # Needs the PROJECT_TOKEN secret (classic PAT with `repo` + `project` scopes) and
 # the PROJECT_NUMBER repository variable. Skips itself until both exist.
@@ -77,6 +78,8 @@ jobs:
           if [ "$ACTION" = closed ]; then
             ./scripts/board.sh archive "$URL"
             [ "$MERGED" = true ] || exit 0
+          elif [ "$ACTION" = reopened ]; then
+            ./scripts/board.sh restore "$URL" "In review"
           else
             ./scripts/board.sh set "$URL" "In review"
           fi
