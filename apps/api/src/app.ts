@@ -1,6 +1,7 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { cors } from 'hono/cors';
 import { ArticleDetailSchema, ArticleParamsSchema, type GetArticle } from './articles.js';
+import { AxisListSchema, type ListAxes } from './axes.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
@@ -26,6 +27,8 @@ export interface AppDeps {
   listFeed?: ListFeed;
   /** Reads one article. Undefined when there is no database; /articles/{id} then answers 503. */
   getArticle?: GetArticle;
+  /** Reads the bias axes. Undefined when there is no database; /axes then answers 503. */
+  listAxes?: ListAxes;
   /** Source storage; omit when there is no database (source routes then answer 503). */
   sources?: SourceStore;
   /** Fetcher for user-submitted URLs. Defaults to the SSRF-guarded fetcher. */
@@ -145,6 +148,26 @@ const articleRoute = createRoute({
   },
 });
 
+const axesRoute = createRoute({
+  method: 'get',
+  path: '/axes',
+  tags: ['axes'],
+  summary: 'The bias axes with localized names, descriptions and pole labels',
+  description:
+    'Every axis runs from -1 (`negativePole`) to +1 (`positivePole`). Text fields map a ' +
+    'locale (e.g. `en`, `tr`) to its label; clients fall back to `en` when their locale is missing.',
+  responses: {
+    200: {
+      description: 'Every bias axis',
+      content: { 'application/json': { schema: AxisListSchema } },
+    },
+    503: {
+      description: 'No database is configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 export const OPENAPI_CONFIG = {
   openapi: '3.1.0',
   info: {
@@ -212,6 +235,13 @@ export function createApp(deps: AppDeps) {
       return c.json({ error: 'not_found' as const, message: 'No article has this id' }, 404);
     }
     return c.json(article, 200);
+  });
+
+  app.openapi(axesRoute, async (c) => {
+    if (!deps.listAxes) {
+      return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
+    }
+    return c.json({ axes: await deps.listAxes() }, 200);
   });
 
   // Each POST /sources can make several outbound fetches, so it is rate limited per client.
