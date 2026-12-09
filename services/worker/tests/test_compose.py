@@ -49,3 +49,31 @@ def test_jobs_matches_the_http_worker(path: Path) -> None:
     assert jobs.get("build") == worker.get("build")
     assert jobs["environment"]["DATABASE_URL"] == worker["environment"]["DATABASE_URL"]
     assert jobs.get("profiles") == worker.get("profiles")
+
+
+def test_worker_image_carries_rubrics_and_anchors() -> None:
+    """The scorer reads both folders; the image is built from the repo root (#366)."""
+    dockerfile = (REPO / "services" / "worker" / "Dockerfile").read_text()
+    assert "COPY docs/rubrics /app/rubrics" in dockerfile
+    assert "COPY data/anchors /app/anchors" in dockerfile
+    assert "RUBRICS_DIR=/app/rubrics" in dockerfile and "ANCHORS_DIR=/app/anchors" in dockerfile
+    for svc in ("worker", "jobs"):
+        build = services(COMPOSE_FILES[1])[svc]["build"]
+        assert build == {"context": "..", "dockerfile": "services/worker/Dockerfile"}
+    deploy = yaml.safe_load((REPO / ".github" / "workflows" / "deploy.yml").read_text())
+    images = [
+        i for job in deploy["jobs"].values()
+        for i in job.get("strategy", {}).get("matrix", {}).get("include", [])
+        if i.get("name") == "worker"
+    ]  # fmt: skip
+    assert images and all(i["context"] == "." for i in images)
+
+
+def test_data_dir_prefers_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from worker.config import REPO_ROOT, data_dir
+
+    monkeypatch.delenv("RUBRICS_DIR", raising=False)
+    assert data_dir("RUBRICS_DIR", "docs/rubrics") == REPO_ROOT / "docs" / "rubrics"
+    assert (REPO_ROOT / "docs" / "rubrics" / "economic.md").is_file()
+    monkeypatch.setenv("RUBRICS_DIR", str(tmp_path))
+    assert data_dir("RUBRICS_DIR", "docs/rubrics") == tmp_path

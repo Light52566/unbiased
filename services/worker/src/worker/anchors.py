@@ -18,10 +18,11 @@ from typing import Literal, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, model_validator
 
+from worker.config import data_dir
 from worker.scoring import AxisId
 
 #: Repo-level anchor files. Callers running outside the repo pass their own directory.
-ANCHORS_DIR = Path(__file__).resolve().parents[4] / "data" / "anchors"
+ANCHORS_DIR = data_dir("ANCHORS_DIR", "data/anchors")
 
 #: Axes that have party anchors. government_alignment is relative to whoever governs.
 AnchoredAxis = Literal["economic", "social"]

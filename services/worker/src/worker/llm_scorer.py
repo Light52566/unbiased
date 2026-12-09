@@ -20,12 +20,12 @@ from anthropic import AsyncAnthropic
 from pydantic import BaseModel, Field, ValidationError
 
 from worker.anchors import ANCHORS_DIR, CountryAnchors, load_anchors, render_anchors
-from worker.config import Settings, get_settings
+from worker.config import Settings, data_dir, get_settings
 from worker.scoring import AXIS_IDS, AxisId, EvidenceSpan, ScoreResult
 
 log = logging.getLogger(__name__)
 
-RUBRICS_DIR = Path(__file__).resolve().parents[4] / "docs" / "rubrics"
+RUBRICS_DIR = data_dir("RUBRICS_DIR", "docs/rubrics")
 #: Bump on any change to the prompt, output schema or post-processing below.
 BASE_VERSION = "llm-rubric@1.0.0"
 MAX_TOKENS = 1024
