@@ -1,7 +1,7 @@
 # Local stack for API and worker development.
 #
 #   docker compose -f infra/docker-compose.yml up -d          # Postgres + Redis
-#   docker compose -f infra/docker-compose.yml --profile app up -d   # + api, worker and jobs
+#   docker compose -f infra/docker-compose.yml --profile app up -d   # + api and worker
 #
 # Defaults are for local development only. Override them with a .env file next
 # to this compose file or with environment variables (see .env.example).
@@ -86,15 +86,13 @@ services:
       redis:
         condition: service_healthy
 
-  # arq job runner from the worker image: fetch_feeds and embed_articles on a schedule.
+  # The job runner (fetch, extract, embed on a schedule) from the same image.
   jobs:
     profiles: ["app"]
     build:
       context: ../services/worker
     command: ["arq", "worker.jobs.WorkerSettings"]
-    # The image's health check polls :8000/health; the job runner serves no HTTP.
-    healthcheck:
-      disable: true
+    healthcheck: { disable: true }  # the image's check calls the HTTP server
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-unbiased}:${POSTGRES_PASSWORD:-unbiased}@db:5432/${POSTGRES_DB:-unbiased}
       REDIS_URL: redis://redis:6379

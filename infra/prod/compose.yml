@@ -66,29 +66,26 @@ services:
     environment:
       DATABASE_URL: postgresql://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
       REDIS_URL: redis://redis:6379
-    volumes:
-      # HF_HOME in the worker image. BGE-M3 (~2 GB) downloads here once; the volume keeps
-      # it across deploys and restarts. Clear it with `docker volume rm unbiased_hf-cache`.
-      - hf-cache:/home/worker/.cache/huggingface
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
 
-  # arq job runner from the worker image: fetch_feeds and embed_articles on a schedule
-  # (worker/jobs.py). Without it no articles are stored and the feed stays empty (#342).
+  # The job runner: fetches feeds, extracts and embeds articles on a schedule (arq cron,
+  # see services/worker/src/worker/jobs.py). Same image as `worker`, which only serves HTTP.
+  # Without it no articles are fetched and the feed stays empty (#342).
   jobs:
     <<: *image_defaults
     env_file: .env
     image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-worker:${IMAGE_TAG:-main}
     command: ["arq", "worker.jobs.WorkerSettings"]
-    # The image's health check polls :8000/health; the job runner serves no HTTP.
-    healthcheck:
-      disable: true
+    # The image's health check calls the HTTP server, which this container doesn't run.
+    healthcheck: { disable: true }
     environment:
       DATABASE_URL: postgresql://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
       REDIS_URL: redis://redis:6379
     volumes:
-      # Shares the BGE-M3 cache with `worker`; embed_articles loads the model from here.
+      # HF_HOME in the worker image. BGE-M3 (~2 GB) downloads here once; the volume keeps
+      # it across deploys and restarts. Clear it with `docker volume rm unbiased_hf-cache`.
       - hf-cache:/home/worker/.cache/huggingface
     depends_on:
       postgres: { condition: service_healthy }
