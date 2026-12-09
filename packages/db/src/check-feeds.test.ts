@@ -63,6 +63,20 @@ describe('hasItems', () => {
     assert.equal(hasItems('<urlset xmlns="x"></urlset>'), false);
     assert.equal(hasItems('<sitemapindex xmlns="x"></sitemapindex>'), false);
   });
+  it('does not count the <url> of an RSS channel image as an item', () => {
+    const url = 'https://ornek.com.tr/rss';
+    const rssWithLogo =
+      '<rss version="2.0"><channel><title>Gündem</title>' +
+      '<image><url>https://ornek.com.tr/logo.png</url><title>Gündem</title></image></channel></rss>';
+    assert.equal(hasItems(rssWithLogo), false);
+    assert.equal(classify(url, { status: 200, url, body: rssWithLogo }).status, 'empty');
+  });
+  it('finds a sitemap url whose <loc> is not its first child', () => {
+    assert.equal(
+      hasItems('<urlset>\n  <url>\n    <news:news/>\n    <loc>https://x/a</loc>\n  </url>'),
+      true,
+    );
+  });
 });
 
 describe('classify', () => {
@@ -87,7 +101,8 @@ describe('classify', () => {
     assert.equal(classify(url, { status: 200, url, body: html }).status, 'not_a_feed');
   });
   it('empty for a feed with no items or entries', () => {
-    const emptyRss = turkishRss.replace(/<item>.*<\/item>/, '');
+    const emptyRss =
+      '<?xml version="1.0"?><rss version="2.0"><channel><title>Gündem</title></channel></rss>';
     assert.deepEqual(classify(url, { status: 200, url, body: emptyRss }), {
       status: 'empty',
       detail: 'HTTP 200',

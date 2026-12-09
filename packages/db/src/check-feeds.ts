@@ -39,7 +39,9 @@ export function looksLikeFeed(body: string): boolean {
  * a feed whose header alone is larger than that would count as empty.
  */
 export function hasItems(body: string): boolean {
-  return /<(item|entry|url|sitemap)[\s>]/i.test(body);
+  if (/<(item|entry)[\s>]/i.test(body)) return true;
+  // Sitemap entries must hold a <loc>: RSS uses a bare <url> inside <image> for the logo.
+  return /<(url|sitemap)[\s>](?:(?!<\/\1>)[\s\S])*?<loc[\s>]/i.test(body);
 }
 
 export function classify(
