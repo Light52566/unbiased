@@ -136,6 +136,13 @@ The migrations are idempotent, so running them when nothing changed is harmless.
 If a migration fails, the deploy stops and the old containers keep running.
 Turn it off only if you want to apply migrations by hand (run the same command in `BETA_DIR`).
 
+**One-off: normalise user-added source URLs (#250).** Sources added through
+`POST /sources` before #240 may have a raw site URL (e.g. a trailing slash), so
+re-adding them would create duplicates. From a checkout with `DATABASE_URL` pointing
+at the database, run `pnpm --filter @unbiased/db sources:backfill-urls -- --dry-run` to see
+the report, then without `--dry-run` to apply it. It is safe to repeat. Rows that would
+collide with another row's URL, or that do not parse, are listed and left unchanged.
+
 No deploy secrets are needed: the runner already lives on the PC, and the image pull
 uses the job's own short-lived GitHub token.
 

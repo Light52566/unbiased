@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+// After app.js: zod must be extended with .openapi() before shared loads.
+import { isSourceErrorCode } from '@unbiased/shared';
 import { Hono } from 'hono';
 import { clientAddress, envInt, rateLimit } from '../src/rate-limit.js';
 import { FetchError, type PageFetcher } from '../src/sources/safe-fetch.js';
@@ -38,6 +40,13 @@ describe('POST /sources rate limit', () => {
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
     expect(Number(res.headers.get('retry-after'))).toBeLessThanOrEqual(60);
     expect(await res.json()).toMatchObject({ error: 'rate_limited' });
+  });
+
+  it('answers 429 with a known SourceErrorCode', async () => {
+    const app = make();
+    for (let i = 0; i < 3; i++) await post(app);
+    const body = (await (await post(app)).json()) as { error: unknown };
+    expect(isSourceErrorCode(body.error)).toBe(true);
   });
 
   it('keeps a separate budget per client', async () => {
