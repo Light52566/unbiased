@@ -66,10 +66,15 @@ Neither publishes an official public RSS feed. We read their **public news sitem
 licence (AP Media API, Reuters Connect) for now. An outlet is dropped only if its sitemap route
 does not work (check the **Check feeds** workflow summary).
 
-| Outlet           | `feed_url`                                                                     |
-| ---------------- | ------------------------------------------------------------------------------ |
-| Associated Press | `https://apnews.com/news-sitemap-content.xml`                                  |
-| Reuters          | `https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml` |
+| Outlet           | Sitemap tried                                                                  | Result (#271)  |
+| ---------------- | ------------------------------------------------------------------------------ | -------------- |
+| Associated Press | `https://apnews.com/news-sitemap-content.xml`                                  | HTTP 403, off  |
+| Reuters          | `https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml` | HTTP 401, off  |
+
+Both refuse GitHub runners and the beta PC's home connection alike (Check feeds run
+[48345198227](https://github.com/Light52566/unbiased/actions/runs/48345198227), `on_beta_pc`), so
+per the decision above their `feed_url` is `null`. Bringing them back needs a licence or another
+public route.
 
 Licensing: both sites' terms forbid republishing their content without a licence. Both entries
 have `summary_only: true`, so Unbiased stores only titles and links for them and never fetches or
