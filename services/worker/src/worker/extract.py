@@ -16,8 +16,12 @@
   the same registrable domain as the fetched page, then lower-cased host, no
   fragment, no tracking parameters). A page cannot claim another outlet's URL.
 - Duplicates collapse to one article: same canonical URL, or same content hash.
-  The hash is taken over normalised body text, so a syndicated wire story published
-  by several outlets is stored once.
+  With full text, the hash is taken over normalised body text, so a syndicated wire
+  story published by several outlets is stored once. Without text, the hash covers
+  source, title and summary (`summary_hash`): a headline and blurb are too short to
+  show that two outlets ran the same page. When full text later arrives for a
+  text-less article (same source, and same URL or same summary hash), that article is
+  upgraded in place rather than stored again. See docs/decisions/0001-article-dedupe.md.
 
 Storage is behind the `ArticleStore` protocol; `MemoryArticleStore` is used in tests.
 """
@@ -27,7 +31,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from functools import cache
@@ -72,7 +76,7 @@ class Article:
     language: str
     country: str
     published_at: datetime
-    #: sha256 of the normalised body text (or of title + summary when there is no text).
+    #: sha256 of the normalised body text, or `summary_hash` when there is no text.
     content_hash: str
 
 
@@ -92,7 +96,12 @@ class ArticleStore(Protocol):
     async def add(self, article: Article) -> Article | None:
         """Store `article` unless one with the same URL or content hash exists.
 
-        Returns the existing article when it is a duplicate, else None.
+        If `article` has text and its source already has a text-less article with the
+        same URL or the same `summary_hash`, that article is upgraded in place: it gets
+        the text, content hash and language. This is skipped when another article
+        already has that text, which then counts as the duplicate.
+
+        Returns the existing (possibly upgraded) article when it is a duplicate, else None.
         """
         ...
 
@@ -103,11 +112,30 @@ class MemoryArticleStore:
     by_hash: dict[str, Article] = field(default_factory=dict)
 
     async def add(self, article: Article) -> Article | None:
+        if article.text is not None and article.content_hash not in self.by_hash:
+            upgraded = self._upgrade(article)
+            if upgraded:
+                return upgraded
         existing = self.by_url.get(article.url) or self.by_hash.get(article.content_hash)
         if existing:
             return existing
         self.by_url[article.url] = article
         self.by_hash[article.content_hash] = article
+        return None
+
+    def _upgrade(self, article: Article) -> Article | None:
+        """Give `article`'s text to its source's stored text-less copy, if there is one."""
+        for old in (self.by_url.get(article.url), self.by_hash.get(summary_hash(article))):
+            if old and old.text is None and old.source_id == article.source_id:
+                new = replace(
+                    old,
+                    text=article.text,
+                    content_hash=article.content_hash,
+                    language=article.language,
+                )
+                del self.by_hash[old.content_hash]
+                self.by_url[old.url] = self.by_hash[new.content_hash] = new
+                return new
         return None
 
 
@@ -143,6 +171,16 @@ def normalise_text(text: str) -> str:
 
 def content_hash(text: str) -> str:
     return hashlib.sha256(normalise_text(text).encode()).hexdigest()
+
+
+def summary_hash(article: Article | RawItem) -> str:
+    """Content hash of an article without text: its source, title and summary.
+
+    Scoped to the source, so two outlets with the same headline and blurb stay two
+    articles, and prefixed so it cannot equal the hash of a body text.
+    """
+    fields = (article.source_id, article.title, article.summary or "")
+    return content_hash("summary-only\n" + "\n".join(fields))
 
 
 @cache
@@ -196,7 +234,6 @@ def build_article(item: RawItem, page: Extracted | None) -> Article:
     if page is None or claimed is None or not same_site(claimed, page.fetched_url):
         claimed = None
     url = canonical_url(claimed or item.url)
-    fingerprint = text or f"{item.title}\n{item.summary or ''}"
     return Article(
         source_id=item.source_id,
         url=url,
@@ -206,7 +243,7 @@ def build_article(item: RawItem, page: Extracted | None) -> Article:
         language=detect_language(text or f"{item.title}. {item.summary or ''}", item.language),
         country=item.country,
         published_at=item.published_at,
-        content_hash=content_hash(fingerprint),
+        content_hash=content_hash(text) if text else summary_hash(item),
     )
 
 

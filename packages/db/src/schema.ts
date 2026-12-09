@@ -134,7 +134,11 @@ export const articles = pgTable(
     summary: text('summary'),
     /** Extracted full text; null for summary-only sources or when extraction failed. */
     text: text('text'),
-    /** sha256 of the normalised body text (worker.extract.content_hash); duplicates share it. */
+    /**
+     * sha256 of the normalised body text (worker.extract.content_hash); duplicates share it.
+     * Without text it is worker.extract.summary_hash (source + title + summary), so it only
+     * dedupes within one source. See docs/decisions/0001-article-dedupe.md.
+     */
     contentHash: text('content_hash'),
     /** Language the article is written in (may differ from its source's main language). */
     language: text('language').notNull(),

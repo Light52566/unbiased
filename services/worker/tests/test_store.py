@@ -11,7 +11,14 @@ import httpx
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
-from worker.extract import Article, ArticleStore, Extractor, MemoryArticleStore, content_hash
+from worker.extract import (
+    Article,
+    ArticleStore,
+    Extractor,
+    MemoryArticleStore,
+    content_hash,
+    summary_hash,
+)
 from worker.fetch import (
     FeedFetcher,
     FetchState,
@@ -267,6 +274,72 @@ async def test_same_content_hash_or_url_returns_existing_article(backend: Backen
     same_url = article(b, stored.url, "Güncellendi: " + body, text="Güncellendi: " + body)
     assert await backend.articles.add(same_url) == stored
     assert await backend.stored_texts() == [body]
+
+
+def summary_article(source: Source, url: str) -> Article:
+    """`article` as stored without text: its hash is the source-scoped summary hash."""
+    stored = article(source, url, "", text=None)
+    return replace(stored, content_hash=summary_hash(stored))
+
+
+async def test_same_title_and_summary_from_two_sources_are_not_collapsed(
+    backend: Backend,
+) -> None:
+    a = await backend.add_source("https://a.example.com.tr/rss", "TR", "tr")
+    b = await backend.add_source("https://b.example.com.tr/rss", "TR", "tr")
+
+    assert await backend.articles.add(summary_article(a, "https://a.example.com.tr/faiz")) is None
+    assert await backend.articles.add(summary_article(b, "https://b.example.com.tr/faiz")) is None
+    assert await backend.stored_texts() == [None, None]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [TR_PAGES[1], TR_PAGES[1] + "-guncel"],
+    ids=["same-url", "new-canonical-url"],
+)
+async def test_full_text_upgrades_the_text_less_article(backend: Backend, url: str) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    stored = summary_article(source, TR_PAGES[1])
+    assert await backend.articles.add(stored) is None
+    body = "Merkez Bankası politika faizini yüzde 40'ta sabit tuttu."
+
+    upgraded = await backend.articles.add(article(source, url, body, text=body))
+
+    assert upgraded == replace(stored, text=body, content_hash=content_hash(body))
+    assert await backend.stored_texts() == [body]
+    # And the upgraded row now dedupes by its text hash.
+    other = await backend.add_source("https://b.example.com.tr/rss", "TR", "tr")
+    assert await backend.articles.add(article(other, TR_PAGES[0], body, text=body)) == upgraded
+
+
+async def test_upgrade_is_skipped_when_another_article_has_the_text(backend: Backend) -> None:
+    a = await backend.add_source("https://a.example.com.tr/rss", "TR", "tr")
+    b = await backend.add_source(TR_FEED, "TR", "tr")
+    body = "Merkez Bankası politika faizini yüzde 40'ta sabit tuttu."
+    wire = article(a, "https://a.example.com.tr/faiz", body, text=body)
+    assert await backend.articles.add(wire) is None
+    text_less = summary_article(b, TR_PAGES[1])
+    assert await backend.articles.add(text_less) is None
+
+    # The text hash is taken, so the row is left as it is; the URL match is preferred.
+    assert await backend.articles.add(article(b, TR_PAGES[1], body, text=body)) == text_less
+    syndicated = article(b, TR_PAGES[0], body, text=body)
+    assert await backend.articles.add(syndicated) == wire
+    assert sorted(await backend.stored_texts(), key=str) == [body, None]
+
+
+async def test_text_less_article_of_another_source_is_not_upgraded(backend: Backend) -> None:
+    a = await backend.add_source("https://a.example.com.tr/rss", "TR", "tr")
+    b = await backend.add_source(TR_FEED, "TR", "tr")
+    assert await backend.articles.add(summary_article(a, TR_PAGES[1])) is None
+    body = "Merkez Bankası politika faizini yüzde 40'ta sabit tuttu."
+
+    # Same URL but another source: a plain URL duplicate, the text-less row is kept.
+    assert await backend.articles.add(article(b, TR_PAGES[1], body, text=body)) == summary_article(
+        a, TR_PAGES[1]
+    )
+    assert await backend.stored_texts() == [None]
 
 
 async def test_postgres_store_drops_text_of_summary_only_source(pg_pool: Any) -> None:

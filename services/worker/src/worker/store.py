@@ -6,6 +6,8 @@
   `extracted_at` is set once the extract step has handled the item. A transient page
   failure bumps `extract_attempts` and sets `next_extract_at` instead.
 - `articles`: unique on canonical `url` and on `content_hash`, so duplicates collapse.
+  Text-less articles hash source + title + summary, so only full text dedupes across
+  sources (docs/decisions/0001-article-dedupe.md).
   `embedding` (BGE-M3, cosine HNSW index) is stored with the `embedding_model` that made it.
 """
 
@@ -17,7 +19,7 @@ from psycopg.rows import TupleRow
 from psycopg_pool import AsyncConnectionPool
 
 from worker.embed import EmbedItem
-from worker.extract import Article
+from worker.extract import Article, summary_hash
 from worker.fetch import FetchState, FetchStatus, RawItem, Source
 
 Pool = AsyncConnectionPool[AsyncConnection[TupleRow]]
@@ -34,6 +36,8 @@ _SOURCE_COLUMNS = (
 _ARTICLE_COLUMNS = (
     "source_id::text, url, title, summary, text, language, country, published_at, content_hash"
 )
+#: The same, qualified with the `a` alias for queries that join `sources`.
+_ARTICLE_COLUMNS_A = ", ".join(f"a.{c.strip()}" for c in _ARTICLE_COLUMNS.split(","))
 
 
 def _source(row: TupleRow) -> Source:
@@ -204,9 +208,14 @@ class PostgresArticleStore:
         """Insert `article`, or return the stored one with the same URL or content hash.
 
         Full text is dropped for summary-only sources here as well as in the extractor,
-        so it can never reach the table.
+        so it can never reach the table. With text, a text-less article from the same
+        source for the same page is upgraded in place (see `ArticleStore.add`).
         """
         async with self.pool.connection() as conn:
+            if article.text is not None:
+                upgraded = await self._upgrade(conn, article)
+                if upgraded:
+                    return upgraded
             cur = await conn.execute(
                 "INSERT INTO articles (source_id, url, title, summary, text, language, country,"
                 " published_at, content_hash)"
@@ -237,6 +246,33 @@ class PostgresArticleStore:
         if row is None:
             raise LookupError(f"source {article.source_id} does not exist")
         return Article(*row)
+
+    async def _upgrade(self, conn: AsyncConnection[TupleRow], article: Article) -> Article | None:
+        """Give `article`'s text to its source's stored text-less copy, if there is one."""
+        try:
+            async with conn.transaction():
+                cur = await conn.execute(
+                    "UPDATE articles a SET text = %s, content_hash = %s, language = %s"
+                    " FROM sources s WHERE s.id = a.source_id AND NOT s.summary_only"
+                    " AND a.id = (SELECT id FROM articles"
+                    "  WHERE source_id = %s AND text IS NULL AND (url = %s OR content_hash = %s)"
+                    "  ORDER BY url = %s DESC LIMIT 1)"
+                    f" RETURNING {_ARTICLE_COLUMNS_A}",
+                    (
+                        article.text,
+                        article.content_hash,
+                        article.language,
+                        article.source_id,
+                        article.url,
+                        summary_hash(article),
+                        article.url,
+                    ),
+                )
+                row = await cur.fetchone()
+        except errors.UniqueViolation:
+            # Another article already has this text: it is the duplicate, not this one.
+            return None
+        return Article(*row) if row else None
 
 
 def _vector(values: Sequence[float]) -> str:
