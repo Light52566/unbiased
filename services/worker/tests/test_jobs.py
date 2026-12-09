@@ -113,7 +113,7 @@ def test_worker_settings_register_jobs() -> None:
 
 
 async def test_embed_job_skips_without_an_embedder() -> None:
-    assert await embed_articles({"embedder": None}) == {"embedded": 0}
+    assert await embed_articles({"embedder": None}) == {"embedded": 0, "failed": 0, "gave_up": 0}
 
 
 def test_redis_url_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:

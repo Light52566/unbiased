@@ -25,6 +25,8 @@ DIMENSIONS = 1024
 LEAD_CHARS = 600
 #: Title + lead fit easily; the cap bounds CPU time for unusual inputs.
 MAX_TOKENS = 512
+#: Failed embed runs (bad vector or embedder error) before an article stops being pending.
+MAX_EMBED_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -56,7 +58,13 @@ class Embedder(Protocol):
 
 class EmbedStore(Protocol):
     async def pending_embeddings(self, model_version: str, limit: int) -> list[EmbedItem]:
-        """Articles with no vector, or one from another model version."""
+        """Articles with no vector, or one from another model version, that the worker
+        has not given up on."""
+        ...
+
+    async def record_embed_failures(self, ids: Sequence[str], max_attempts: int) -> list[str]:
+        """Count a failed attempt for each article; stop treating those that reach
+        `max_attempts` as pending, and return their ids."""
         ...
 
     async def save_embeddings(
@@ -105,36 +113,78 @@ async def _embed(embedder: Embedder, items: Sequence[EmbedItem]) -> list[list[fl
     return await asyncio.to_thread(embedder.embed, [embed_input(i) for i in items])
 
 
-async def embed_pending(store: EmbedStore, embedder: Embedder, *, limit: int) -> int:
-    """Embed up to `limit` pending articles; return how many were stored.
+@dataclass(frozen=True)
+class EmbedResult:
+    """Counts from one embed run; the job returns them so failures are visible."""
+
+    #: Articles whose vector was stored.
+    embedded: int = 0
+    #: Articles that failed this run (bad vector or embedder error).
+    failed: int = 0
+    #: Of those, articles that reached MAX_EMBED_ATTEMPTS and are no longer pending.
+    gave_up: int = 0
+
+
+async def _embed_one(embedder: Embedder, item: EmbedItem) -> list[float] | None:
+    """One article's vector, or None (logged with its id) if the embedder raised."""
+    try:
+        one = await _embed(embedder, [item])
+    except Exception:
+        log.exception("embedding article %s with %s failed", item.id, embedder.version)
+        return None
+    return one[0] if len(one) == 1 else None
+
+
+async def embed_pending(store: EmbedStore, embedder: Embedder, *, limit: int) -> EmbedResult:
+    """Embed up to `limit` pending articles and store their vectors.
 
     A bad vector (wrong size or non-finite values) is logged with its article id and
     skipped, so one bad item cannot stop the rest of the batch from being saved. If the
-    embedder returns the wrong number of vectors, they cannot be matched to articles, so
-    each article is embedded on its own instead.
+    embedder raises for the batch, or returns the wrong number of vectors (so they cannot
+    be matched to articles), each article is embedded on its own instead, and an error
+    for one article is logged and skipped too.
+
+    Every skipped article has a failed attempt recorded; after MAX_EMBED_ATTEMPTS the
+    store stops returning it as pending, so it cannot take a slot in every batch.
     """
     items = await store.pending_embeddings(embedder.version, limit)
     if not items:
-        return 0
-    vectors: list[list[float] | None] = list(await _embed(embedder, items))
-    if len(vectors) != len(items):
-        log.error(
-            "%s returned %d vectors for %d articles; embedding one at a time",
-            embedder.version, len(vectors), len(items),
+        return EmbedResult()
+    vectors: list[list[float] | None]
+    try:
+        vectors = list(await _embed(embedder, items))
+    except Exception:
+        log.exception(
+            "embedding %d articles with %s failed; embedding one at a time",
+            len(items), embedder.version,
         )  # fmt: skip
         vectors = []
-        for i in items:
-            one = await _embed(embedder, [i])
-            vectors.append(one[0] if len(one) == 1 else None)
+    if len(vectors) != len(items):
+        if vectors:
+            log.error(
+                "%s returned %d vectors for %d articles; embedding one at a time",
+                embedder.version, len(vectors), len(items),
+            )  # fmt: skip
+        vectors = [await _embed_one(embedder, i) for i in items]
     good: list[tuple[str, list[float]]] = []
+    failed: list[str] = []
     for i, v in zip(items, vectors, strict=True):
         if v is not None and _valid(v):
             good.append((i.id, v))
         else:
+            failed.append(i.id)
             log.error(
                 "skipping article %s: %s returned a bad vector (size %s, want %d)",
                 i.id, embedder.version, None if v is None else len(v), DIMENSIONS,
             )  # fmt: skip
     if good:
         await store.save_embeddings(embedder.version, good)
-    return len(good)
+    gave_up: list[str] = []
+    if failed:
+        gave_up = await store.record_embed_failures(failed, MAX_EMBED_ATTEMPTS)
+        for id_ in gave_up:
+            log.error(
+                "giving up on article %s: %d failed embed attempts with %s",
+                id_, MAX_EMBED_ATTEMPTS, embedder.version,
+            )  # fmt: skip
+    return EmbedResult(embedded=len(good), failed=len(failed), gave_up=len(gave_up))
