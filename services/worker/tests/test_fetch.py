@@ -10,6 +10,7 @@ import pytest
 
 from worker.fetch import (
     MAX_BACKOFF,
+    MAX_ERROR_LENGTH,
     FeedFetcher,
     FetchState,
     FetchStatus,
@@ -298,23 +299,25 @@ async def test_fetch_due_runs_a_bounded_number_of_fetches_at_once() -> None:
 class FailingStore(MemoryFetchStore):
     """Raises an unexpected (non-HTTP) error for one source, like a lost DB connection."""
 
-    def __init__(self, failing_id: str, method: str) -> None:
+    def __init__(
+        self, failing_id: str, method: str, message: str = "database connection lost"
+    ) -> None:
         super().__init__()
-        self.failing_id, self.method = failing_id, method
+        self.failing_id, self.method, self.message = failing_id, method, message
 
     async def add_items(self, items: Sequence[RawItem]) -> int:
         if self.method == "add_items" and any(i.source_id == self.failing_id for i in items):
-            raise RuntimeError("database connection lost")
+            raise RuntimeError(self.message)
         return await super().add_items(items)
 
     async def get_state(self, source_id: str) -> FetchState | None:
         if self.method == "get_state" and source_id == self.failing_id:
-            raise RuntimeError("database connection lost")
+            raise RuntimeError(self.message)
         return await super().get_state(source_id)
 
     async def save_state(self, source_id: str, state: FetchState) -> None:
         if self.method == "save_state" and source_id == self.failing_id:
-            raise RuntimeError("database connection lost")
+            raise RuntimeError(self.message)
         await super().save_state(source_id, state)
 
 
@@ -389,6 +392,26 @@ async def test_fetch_due_records_failure_of_a_new_source() -> None:
 
     assert results[0].status is FetchStatus.UNEXPECTED_ERROR
     assert store.states["tr"].consecutive_failures == 1
+
+
+async def test_unexpected_error_stores_type_and_a_redacted_truncated_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    dsn = "postgresql://worker:s3cr3t-pw@db.internal:5432/unbiased"
+    message = f"could not connect to {dsn}; parameters: " + "x" * 2000
+    store = FailingStore("tr", "add_items", message)
+    results = await make_fetcher(two_feeds(), store, [NOW]).fetch_due([TR])
+
+    last_error = results[0].state.last_error or ""
+    assert last_error.startswith("RuntimeError: could not connect to postgresql://***@db")
+    assert "s3cr3t-pw" not in last_error
+    assert dsn not in last_error
+    assert len(last_error) <= MAX_ERROR_LENGTH
+    assert last_error.endswith("…")
+    assert store.states["tr"].last_error == last_error
+    # The full traceback, message included, is still logged.
+    assert "Traceback" in caplog.text
+    assert message in caplog.text
 
 
 def test_max_concurrency_must_be_positive() -> None:
