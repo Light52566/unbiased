@@ -155,6 +155,19 @@ describe('data/sources', () => {
     assert.deepEqual(validateSources(sourcesDir), []);
   });
 
+  it('lists Euractiv under its new name, Rapporteur, owned by Mediahuis (#289)', () => {
+    const all = loadSourceLists(sourcesDir);
+    const hosts = all.map((s) => new URL(normaliseHomepage(s.homepage)).host);
+    assert.ok(!hosts.includes('www.euractiv.com'), 'euractiv.com is no longer a separate outlet');
+    const rapporteur = all.find((s) => s.name === 'Rapporteur');
+    assert.ok(rapporteur, 'be.yaml lists Rapporteur');
+    assert.equal(rapporteur.homepage, 'https://www.rapporteur.com/');
+    assert.equal(rapporteur.feed_url, 'https://www.rapporteur.com/feed/');
+    assert.equal(rapporteur.owner, 'Mediahuis');
+    assert.equal(rapporteur.country, 'BE');
+    assert.equal(rapporteur.language, 'en');
+  });
+
   it('schema.json matches the zod schema (run `pnpm --filter @unbiased/db sources:schema`)', () => {
     assert.deepEqual(JSON.parse(readFileSync(schemaPath, 'utf8')), sourceListJsonSchema());
   });
