@@ -13,6 +13,7 @@ from worker.jobs import (
     fetch_feeds,
     guarded_client,
     ping,
+    score_articles,
 )
 
 NOW = datetime(2026, 12, 9, 8, 0, tzinfo=UTC)
@@ -104,7 +105,9 @@ async def test_ping_job_returns_pong() -> None:
 
 def test_worker_settings_register_jobs() -> None:
     assert ping in WorkerSettings.functions
-    fetch, embed = WorkerSettings.cron_jobs
+    fetch, embed, score = WorkerSettings.cron_jobs
+    assert score.coroutine is score_articles
+    assert score.minute == set(range(3, 60, FETCH_EVERY_MINUTES))
     assert fetch.coroutine is fetch_feeds
     assert fetch.minute == set(range(0, 60, FETCH_EVERY_MINUTES))
     assert fetch.run_at_startup

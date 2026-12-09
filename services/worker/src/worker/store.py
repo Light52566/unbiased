@@ -13,10 +13,12 @@
   A failed embed bumps `embed_attempts`; at the limit `embed_failed_at` is set and the
   article is no longer pending. To retry (e.g. after fixing the embedder) clear it and
   reset `embed_attempts` to 0 together: `PostgresEmbedStore.retry_embeds`.
+- `article_scores`: one row per article, axis and `scorer_version`. Rows are only
+  inserted (`ON CONFLICT DO NOTHING`), so a new version never overwrites an old one.
 """
 
-from collections.abc import Sequence
-from datetime import timedelta
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timedelta
 
 from psycopg import AsyncConnection, errors
 from psycopg.rows import TupleRow
@@ -26,6 +28,9 @@ from psycopg_pool import AsyncConnectionPool
 from worker.embed import EmbedItem
 from worker.extract import Article, summary_hash
 from worker.fetch import FetchState, FetchStatus, RawItem, SkippedSitemap, Source
+from worker.prior import PriorRating, SourceContext
+from worker.score_step import PendingArticle
+from worker.scoring import AXIS_IDS, AxisId, ScoreResult
 
 Pool = AsyncConnectionPool[AsyncConnection[TupleRow]]
 
@@ -367,3 +372,71 @@ class PostgresEmbedStore:
             )
             rows = await cur.fetchall()
         return [(id_, float(similarity)) for id_, similarity in rows]
+
+
+def _rating(entry: object) -> PriorRating | None:
+    if not isinstance(entry, dict) or not entry.get("rater") or not entry.get("label"):
+        return None
+    axis = entry.get("axis")
+    return PriorRating(entry["rater"], entry["label"], axis if axis in AXIS_IDS else None)
+
+
+class PostgresScoreStore:
+    """`worker.score_step.ScoreStore` on `article_scores` (insert only, never update)."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def pending_scores(
+        self, blend_versions: Mapping[AxisId, str], *, fetched_after: datetime, limit: int
+    ) -> list[PendingArticle]:
+        axes, versions = zip(*blend_versions.items(), strict=True)
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT a.id::text, a.title, a.summary, a.text, a.language, a.country,"
+                " s.country, s.language, s.kind, s.prior_ratings, m.axes"
+                " FROM articles a JOIN sources s ON s.id = a.source_id,"
+                " LATERAL (SELECT array_agg(v.axis ORDER BY v.ord) AS axes"
+                "  FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY v(axis, version, ord)"
+                "  WHERE NOT EXISTS (SELECT 1 FROM article_scores x WHERE x.article_id = a.id"
+                "   AND x.axis_id = v.axis AND x.scorer_version = v.version)) m"
+                " WHERE a.fetched_at > %s AND m.axes IS NOT NULL"
+                " ORDER BY a.fetched_at, a.id LIMIT %s",
+                (list(axes), list(versions), fetched_after, limit),
+            )
+            rows = await cur.fetchall()
+        pending = []
+        for id_, title, summary, text, language, country, *src, ratings, missing in rows:
+            s_country, s_language, kind = src
+            source = SourceContext(
+                country=s_country,
+                language=s_language,
+                kind=kind,
+                prior_ratings=tuple(r for e in ratings if (r := _rating(e)) is not None),
+            )
+            pending.append(
+                PendingArticle(id_, title, summary, text, language, country, source, tuple(missing))
+            )
+        return pending
+
+    async def save_scores(self, article_id: str, results: Sequence[ScoreResult]) -> int:
+        rows = [
+            (
+                article_id,
+                r.axis,
+                r.scorer_version,
+                r.score,
+                r.confidence,
+                Jsonb([{"start": e.start, "end": e.end, "quote": e.quote} for e in r.evidence]),
+                r.calibrated,
+            )
+            for r in results
+        ]
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            await cur.executemany(
+                "INSERT INTO article_scores (article_id, axis_id, scorer_version, value,"
+                " confidence, evidence, calibrated) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (article_id, axis_id, scorer_version) DO NOTHING",
+                rows,
+            )
+            return max(cur.rowcount, 0)

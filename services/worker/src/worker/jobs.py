@@ -1,14 +1,14 @@
 """Background job runner (arq on Redis).
 
 Run with: `uv run arq worker.jobs.WorkerSettings`.
-Later pipeline jobs (score, cluster) are added here by later issues.
+Later pipeline jobs (cluster) are added here by later issues.
 """
 
 import asyncio
 import importlib.util
 import logging
 from dataclasses import asdict
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 
 import httpcore
@@ -17,12 +17,21 @@ from arq.connections import RedisSettings
 from arq.cron import CronJob, cron
 from psycopg_pool import AsyncConnectionPool
 
-from worker.config import get_settings
+from worker.config import Settings, get_settings
 from worker.embed import BgeM3Embedder, Embedder, EmbedResult, embed_pending
 from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
+from worker.llm_scorer import MemoryCache, build_llm_scorer
 from worker.netguard import GuardedTransport, Resolver, system_resolver
-from worker.store import PostgresArticleStore, PostgresEmbedStore, PostgresFetchStore
+from worker.prior import SourcePriorScorer
+from worker.score_step import score_pending
+from worker.scoring import ScorerRegistry
+from worker.store import (
+    PostgresArticleStore,
+    PostgresEmbedStore,
+    PostgresFetchStore,
+    PostgresScoreStore,
+)
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +43,8 @@ HTTP_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 EXTRACT_BATCH = 100
 #: Articles embedded per run; title + lead on CPU fits well inside the time limit.
 EMBED_BATCH = 128
+#: Articles scored per run: 3 axes each, 8 LLM calls at once, inside the time limit.
+SCORE_BATCH = 40
 #: A page that fails transiently is retried after 10, 20, 40 and 80 minutes; the
 #: fifth attempt gives up on the page and keeps the feed's title and summary.
 EXTRACT_RETRY_DELAY = timedelta(minutes=10)
@@ -116,6 +127,25 @@ async def embed_articles(ctx: dict[str, Any]) -> dict[str, int]:
     return asdict(await embed_pending(store, embedder, limit=EMBED_BATCH))
 
 
+async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
+    """Cron job: score new articles on every axis, blend the signals and store them."""
+    store = PostgresScoreStore(ctx["pool"])
+    result = await score_pending(
+        store, SourcePriorScorer(), ctx["scorers"], now=datetime.now(UTC), limit=SCORE_BATCH
+    )
+    return asdict(result)
+
+
+def build_scorers(settings: Settings) -> ScorerRegistry:
+    """Text scorers to run: the LLM rubric scorer only when an API key is set."""
+    registry = ScorerRegistry()
+    if settings.anthropic_api_key:
+        registry.enable(build_llm_scorer(settings, cache=MemoryCache()))
+    else:
+        log.warning("ANTHROPIC_API_KEY not set; scoring with the source prior only")
+    return registry
+
+
 def guarded_client(
     resolve: Resolver = system_resolver, *, backend: httpcore.AsyncNetworkBackend | None = None
 ) -> httpx.AsyncClient:
@@ -156,6 +186,8 @@ async def startup(ctx: dict[str, Any]) -> None:
         ctx["embedder"] = BgeM3Embedder()
     else:
         log.warning("sentence-transformers missing (uv group `embed`); articles stay unembedded")
+    # One registry for the life of the worker keeps the LLM response cache warm.
+    ctx["scorers"] = build_scorers(settings)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -178,6 +210,12 @@ class WorkerSettings:
             embed_articles,
             # Offset from fetch_feeds so its new articles are usually stored by then.
             minute=set(range(2, 60, FETCH_EVERY_MINUTES)),
+            timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
+        ),
+        cron(
+            score_articles,
+            # After fetch_feeds has extracted the run's new articles.
+            minute=set(range(3, 60, FETCH_EVERY_MINUTES)),
             timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
         ),
     ]
