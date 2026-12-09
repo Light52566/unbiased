@@ -76,14 +76,16 @@ services:
 
   # One-off: `docker compose --profile migrate run --rm migrate`. Runs on deploy, before
   # the new containers start, when the beta environment variable RUN_MIGRATIONS=true.
-  # The API image carries the @unbiased/db package (compiled) and its SQL migrations in /app/db.
+  # The API image carries the @unbiased/db package (compiled) and its SQL migrations in /app/db,
+  # and the curated source lists in /data/sources. After migrating it seeds the bias axes and
+  # curated sources (an idempotent upsert), so the worker has feeds to fetch.
   migrate:
     <<: *image_defaults
     env_file: .env
     image: ghcr.io/${IMAGE_OWNER:-light52566}/unbiased-api:${IMAGE_TAG:-main}
     profiles: [migrate]
     restart: "no"
-    command: ["node", "db/dist/migrate.js"]
+    command: ["sh", "-c", "node db/dist/migrate.js && node db/dist/seed.js"]
     environment:
       DATABASE_URL: postgres://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
     depends_on:

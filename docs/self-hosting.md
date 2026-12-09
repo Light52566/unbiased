@@ -143,7 +143,13 @@ create the tables, and leave it on. Before restarting the stack, each deploy the
 `docker compose --profile migrate run --rm migrate`, which runs `node db/dist/migrate.js`
 inside the new API image and applies only the migrations Postgres doesn't have yet.
 The migrations are idempotent, so running them when nothing changed is harmless.
-If a migration fails, the deploy stops and the old containers keep running.
+It then runs `node db/dist/seed.js`, which upserts the bias axes and the curated
+sources from `data/sources/` (shipped in the API image at `/data/sources`). Without it
+the `sources` table is empty, the worker has nothing to fetch and the feed says
+"No stories to show yet". The seed is idempotent too: it updates curated rows in place
+and never deletes articles. After the first deploy, stories appear once the worker's
+first fetch finishes.
+If a migration or the seed fails, the deploy stops and the old containers keep running.
 Turn it off only if you want to apply migrations by hand (run the same command in `BETA_DIR`).
 
 **One-off: normalise user-added source URLs (#250).** Sources added through

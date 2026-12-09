@@ -22,6 +22,10 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /repo/apps/api/dist ./dist
 # Migrations: `node db/dist/migrate.js` (the `migrate` service in infra/prod/compose.yml).
 COPY --from=build /db ./db
+# Curated source lists for `node db/dist/seed.js`. The seed resolves data/sources/ three
+# levels up from db/dist/ (as it does from packages/db/src/ in the repo), so /data/sources.
+# Guarded by packages/db/src/deploy-seed.test.ts.
+COPY --from=build /repo/data/sources /data/sources
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
