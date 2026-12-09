@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -23,6 +24,18 @@ NOW = datetime(2026, 12, 7, 20, 0, tzinfo=UTC)
 
 EN = Source(id="en", feed_url="https://news.example.com/rss.xml", country="US", language="en")
 TR = Source(id="tr", feed_url="https://haber.example.com.tr/atom.xml", country="TR", language="tr")
+
+#: Fake DNS: IP literals resolve to themselves, unlisted hosts to a public address.
+DNS = {"ic.example.com.tr": ["10.0.0.5"]}
+PUBLIC_IP = "93.184.216.34"
+
+
+async def fake_resolve(host: str, port: int) -> list[str]:
+    try:
+        return [str(ipaddress.ip_address(host.strip("[]")))]
+    except ValueError:
+        return DNS.get(host, [PUBLIC_IP])
+
 
 Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -70,7 +83,7 @@ def timeout(request: httpx.Request) -> httpx.Response:
 
 def make_fetcher(server: Server, store: MemoryFetchStore, clock: list[datetime]) -> FeedFetcher:
     client = httpx.AsyncClient(transport=httpx.MockTransport(server))
-    return FeedFetcher(client, store, clock=lambda: clock[0])
+    return FeedFetcher(client, store, clock=lambda: clock[0], resolve=fake_resolve)
 
 
 async def test_new_items_from_english_rss() -> None:
@@ -272,7 +285,9 @@ async def test_fetch_due_runs_a_bounded_number_of_fetches_at_once() -> None:
         return httpx.Response(200, content=body)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(slow_feed))
-    fetcher = FeedFetcher(client, MemoryFetchStore(), clock=lambda: NOW, max_concurrency=3)
+    fetcher = FeedFetcher(
+        client, MemoryFetchStore(), clock=lambda: NOW, max_concurrency=3, resolve=fake_resolve
+    )
     results = await fetcher.fetch_due(sources)
 
     assert [r.source_id for r in results] == [s.id for s in sources]
@@ -469,7 +484,8 @@ async def test_feed_redirect_to_origin_that_disallows_the_bot_is_blocked(
         transport=httpx.MockTransport(server), follow_redirects=follow_redirects
     )
     store = MemoryFetchStore()
-    result = await FeedFetcher(client, store, clock=lambda: NOW).fetch_source(TR_HTTP)
+    fetcher = FeedFetcher(client, store, clock=lambda: NOW, resolve=fake_resolve)
+    result = await fetcher.fetch_source(TR_HTTP)
 
     assert result.status is FetchStatus.BLOCKED_BY_ROBOTS
     assert target not in [str(r.url) for r in server.requests]
@@ -629,3 +645,60 @@ async def test_feed_redirect_without_location_is_an_error(source: Source) -> Non
     assert result.state.last_http_status == 302
     assert result.state.last_error == "HTTP 302"
     assert [str(r.url) for r in server.feed_requests()] == [source.feed_url]
+
+
+METADATA = "http://169.254.169.254/latest/meta-data/"
+
+
+@pytest.mark.parametrize(
+    "target", [METADATA, "http://ic.example.com.tr/atom.xml", "http://[::ffff:10.0.0.1]/rss"]
+)
+async def test_turkish_feed_redirect_to_a_private_address_is_not_requested(target: str) -> None:
+    server = Server({TR_HTTP.feed_url: redirect(target), target: feed("tr_atom.xml")})
+    store = MemoryFetchStore()
+    result = await make_fetcher(server, store, [NOW]).fetch_source(TR_HTTP)
+
+    assert result.status is FetchStatus.NETWORK_ERROR
+    assert result.state.last_error is not None
+    assert result.state.last_error.startswith("blocked: ")
+    assert result.state.consecutive_failures == 1
+    assert (result.new_items, result.moved_to) == (0, None)
+    # Neither the target nor its robots.txt is contacted.
+    target_host = httpx.URL(target).host
+    assert all(r.url.host != target_host for r in server.requests)
+    assert store.items == {}
+
+
+async def test_feed_on_a_private_address_is_not_requested() -> None:
+    source = replace(TR, feed_url="https://ic.example.com.tr/atom.xml")
+    server = Server({source.feed_url: feed("tr_atom.xml")})
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(source)
+
+    assert result.status is FetchStatus.NETWORK_ERROR
+    assert server.requests == []
+
+
+async def test_robots_redirect_to_a_private_address_blocks_the_turkish_feed() -> None:
+    server = Server(
+        {
+            "https://haber.example.com.tr/robots.txt": redirect(METADATA + "robots.txt"),
+            METADATA + "robots.txt": robots("User-agent: *\nAllow: /\n"),
+            TR.feed_url: feed("tr_atom.xml"),
+        }
+    )
+    result = await make_fetcher(server, MemoryFetchStore(), [NOW]).fetch_source(TR)
+
+    assert result.status is FetchStatus.ROBOTS_UNAVAILABLE
+    assert result.state.last_error is not None
+    assert "169.254.169.254" in result.state.last_error
+    assert all(r.url.host != "169.254.169.254" for r in server.requests)
+    assert server.feed_requests() == []
+
+
+async def test_allowed_is_false_when_robots_redirects_to_a_private_address() -> None:
+    # Extractor asks `allowed` about article hosts: their robots.txt is guarded too.
+    server = Server({"https://haber.example.com.tr/robots.txt": redirect(METADATA + "robots.txt")})
+    fetcher = make_fetcher(server, MemoryFetchStore(), [NOW])
+
+    assert not await fetcher.allowed("https://haber.example.com.tr/ekonomi/butce")
+    assert all(r.url.host != "169.254.169.254" for r in server.requests)
