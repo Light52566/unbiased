@@ -58,7 +58,8 @@ class ScoreStore(Protocol):
         self, blend_versions: Mapping[AxisId, str], *, fetched_after: datetime, limit: int
     ) -> list[PendingArticle]:
         """Articles fetched after `fetched_after` missing the blended row of
-        `blend_versions[axis]` on some axis, oldest first, with those axes."""
+        `blend_versions[axis]` on some axis, with those axes. Newest first, so
+        articles that keep failing cannot fill every batch and block fresh ones."""
         ...
 
     async def save_scores(self, article_id: str, results: Sequence[ScoreResult]) -> int:

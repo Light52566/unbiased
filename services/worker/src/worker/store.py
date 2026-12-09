@@ -401,7 +401,7 @@ class PostgresScoreStore:
                 "  WHERE NOT EXISTS (SELECT 1 FROM article_scores x WHERE x.article_id = a.id"
                 "   AND x.axis_id = v.axis AND x.scorer_version = v.version)) m"
                 " WHERE a.fetched_at > %s AND m.axes IS NOT NULL"
-                " ORDER BY a.fetched_at, a.id LIMIT %s",
+                " ORDER BY a.fetched_at DESC, a.id LIMIT %s",
                 (list(axes), list(versions), fetched_after, limit),
             )
             rows = await cur.fetchall()

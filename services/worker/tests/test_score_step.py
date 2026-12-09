@@ -42,6 +42,8 @@ FIRST_SENTENCE = f"{TR_TITLE}\n\n{TR_TEXT[: TR_TEXT.index('.') + 1]}"
 
 
 class MemoryScoreStore:
+    """Keeps `articles` in fetch order (oldest first) and hands them out newest first."""
+
     def __init__(self, articles: Sequence[PendingArticle]) -> None:
         self.articles = list(articles)
         self.rows: dict[tuple[str, str, str], ScoreResult] = {}
@@ -50,7 +52,7 @@ class MemoryScoreStore:
         self, blend_versions: Mapping[AxisId, str], *, fetched_after: datetime, limit: int
     ) -> list[PendingArticle]:
         pending = []
-        for a in self.articles:
+        for a in reversed(self.articles):
             missing = tuple(
                 axis for axis, v in blend_versions.items() if (a.id, axis, v) not in self.rows
             )
@@ -68,8 +70,18 @@ class MemoryScoreStore:
         return new
 
 
-def tr_article(id_: str = "tr-1") -> PendingArticle:
-    return PendingArticle(id_, TR_TITLE, None, TR_TEXT, "tr", "TR", TR_SOURCE, AXIS_IDS)
+def tr_article(id_: str = "tr-1", title: str = TR_TITLE) -> PendingArticle:
+    return PendingArticle(id_, title, None, TR_TEXT, "tr", "TR", TR_SOURCE, AXIS_IDS)
+
+
+#: Title of an article the fake LLM never answers usably.
+BROKEN_TITLE = "Bozuk haber"
+
+
+def fail_broken_reply(request: dict[str, Any]) -> str:
+    if BROKEN_TITLE in request["messages"][0]["content"]:
+        return "not json"
+    return json.dumps({"score": 0.1, "confidence": 0.5, "evidence": [], "rationale": "."})
 
 
 def llm_registry(client: FakeClient | None = None) -> ScorerRegistry:
@@ -173,6 +185,17 @@ async def test_failed_axis_is_left_for_a_later_run() -> None:
     assert [a.axes for a in pending] == [("economic",)]
 
 
+async def test_failing_articles_cannot_block_new_ones() -> None:
+    # More permanently failing articles than one batch holds, then a fresh one.
+    broken = [tr_article(f"broken-{i}", BROKEN_TITLE) for i in range(3)]
+    store = MemoryScoreStore([*broken, tr_article("fresh")])
+    registry = llm_registry(FakeClient(fail_broken_reply))
+    for _ in range(2):
+        await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=2)
+    versions = blend_versions(SourcePriorScorer(), registry)
+    assert all(("fresh", axis, versions[axis]) in store.rows for axis in AXIS_IDS)
+
+
 def test_llm_scorer_skipped_without_api_key() -> None:
     assert build_scorers(Settings(anthropic_api_key=None)).enabled("economic") == []
 
@@ -180,7 +203,9 @@ def test_llm_scorer_skipped_without_api_key() -> None:
 # Postgres
 
 
-async def add_tr_article(pool: AsyncConnectionPool[Any], fetched_at: datetime) -> str:
+async def add_tr_article(
+    pool: AsyncConnectionPool[Any], fetched_at: datetime, title: str = TR_TITLE
+) -> str:
     source_id, article_id = str(uuid.uuid4()), str(uuid.uuid4())
     async with pool.connection() as conn:
         for axis in AXIS_IDS:
@@ -199,7 +224,7 @@ async def add_tr_article(pool: AsyncConnectionPool[Any], fetched_at: datetime) -
             "INSERT INTO articles (id, source_id, url, title, text, language, country,"
             " published_at, fetched_at, content_hash) VALUES (%s, %s, %s, %s, %s, 'tr', 'TR',"
             " %s, %s, %s)",
-            (article_id, source_id, f"https://{article_id}.example.com.tr/", TR_TITLE, TR_TEXT,
+            (article_id, source_id, f"https://{article_id}.example.com.tr/", title, TR_TEXT,
              fetched_at, fetched_at, article_id),
         )  # fmt: skip
     return article_id
@@ -233,3 +258,19 @@ async def test_postgres_store_never_overwrites(pg_pool: AsyncConnectionPool[Any]
     blended = by_version[blend_versions(prior, llm_registry())["economic"]]
     assert blended[2] == [{"start": 0, "end": len(FIRST_SENTENCE), "quote": FIRST_SENTENCE}]
     assert not any(r[4] for r in rows)
+
+
+async def test_postgres_pending_is_newest_first(pg_pool: AsyncConnectionPool[Any]) -> None:
+    store = PostgresScoreStore(pg_pool)
+    for i in range(3):
+        await add_tr_article(pg_pool, NOW - timedelta(hours=10 - i), BROKEN_TITLE)
+    fresh = await add_tr_article(pg_pool, NOW - timedelta(minutes=5))
+    registry = llm_registry(FakeClient(fail_broken_reply))
+    prior = SourcePriorScorer()
+    for _ in range(2):
+        await score_pending(store, prior, registry, now=NOW, limit=2)
+    pending = await store.pending_scores(
+        blend_versions(prior, registry), fetched_after=NOW - timedelta(days=2), limit=10
+    )
+    assert fresh not in {a.id for a in pending}
+    assert len(pending) == 3
