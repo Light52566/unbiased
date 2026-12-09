@@ -15,8 +15,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://unbiased:unbiased@localhost:5432/unbiased"
     #: Feeds fetched at once by the fetch job (also the size of its DB pool).
     fetch_concurrency: int = Field(default=8, ge=1, le=64)
-    #: Anthropic API key (the SDK reads it from the env too); empty = POST /score answers 503.
-    anthropic_api_key: str = ""
+    #: Anthropic API key (the SDK reads it from the env too). Empty = the score_articles
+    #: job blends the source prior only and POST /score answers 503.
+    anthropic_api_key: str | None = Field(default=None, repr=False)
     #: Claude model used by the LLM rubric scorer (part of its scorer_version).
     llm_model: str = "claude-sonnet-5-5"
     #: USD per million tokens, only used to log the cost of each LLM call.

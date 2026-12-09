@@ -1,0 +1,138 @@
+"""Score step: score new articles on every axis and blend the signals (#32).
+
+For each pending article and axis it runs the source prior and every text scorer enabled
+on that axis, then blends them by inverse variance (`worker.blend`). It stores one row per
+component `scorer_version` plus one blended row whose version names the component set.
+Rows are only ever inserted, never updated, so re-running or changing a scorer adds new
+versions next to the old ones.
+
+An axis whose text scorer fails is left unblended and retried on a later run.
+"""
+
+import asyncio
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import Protocol
+
+from worker.blend import blend, blend_version
+from worker.prior import SourceContext, SourcePriorScorer
+from worker.scoring import AXIS_IDS, AxisId, ScoreResult, ScorerRegistry, check_score
+
+log = logging.getLogger(__name__)
+
+#: (country, language) pairs with a labelled evaluation set. Only scores for these are
+#: marked calibrated; there are none yet, so every score is uncalibrated.
+LABELLED_SETS: frozenset[tuple[str, str]] = frozenset()
+#: Only articles fetched this recently are scored, so a new scorer version rescores new
+#: coverage rather than the whole archive.
+SCORE_WINDOW = timedelta(days=2)
+
+
+def is_calibrated(country: str, language: str) -> bool:
+    return (country.upper(), language.lower()) in LABELLED_SETS
+
+
+@dataclass(frozen=True)
+class PendingArticle:
+    id: str
+    title: str
+    summary: str | None
+    text: str | None
+    language: str
+    country: str
+    source: SourceContext
+    #: Axes still missing their blended row.
+    axes: tuple[AxisId, ...]
+
+
+def score_text(article: PendingArticle) -> str:
+    """What the text scorers read: the title, then the body (or the summary without one)."""
+    body = article.text or article.summary or ""
+    return f"{article.title.strip()}\n\n{body.strip()}".strip()
+
+
+class ScoreStore(Protocol):
+    async def pending_scores(
+        self, blend_versions: Mapping[AxisId, str], *, fetched_after: datetime, limit: int
+    ) -> list[PendingArticle]:
+        """Articles fetched after `fetched_after` missing the blended row of
+        `blend_versions[axis]` on some axis, with those axes. Newest first, so
+        articles that keep failing cannot fill every batch and block fresh ones."""
+        ...
+
+    async def save_scores(self, article_id: str, results: Sequence[ScoreResult]) -> int:
+        """Insert rows that are not stored yet; return how many were new. Never updates."""
+        ...
+
+
+@dataclass(frozen=True)
+class ScoreRunResult:
+    articles: int = 0
+    #: Blended (article, axis) rows stored.
+    scored: int = 0
+    #: (article, axis) pairs left for a later run because a scorer failed.
+    failed: int = 0
+
+
+def blend_versions(prior: SourcePriorScorer, registry: ScorerRegistry) -> dict[AxisId, str]:
+    return {
+        axis: blend_version([prior.version, *(s.version for s in registry.enabled(axis))])
+        for axis in AXIS_IDS
+    }
+
+
+async def score_pending(
+    store: ScoreStore,
+    prior: SourcePriorScorer,
+    registry: ScorerRegistry,
+    *,
+    now: datetime,
+    limit: int,
+    concurrency: int = 8,
+) -> ScoreRunResult:
+    versions = blend_versions(prior, registry)
+    articles = await store.pending_scores(versions, fetched_after=now - SCORE_WINDOW, limit=limit)
+    gate = asyncio.Semaphore(concurrency)
+
+    async def run(article: PendingArticle, axis: AxisId) -> list[ScoreResult] | None:
+        text = score_text(article)
+        calibrated = is_calibrated(article.country, article.language)
+        results = [prior.prior(article.source, axis=axis, article_kind="news", now=now)]
+        for scorer in registry.enabled(axis):
+            try:
+                async with gate:
+                    r = await scorer.score(
+                        text, language=article.language, country=article.country, axis=axis
+                    )
+                check_score(r, text=text, axis=axis, scorer_version=scorer.version)
+            except Exception:
+                log.exception("scoring article %s on %s with %s failed", article.id, axis,
+                              scorer.version)  # fmt: skip
+                return None
+            results.append(r)
+        # A component is calibrated only where a labelled set exists for the article.
+        results = [replace(r, calibrated=r.calibrated and calibrated) for r in results]
+        b = blend([(r.score, r.confidence) for r in results])
+        spans = {s.start: s for r in results for s in r.evidence}
+        blended = ScoreResult(
+            axis,
+            b.score,
+            b.confidence,
+            tuple(spans[k] for k in sorted(spans)),
+            versions[axis],
+            calibrated=calibrated and all(r.calibrated for r in results),
+        )
+        return [*results, blended]
+
+    jobs = [(a, axis) for a in articles for axis in a.axes]
+    outcomes = await asyncio.gather(*(run(a, axis) for a, axis in jobs))
+    by_article: dict[str, list[ScoreResult]] = {}
+    for (article, _), rows in zip(jobs, outcomes, strict=True):
+        if rows is not None:
+            by_article.setdefault(article.id, []).extend(rows)
+    for article_id, rows in by_article.items():
+        await store.save_scores(article_id, rows)
+    scored = sum(rows is not None for rows in outcomes)
+    return ScoreRunResult(articles=len(articles), scored=scored, failed=len(jobs) - scored)
