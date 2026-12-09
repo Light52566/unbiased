@@ -193,6 +193,13 @@ docker compose --env-file .env --env-file .deploy.env up -d   # restart the depl
 IMAGE_TAG=<older-sha> docker compose up -d                       # roll back to an earlier build
 ```
 
+The `jobs` service runs the arq job runner (`arq worker.jobs.WorkerSettings`) from the
+worker image. It fetches the feeds every few minutes (and once at startup), then embeds
+the new articles; the `worker` service only serves the HTTP API on :8000. If the feed
+stays empty after a deploy, check `docker compose logs jobs`. The job runner serves no
+HTTP, so its health check is off and `docker compose ps` shows it without a health status.
+It shares the `hf-cache` volume with `worker`, so BGE-M3 downloads once.
+
 `.deploy.env` records the build the last deploy started. A plain `docker compose up -d`
 uses the `:main` images, which are the latest merge.
 
