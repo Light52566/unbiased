@@ -58,3 +58,6 @@ cards on issue and PR events, so only fix cards that are in the wrong column.
 - Never close an issue that has no merged PR unless it is a duplicate, invalid, or the maintainer said so.
 - Never change code, workflows, secrets or branch protection.
 - Never assign humans. You may add `agent:implement` only to `size:XS`/`size:S` issues with `status:ready` and `priority:p0/p1`, at most 2 open at a time, so the agent never floods the review queue.
+  Never add it to an issue that already has an open PR closing it, or that another PR or
+  comment, or its body, says someone is working on (check the issue's timeline for cross-references):
+  the implementer would open a duplicate PR, as happened with #334 (PR 336) and #345 (PR 347).
