@@ -19,6 +19,7 @@ import httpx
 import yaml
 
 from worker.fetch import FeedFetcher, FetchStatus, MemoryFetchStore, Source
+from worker.netguard import Resolver, system_resolver
 
 HTTP_TIMEOUT = httpx.Timeout(20.0, connect=10.0)
 
@@ -42,7 +43,9 @@ def load_sources(path: Path) -> list[dict[str, object]]:
 
 
 async def check_feeds(
-    entries: list[dict[str, object]], client: httpx.AsyncClient
+    entries: list[dict[str, object]],
+    client: httpx.AsyncClient,
+    resolve: Resolver = system_resolver,
 ) -> list[FeedCheck]:
     """Fetch every entry's feed once; entries with `feed_url: null` are skipped."""
     sources = [
@@ -55,7 +58,7 @@ async def check_feeds(
         for i, e in enumerate(entries)
         if e.get("feed_url")
     ]
-    fetcher = FeedFetcher(client, MemoryFetchStore())
+    fetcher = FeedFetcher(client, MemoryFetchStore(), resolve=resolve)
     results = {r.source_id: r for r in await fetcher.fetch_due(sources)}
     checks = []
     for i, e in enumerate(entries):

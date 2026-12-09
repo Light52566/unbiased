@@ -299,6 +299,10 @@ class Extractor:
                 response = await self.client.get(
                     url, headers={"User-Agent": self.user_agent}, follow_redirects=False
                 )
+            except BlockedURL as exc:
+                # The connection-time check (GuardedTransport) saw a different answer.
+                log.warning("not fetching %s: %s", url, exc)
+                return None
             except httpx.TransportError as exc:
                 raise PageFetchError(f"{type(exc).__name__} fetching {url}") from exc
             except httpx.HTTPError:

@@ -30,10 +30,16 @@ export type RateLimitMiddleware = MiddlewareHandler & {
  * At most `maxKeys` clients are tracked. When full, expired windows are
  * dropped first; if all are still live, the oldest window is evicted (that
  * client gets a fresh budget on its next request).
+ *
+ * Eviction caveat: a client that rotates keys (e.g. spoofed addresses) can
+ * push other clients' windows out and so reset their budgets. The real fix is
+ * shared state in Redis (#60) or a trustworthy client IP (#157).
  */
 export function rateLimit(options: RateLimitOptions): RateLimitMiddleware {
   const now = options.now ?? Date.now;
-  const maxKeys = options.maxKeys ?? MAX_KEYS;
+  // At least 1: the current client is always tracked, so a cap of 0 or less
+  // could never be met.
+  const maxKeys = Math.max(1, options.maxKeys ?? MAX_KEYS);
   // Insertion order == window start order (entries are re-inserted on reset),
   // so the first entry is always the oldest window.
   const windows = new Map<string, { count: number; resetAt: number }>();
@@ -44,6 +50,9 @@ export function rateLimit(options: RateLimitOptions): RateLimitMiddleware {
     let entry = windows.get(key);
     if (!entry || entry.resetAt <= t) {
       windows.delete(key);
+      // The early `break` relies on map order == window start order, which
+      // holds only while every window has the same `windowMs`. Per-key window
+      // lengths would need a full scan (or a heap) here.
       for (const [k, w] of windows) {
         if (w.resetAt > t && windows.size < maxKeys) break;
         windows.delete(k); // Expired, or the oldest live window when full.

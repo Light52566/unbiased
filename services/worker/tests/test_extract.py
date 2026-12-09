@@ -511,7 +511,7 @@ async def test_cross_host_redirect_reads_the_target_hosts_robots_txt() -> None:
         return serve(request)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    fetcher = FeedFetcher(client, MemoryFetchStore())
+    fetcher = FeedFetcher(client, MemoryFetchStore(), resolve=fake_resolve)
     extractor = Extractor(
         client, MemoryArticleStore(), allowed=fetcher.allowed, resolve=fake_resolve
     )

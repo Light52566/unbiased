@@ -100,6 +100,17 @@ describe('rateLimit key cap', () => {
     expect((await hit('istanbul-ı')).status).toBe(200);
     expect((await hit('izmir-ğ')).status).toBe(429); // Newer windows are kept.
   });
+
+  it.each([0, -3])('treats maxKeys %i as a cap of 1', async (maxKeys) => {
+    const { limiter, hit } = make(maxKeys);
+    expect((await hit('a')).status).toBe(200);
+    expect(limiter.size()).toBe(1);
+    expect((await hit('a')).status).toBe(429); // The one tracked window is kept.
+    expect((await hit('b')).status).toBe(200); // Evicts 'a'.
+    expect(limiter.size()).toBe(1);
+    expect((await hit('a')).status).toBe(200); // 'a' got a fresh budget.
+    expect(limiter.size()).toBe(1);
+  });
 });
 
 describe('clientAddress', () => {

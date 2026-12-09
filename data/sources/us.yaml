@@ -9,7 +9,7 @@ sources:
   - name: HuffPost
     homepage: https://www.huffpost.com/
     # The front-page feed answers 200 with no items; the politics section feed has them.
-    feed_url: https://www.huffpost.com/section/politics/feed
+    feed_url: https://chaski.huffpost.com/us/auto/vertical/politics
     kind: digital
     country: US
     language: en
@@ -104,7 +104,7 @@ sources:
 
   - name: The Hill
     homepage: https://thehill.com/
-    feed_url: https://thehill.com/feed/
+    feed_url: https://thehill.com/feed/?feed=partnerfeed-news-feed&format=rss
     kind: digital
     country: US
     language: en
@@ -137,7 +137,7 @@ sources:
 
   - name: Washington Examiner
     homepage: https://www.washingtonexaminer.com/
-    feed_url: https://www.washingtonexaminer.com/feed
+    feed_url: https://www.washingtonexaminer.com/feed/
     kind: magazine
     country: US
     language: en

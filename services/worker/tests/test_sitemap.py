@@ -142,13 +142,14 @@ async def test_child_disallowed_by_robots_is_skipped() -> None:
     assert CHILD_100 not in {str(r.url) for r in server.requests}
 
 
-async def test_children_on_private_addresses_are_never_requested() -> None:
+async def test_index_and_children_on_private_addresses_are_never_requested() -> None:
+    # Children share the index's host, and every hop is checked, the index's too.
     server, store = index_server(), MemoryFetchStore()
     result = await fetcher(server, store, resolve=private).fetch_source(WIRE)
 
-    assert result.status is FetchStatus.PARSE_ERROR
+    assert result.status is FetchStatus.NETWORK_ERROR
     assert "non-public address" in (result.state.last_error or "")
-    assert {str(r.url) for r in server.feed_requests()} == {WIRE.feed_url}
+    assert server.requests == []
     assert store.items == {}
 
 

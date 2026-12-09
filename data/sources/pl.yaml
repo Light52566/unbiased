@@ -49,6 +49,8 @@ sources:
   # ── National-conservative / right ─────────────────────────────────────────────────
   - name: wPolityce
     homepage: https://wpolityce.pl/
+    # HTTP 403 from a GitHub-hosted runner (Check feeds run 48181513261). Likely bot
+    # blocking of cloud IPs rather than a dead feed, so the URL is kept (#245).
     feed_url: https://wpolityce.pl/rss
     kind: digital
     country: PL
@@ -56,6 +58,8 @@ sources:
     owner: Fratria
   - name: Do Rzeczy
     homepage: https://dorzeczy.pl/
+    # HTTP 403 from a GitHub-hosted runner (Check feeds run 48181513261). Likely bot
+    # blocking of cloud IPs rather than a dead feed, so the URL is kept (#245).
     feed_url: https://dorzeczy.pl/feed/
     kind: magazine
     country: PL

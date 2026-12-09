@@ -34,7 +34,7 @@ sources:
   # ── Centre / public service ───────────────────────────────────────────────────────
   - name: tagesschau
     homepage: https://www.tagesschau.de/
-    feed_url: https://www.tagesschau.de/xml/rss2/
+    feed_url: https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml
     kind: public_broadcaster
     country: DE
     language: de

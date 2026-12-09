@@ -96,7 +96,7 @@ async def public_resolve(host: str, port: int) -> list[str]:
 
 def job_context(backend: Backend, handle: Any) -> tuple[dict[str, Any], FeedFetcher]:
     client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-    fetcher = FeedFetcher(client, backend.store, clock=lambda: NOW)
+    fetcher = FeedFetcher(client, backend.store, clock=lambda: NOW, resolve=public_resolve)
     extractor = Extractor(client, backend.articles, allowed=fetcher.allowed, resolve=public_resolve)
     return {"fetcher": fetcher, "extractor": extractor}, fetcher
 
@@ -185,7 +185,7 @@ async def test_refetch_stores_no_duplicates(backend: Backend) -> None:
     client = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda r: httpx.Response(200, content=body))
     )
-    fetcher = FeedFetcher(client, backend.store, clock=lambda: NOW)
+    fetcher = FeedFetcher(client, backend.store, clock=lambda: NOW, resolve=public_resolve)
 
     first = await fetcher.fetch_source(source)
     second = await fetcher.fetch_source(source)
