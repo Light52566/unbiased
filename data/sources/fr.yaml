@@ -58,10 +58,10 @@ sources:
   # ── Centre-right / right ──────────────────────────────────────────────────────────
   - name: Le Point
     homepage: https://www.lepoint.fr/
-    # https://www.lepoint.fr/rss.xml answers HTTP 404 (Check feeds run 48181513261).
-    # No current feed address is known with confidence, so the worker skips Le Point
-    # until someone finds it (#245).
-    feed_url: null
+    # /rss.xml answers 404 and the /24h-infos/ and /politique/ RSS feeds answer 403
+    # to GitHub runners. The news sitemap below returns items (Check feeds run
+    # 48294816731, #260); /sitemap-news.xml redirects to it.
+    feed_url: https://www.lepoint.fr/arc/outboundfeeds/sitemap-news.xml
     kind: magazine
     country: FR
     language: fr

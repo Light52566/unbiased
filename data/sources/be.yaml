@@ -33,9 +33,10 @@ sources:
     owner: EUobserver
   - name: The Brussels Times
     homepage: https://www.brusselstimes.com/
-    # https://www.brusselstimes.com/feed answers HTML, not a feed (Check feeds run
-    # 48181513261). No current feed address is known with confidence, so the worker
-    # skips The Brussels Times (#245).
+    # No feed found (#260). From GitHub runners (Check feeds runs 48294474320,
+    # 48294816731, 48294999512): /rss, /feed/, /feeds/rss, /rss/news and
+    # /belgium/feed answer HTML; /rss.xml, /sitemap.xml and the usual news sitemap
+    # paths answer 404.
     feed_url: null
     kind: digital
     country: BE
