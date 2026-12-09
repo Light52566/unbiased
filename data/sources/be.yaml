@@ -34,9 +34,8 @@ sources:
   - name: The Brussels Times
     homepage: https://www.brusselstimes.com/
     # https://www.brusselstimes.com/feed answers HTML, not a feed (Check feeds run
-    # 48181513261). No current feed address is known with confidence, so the worker
-    # skips The Brussels Times (#245).
-    feed_url: null
+    # 48181513261, #245). Trying the site's /rss path below instead (#260).
+    feed_url: https://www.brusselstimes.com/rss
     kind: digital
     country: BE
     language: en

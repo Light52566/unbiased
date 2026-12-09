@@ -174,6 +174,28 @@ describe('data/sources', () => {
     assert.equal(rapporteur.language, 'en');
   });
 
+  // #245 set these to null because their old feeds were dead or not feeds; #260 gives
+  // each a feed again, so the worker ingests Belgium, France and Italy in full.
+  it('lists a feed for every source #245 dropped (#260)', () => {
+    const byName = new Map(loadSourceLists(sourcesDir).map((s) => [s.name, s]));
+    const expected: Record<string, string> = {
+      'The Brussels Times': 'https://www.brusselstimes.com/rss',
+      'Le Point': 'https://www.lepoint.fr/24h-infos/rss.xml',
+      'il Giornale': 'https://www.ilgiornale.it/feed/rss',
+      // Euractiv's feed redirected to rapporteur.com; #289 relisted it as Rapporteur.
+      Rapporteur: 'https://www.rapporteur.com/feed/',
+    };
+    for (const [name, feed] of Object.entries(expected)) {
+      assert.equal(byName.get(name)?.feed_url, feed, name);
+    }
+  });
+
+  it('keeps the feeds that only answer 403 to cloud IPs (#245, #260)', () => {
+    const byName = new Map(loadSourceLists(sourcesDir).map((s) => [s.name, s]));
+    assert.equal(byName.get('wPolityce')?.feed_url, 'https://wpolityce.pl/rss');
+    assert.equal(byName.get('Do Rzeczy')?.feed_url, 'https://dorzeczy.pl/feed/');
+  });
+
   it('schema.json matches the zod schema (run `pnpm --filter @unbiased/db sources:schema`)', () => {
     assert.deepEqual(JSON.parse(readFileSync(schemaPath, 'utf8')), sourceListJsonSchema());
   });
