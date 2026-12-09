@@ -73,8 +73,10 @@ MAX_BODY_BYTES = 10 * 1024 * 1024
 _WIRE_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
 #: Longest `last_error` stored for an unexpected error; the full traceback is only logged.
 MAX_ERROR_LENGTH = 200
-#: The user:password part of a URL or DSN (`scheme://user:pw@host`).
-_URL_CREDENTIALS = re.compile(r"(?<=://)[^\s/@]+@")
+#: The user:password part of a URL or DSN (`scheme://user:pw@host`). Greedy up to the
+#: last `@` before the next `/` or whitespace, so an unencoded `@` in the password is
+#: covered too; over-redacting prose is the safer failure.
+_URL_CREDENTIALS = re.compile(r"(?<=://)[^\s/]+@")
 
 
 def _error_summary(error: Exception) -> str:

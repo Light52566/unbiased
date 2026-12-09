@@ -18,6 +18,7 @@ from worker.fetch import (
     RawItem,
     RobotsUnreachable,
     Source,
+    _error_summary,
     backoff,
 )
 
@@ -449,6 +450,15 @@ async def test_unexpected_error_stores_type_and_a_redacted_truncated_message(
     # The full traceback, message included, is still logged.
     assert "Traceback" in caplog.text
     assert message in caplog.text
+
+
+def test_error_summary_redacts_a_password_containing_at() -> None:
+    error = RuntimeError("could not connect to postgresql://u:p@ss@host/db; retrying")
+    summary = _error_summary(error)
+
+    assert summary == "RuntimeError: could not connect to postgresql://***@host/db; retrying"
+    assert "p@ss" not in summary
+    assert "ss@" not in summary
 
 
 def test_max_concurrency_must_be_positive() -> None:
