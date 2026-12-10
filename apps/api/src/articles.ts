@@ -9,7 +9,7 @@ import {
   type EvidenceSpan,
 } from '@unbiased/shared';
 
-import { globalScore, type BlendRow } from './blend.js';
+import { globalScore, latestBlends, type BlendRow } from './blend.js';
 import type { Sql } from './db.js';
 import { feedConditions, FeedQuerySchema, type FeedFilter } from './feed.js';
 import { relativeScores, type PeerSets } from './relative.js';
@@ -89,13 +89,11 @@ export function evidenceSpans(stored: unknown): EvidenceSpan[] {
     .sort((a, b) => a.start - b.start);
 }
 
-/** Latest blend row per axis (by created_at: blend versions carry a hash and do not sort). */
+/** Latest blend row per axis. */
 function readBlends(sql: Sql, id: string) {
   return sql<BlendEvidenceRow[]>`
-    select distinct on (axis_id) axis_id, scorer_version, value, confidence, calibrated, evidence
-    from article_scores
-    where article_id = ${id}::uuid and scorer_version like 'blend@%'
-    order by axis_id, created_at desc, scorer_version desc
+    select axis_id, scorer_version, value, confidence, calibrated, evidence
+    from (${latestBlends(sql, sql`article_id = ${id}::uuid`)}) b
   `;
 }
 

@@ -3,21 +3,19 @@ import {
   AXIS_IDS,
   FeedItemSchema as SharedFeedItemSchema,
   FilterSchema,
+  type AxisRange,
   type FeedItem,
   type Filter,
 } from '@unbiased/shared';
 
-import { globalScore, type BlendRow } from './blend.js';
+import { globalScore, latestBlends, type BlendRow } from './blend.js';
 import type { Sql } from './db.js';
 
 export const FEED_DEFAULT_LIMIT = 20;
 export const FEED_MAX_LIMIT = 100;
 
-/**
- * The part of a Filter the feed supports today. Axis ranges need a choice of scorer
- * version and are left to a later issue; the type keeps them out of the SQL builder.
- */
-export type FeedFilter = Omit<Filter, 'axisRanges'>;
+/** The SQL builder handles every Filter field; GET /feed's query params cover a subset. */
+export type FeedFilter = Filter;
 
 /** Position after the last item of a page: newest first, ties broken by id. */
 export interface FeedCursor {
@@ -134,6 +132,30 @@ export function feedFilterFromParams(
   return FilterSchema.safeParse(raw);
 }
 
+/** Smallest positive normal float4; Postgres rejects real literals that underflow below it. */
+const FLOAT4_MIN_NORMAL = 1.1754943508222875e-38;
+
+/**
+ * A bound as the float4 it compares against: rounded like the stored score, and 0 when it
+ * would underflow (`'-5e-324'::real` is an error, not 0).
+ */
+export function realBound(value: number): number {
+  const rounded = Math.fround(value);
+  return Math.abs(rounded) < FLOAT4_MIN_NORMAL ? 0 : rounded;
+}
+
+/**
+ * The article (alias `a`) has a latest blend on `range.axis` inside [min, max]. Bounds are
+ * cast to real, the column's type, so a score stored as 0.1 matches `max: 0.1`.
+ */
+function axisRangeCondition(sql: Sql, range: AxisRange) {
+  const bounds = [sql`true`];
+  if (range.min !== undefined) bounds.push(sql`b.value >= ${realBound(range.min)}::real`);
+  if (range.max !== undefined) bounds.push(sql`b.value <= ${realBound(range.max)}::real`);
+  const latest = latestBlends(sql, sql`article_id = a.id and axis_id = ${range.axis}`);
+  return sql`exists (select 1 from (${latest}) b where ${sql` and `.join(bounds)})`;
+}
+
 /** SQL conditions for a FeedFilter (and cursor), ANDed together by the caller. */
 export function feedConditions(sql: Sql, filter: FeedFilter, cursor?: FeedCursor) {
   const conditions = [];
@@ -146,6 +168,11 @@ export function feedConditions(sql: Sql, filter: FeedFilter, cursor?: FeedCursor
   if (filter.dateRange?.to) {
     conditions.push(sql`a.published_at <= ${filter.dateRange.to}::timestamptz`);
   }
+  if (filter.eventIds) {
+    conditions.push(sql`exists (select 1 from event_articles ea
+      where ea.article_id = a.id and ea.event_id = any(${filter.eventIds}::uuid[]))`);
+  }
+  for (const range of filter.axisRanges ?? []) conditions.push(axisRangeCondition(sql, range));
   if (cursor) {
     conditions.push(
       sql`(a.published_at, a.id) < (${cursor.publishedAt}::timestamptz, ${cursor.id}::uuid)`,
@@ -166,17 +193,11 @@ interface FeedRow {
   cursor_at: string;
 }
 
-/**
- * Latest blend row per (article, axis) for one page of articles, in a single query
- * (by created_at, as on GET /articles/{id}: blend versions carry a hash and do not sort).
- */
+/** Latest blend row per (article, axis) for one page of articles, in a single query. */
 function readPageBlends(sql: Sql, ids: readonly string[]) {
   return sql<(BlendRow & { article_id: string })[]>`
-    select distinct on (article_id, axis_id)
-      article_id, axis_id, scorer_version, value, confidence, calibrated
-    from article_scores
-    where article_id = any(${ids}::uuid[]) and scorer_version like 'blend@%'
-    order by article_id, axis_id, created_at desc, scorer_version desc
+    select article_id, axis_id, scorer_version, value, confidence, calibrated
+    from (${latestBlends(sql, sql`article_id = any(${ids}::uuid[])`)}) b
   `;
 }
 

@@ -18,7 +18,11 @@ export const DateRangeSchema = z
   );
 export type DateRange = z.infer<typeof DateRangeSchema>;
 
-/** Keep articles whose score on `axis` lies in [min, max]. Either bound may be left open. */
+/**
+ * Keep articles whose score on `axis` lies in [min, max]. Either bound may be left open.
+ * The score is the article's latest blend on that axis; an article with no blend on the
+ * axis does not match, even when both bounds are open.
+ */
 export const AxisRangeSchema = z
   .strictObject({
     axis: AxisIdSchema,
@@ -49,6 +53,7 @@ const nonEmptyList = <T extends z.ZodType>(item: T) =>
  * - Fields combine with AND.
  * - `sourceIds`, `countries` and `languages` are each an OR over their values
  *   (the article's value must be one of the list).
+ * - `eventIds` is an OR too: the article must belong to at least one of the events.
  * - `axisRanges` combine with AND (the article must fall inside every listed range).
  * - Lists are never empty: an empty list is rejected rather than read as "nothing" or
  *   "everything". Clients that end up with no selected values must omit the field.
@@ -60,6 +65,7 @@ export const FilterSchema = z.strictObject({
   countries: nonEmptyList(CountryCodeSchema).optional(),
   languages: nonEmptyList(LanguageTagSchema).optional(),
   dateRange: DateRangeSchema.optional(),
+  eventIds: nonEmptyList(z.uuid()).optional(),
   axisRanges: nonEmptyList(AxisRangeSchema)
     .refine((ranges) => new Set(ranges.map((r) => r.axis)).size === ranges.length, {
       message: 'Each axis may appear at most once',
