@@ -49,7 +49,9 @@ Scorer contract (`worker.scoring`): a `Scorer` has a `version` and the `axes` it
 `await scorer.score(text, language=..., country=..., axis=...)` returns a `ScoreResult`: score
 -1..1, confidence 0..1, evidence spans (`quote == text[start:end]`), `scorer_version` and a
 `calibrated` flag. `check_score` enforces this; `ScorerRegistry` holds the scorers enabled per
-axis. `DummyScorer` is a deterministic stand-in. Every scorer listed in `SCORERS` in
+axis. `DummyScorer` is a deterministic stand-in. Set `SCORER=dummy` to have the `score_articles`
+job and `POST /score` use it instead of the LLM, so the pipeline runs without an API key (its
+scores mean nothing and are stored as `dummy@1.0.0`). Every scorer listed in `SCORERS` in
 `tests/test_scoring.py` runs the contract suite (en, tr and de fixtures); add new scorers there.
 
 Evaluation (`worker.eval`): `uv run python -m worker.eval --dataset <file.jsonl> --scorer dummy|llm`
@@ -79,7 +81,7 @@ mounts the named volume `hf-cache` there, so restarts and rebuilds reuse the mod
 downloading it again. Clear it with `docker volume rm unbiased_hf-cache`. Outside Docker the
 default cache (`~/.cache/huggingface`) is used unless you set `HF_HOME`.
 
-Env vars: `REDIS_URL`, `DATABASE_URL`, optional `HF_HOME`, and for the LLM scorer
+Env vars: `REDIS_URL`, `DATABASE_URL`, optional `HF_HOME`, `SCORER`, and for the LLM scorer
 `ANTHROPIC_API_KEY`, `LLM_MODEL`, `LLM_INPUT_USD_PER_MTOK`, `LLM_OUTPUT_USD_PER_MTOK`
 (see `/.env.example`).
 

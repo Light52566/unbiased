@@ -125,6 +125,7 @@ def test_invalid_requests_are_422(fake: FakeClient, body: dict[str, Any]) -> Non
 
 def test_no_api_key_is_503(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.delenv("SCORER", raising=False)
     get_settings.cache_clear()
     try:
         response = TestClient(app).post("/score", json={"text": ENGLISH})
@@ -132,3 +133,19 @@ def test_no_api_key_is_503(monkeypatch: pytest.MonkeyPatch) -> None:
         get_settings.cache_clear()
     assert response.status_code == 503
     assert "ANTHROPIC_API_KEY" in response.json()["detail"]
+
+
+def test_dummy_scorer_answers_without_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setenv("SCORER", "dummy")
+    get_settings.cache_clear()
+    try:
+        response = TestClient(app).post("/score", json={"text": TURKISH, "country": "TR"})
+    finally:
+        get_settings.cache_clear()
+    assert response.status_code == 200
+    scores = response.json()["scores"]
+    assert sorted(s["axis"] for s in scores) == sorted(AXIS_IDS)
+    assert {s["scorer_version"] for s in scores} == {"dummy@1.0.0"}
+    first = "Hükümet asgari ücrete yüzde 30 zam yaptı."
+    assert all(s["evidence"][0]["quote"] == first for s in scores)

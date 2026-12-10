@@ -3,6 +3,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -15,6 +16,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://unbiased:unbiased@localhost:5432/unbiased"
     #: Feeds fetched at once by the fetch job (also the size of its DB pool).
     fetch_concurrency: int = Field(default=8, ge=1, le=64)
+    #: Text scorer: `llm` (the rubric scorer, needs the API key) or `dummy` (a deterministic
+    #: fake for exercising the pipeline without an LLM; its scores mean nothing).
+    scorer: Literal["llm", "dummy"] = "llm"
     #: Anthropic API key (the SDK reads it from the env too). Empty = the score_articles
     #: job blends the source prior only and POST /score answers 503.
     anthropic_api_key: str | None = Field(default=None, repr=False)
