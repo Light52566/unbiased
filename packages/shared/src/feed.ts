@@ -4,8 +4,11 @@ import { ArticleSchema } from './article.ts';
 import type { Filter } from './filter.ts';
 import { FeedAxisScoreSchema } from './score.ts';
 
-/** The part of a Filter that `GET /feed` accepts today (axis ranges come later). */
-export type FeedFilter = Omit<Filter, 'axisRanges'>;
+/**
+ * The part of a Filter that `GET /feed` accepts as query params today. The API's SQL builder
+ * also handles axis ranges and events; their query params come later.
+ */
+export type FeedFilter = Omit<Filter, 'axisRanges' | 'eventIds'>;
 
 /** One feed article with its global score per axis (score fields null when unscored). */
 export const FeedItemSchema = ArticleSchema.extend({

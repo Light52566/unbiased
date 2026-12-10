@@ -216,6 +216,19 @@ export const articleScores = pgTable(
       columns: [t.articleId, t.axisId, t.scorerVersion],
     }),
     index('article_scores_axis_version_idx').on(t.axisId, t.scorerVersion),
+    /**
+     * Latest blend per (article, axis) in one index probe: the read behind feed scores,
+     * article detail and axis-range filters (latestBlends in apps/api/src/blend.ts).
+     * NULLS FIRST is what `order by … desc` means, so the index provides that order.
+     */
+    index('article_scores_latest_blend_idx')
+      .on(
+        t.articleId,
+        t.axisId,
+        t.createdAt.desc().nullsFirst(),
+        t.scorerVersion.desc().nullsFirst(),
+      )
+      .where(sql`${t.scorerVersion} like 'blend@%'`),
     check('article_scores_value_check', sql`${t.value} BETWEEN -1 AND 1`),
     check('article_scores_confidence_check', sql`${t.confidence} BETWEEN 0 AND 1`),
   ],

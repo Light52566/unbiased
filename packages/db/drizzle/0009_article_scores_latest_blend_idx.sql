@@ -1,0 +1,1 @@
+CREATE INDEX "article_scores_latest_blend_idx" ON "article_scores" USING btree ("article_id","axis_id","created_at" DESC NULLS FIRST,"scorer_version" DESC NULLS FIRST) WHERE "article_scores"."scorer_version" like 'blend@%';
