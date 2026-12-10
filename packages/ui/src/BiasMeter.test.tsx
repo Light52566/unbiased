@@ -64,6 +64,24 @@ describe('BiasMeter', () => {
     });
   });
 
+  it('renders a relative band that straddles the centre (snapshot, tr)', async () => {
+    await render(
+      <BiasMeter
+        axis={government}
+        value={0.55}
+        band={{ low: 0.3, high: 0.8 }}
+        calibrated
+        reference={{ value: 0.35, label: 'Türkiye ortalaması' }}
+        defaultMode="relative"
+        locale="tr"
+        colors={colors}
+      />,
+    );
+
+    expect(screen.toJSON()).toMatchSnapshot();
+    expect(screen.getByTestId('bias-meter-band')).toHaveStyle({ left: '47.5%', width: '25%' });
+  });
+
   it('exposes one accessible label that reads correctly in English', async () => {
     await render(
       <BiasMeter
@@ -166,6 +184,61 @@ describe('describeBiasMeter', () => {
         strings: biasMeterStrings.en,
       }),
     ).toBe('Economic: 1.00 toward Left. Compared with the US average.');
+  });
+
+  it('says when a relative band straddles the centre (en)', () => {
+    expect(
+      describeBiasMeter({
+        axis: economic,
+        value: 0.3,
+        band: { low: 0.1, high: 0.4 },
+        calibrated: true,
+        reference: { value: 0.3, label: 'the US average' },
+        locale: 'en',
+        mode: 'relative',
+        strings: biasMeterStrings.en,
+      }),
+    ).toBe(
+      'Economic: centre. Likely range: across the centre, from 0.20 toward Left to 0.10 toward Right. ' +
+        'Compared with the US average.',
+    );
+  });
+
+  it('says when a relative band straddles the centre (tr)', () => {
+    expect(
+      describeBiasMeter({
+        axis: government,
+        value: 0.55,
+        band: { low: 0.3, high: 0.8 },
+        calibrated: true,
+        reference: { value: 0.35, label: 'Türkiye ortalaması' },
+        locale: 'tr',
+        mode: 'relative',
+        strings: biasMeterStrings.tr,
+      }),
+    ).toBe(
+      'Hükümete yakınlık: Hükümete yakın yönünde 0,20. ' +
+        'Olası aralık: merkezin iki yanında, Muhalefet yönünde 0,05 ile Hükümete yakın yönünde 0,45 arası. ' +
+        'Türkiye ortalaması ile karşılaştırıldığında.',
+    );
+  });
+
+  it('keeps the plain band wording when one end sits on the centre', () => {
+    expect(
+      describeBiasMeter({
+        axis: economic,
+        value: 0.6,
+        band: { low: 0.5, high: 0.7 },
+        calibrated: true,
+        reference: { value: 0.5, label: 'the US average' },
+        locale: 'en',
+        mode: 'relative',
+        strings: biasMeterStrings.en,
+      }),
+    ).toBe(
+      'Economic: 0.10 toward Right. Likely range: centre to 0.20 toward Right. ' +
+        'Compared with the US average.',
+    );
   });
 
   it('speaks a band given with low > high in ascending order', () => {

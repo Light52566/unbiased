@@ -69,9 +69,11 @@ export function describeBiasMeter(
     maximumFractionDigits: 2,
   });
 
+  // Below this a position is read as "centre", matching the two-decimal number format.
+  const CENTRE = 0.005;
   const position = (raw: number): string => {
     const value = clamp(raw - shift);
-    if (Math.abs(value) < 0.005) return strings.centre;
+    if (Math.abs(value) < CENTRE) return strings.centre;
     const pole = value < 0 ? axis.negativePole : axis.positivePole;
     return interpolate(strings.toward, {
       amount: number.format(Math.abs(value)),
@@ -89,7 +91,15 @@ export function describeBiasMeter(
     // Same ordering as the drawn band, so a band given as high-to-low still reads low-to-high.
     const low = Math.min(band.low, band.high);
     const high = Math.max(band.low, band.high);
-    parts.push(interpolate(strings.band, { low: position(low), high: position(high) }));
+    // A band with one end on each side of the centre (common in relative mode) says so up
+    // front, so "0.20 toward Left to 0.10 toward Right" doesn't read like a contradiction.
+    const acrossCentre = clamp(low - shift) <= -CENTRE && clamp(high - shift) >= CENTRE;
+    parts.push(
+      interpolate(acrossCentre ? strings.bandAcrossCentre : strings.band, {
+        low: position(low),
+        high: position(high),
+      }),
+    );
   }
   if (mode === 'relative' && reference) {
     parts.push(interpolate(strings.relativeTo, { reference: reference.label }));
