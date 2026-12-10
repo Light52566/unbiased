@@ -2,8 +2,9 @@ import {
   AXIS_IDS,
   AXIS_PARAM_PREFIX,
   feedSearchParams,
-  FilterSchema,
+  filterFromSearchParams,
   type AxisId,
+  type FeedFilterSearchParams,
   type AxisRange,
   type Filter,
 } from '@unbiased/shared';
@@ -19,52 +20,36 @@ export type RouteParams = Record<string, string | string[] | undefined>;
 export const filterToParams = (filter: Filter): Record<string, string> =>
   Object.fromEntries(feedSearchParams({ filter }));
 
-const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
-
-const list = (value: string | undefined) => {
-  const items =
-    value
-      ?.split(',')
-      .map((item) => item.trim())
-      .filter(Boolean) ?? [];
-  return items.length > 0 ? items : undefined;
-};
-
-const bound = (value: string | undefined) =>
-  value === undefined || value.trim() === '' ? undefined : Number(value);
-
-/** `part` without undefined fields, or `{}` if the shared Filter schema rejects it. */
-function valid(part: Record<string, unknown>): Filter {
-  const defined = JSON.parse(JSON.stringify(part)) as Filter;
-  return FilterSchema.safeParse(defined).success ? defined : {};
-}
+/** Params decoded together: a field the API would reject is dropped as a whole. */
+const PARAM_GROUPS: (keyof FeedFilterSearchParams)[][] = [
+  ['sourceIds'],
+  ['countries'],
+  ['languages'],
+  ['from', 'to'],
+  ['eventIds'],
+  ...AXIS_IDS.map((axis) => [`${AXIS_PARAM_PREFIX}${axis}` as const]),
+];
 
 /**
- * The Filter in URL search params (the inverse of `filterToParams`). A field the API would
- * reject is dropped, so a mistyped shared link still opens with the rest of its filter.
+ * The Filter in URL search params (the inverse of `filterToParams`), decoded by the same
+ * `filterFromSearchParams` as GET /feed. A field the API would reject is dropped, so a
+ * mistyped shared link still opens with the rest of its filter.
  */
 export function filterFromParams(params: RouteParams): Filter {
-  const get = (key: string) => first(params[key]);
-  const from = get('from') || undefined;
-  const to = get('to') || undefined;
-  const axisRanges: AxisRange[] = [];
-  for (const axis of AXIS_IDS) {
-    const value = get(`${AXIS_PARAM_PREFIX}${axis}`);
-    const parts = value?.split(',');
-    if (parts?.length !== 2) continue;
-    axisRanges.push(
-      ...(valid({ axisRanges: [{ axis, min: bound(parts[0]), max: bound(parts[1]) }] })
-        .axisRanges ?? []),
-    );
+  const filter: Filter = {};
+  for (const group of PARAM_GROUPS) {
+    const part: FeedFilterSearchParams = {};
+    for (const key of group) {
+      const value = params[key];
+      part[key] = Array.isArray(value) ? value[0] : value;
+    }
+    const decoded = filterFromSearchParams(part, group);
+    if (!decoded.success) continue;
+    const { axisRanges, ...rest } = decoded.data;
+    Object.assign(filter, rest);
+    if (axisRanges) filter.axisRanges = [...(filter.axisRanges ?? []), ...axisRanges];
   }
-  return {
-    ...valid({ sourceIds: list(get('sourceIds')) }),
-    ...valid({ countries: list(get('countries')) }),
-    ...valid({ languages: list(get('languages')) }),
-    ...(from || to ? valid({ dateRange: { from, to } }) : {}),
-    ...valid({ eventIds: list(get('eventIds')) }),
-    ...(axisRanges.length > 0 ? { axisRanges } : {}),
-  };
+  return filter;
 }
 
 /** One removable chip per constraint of a filter. */

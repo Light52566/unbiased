@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 import { ArticleSchema } from './article.ts';
-import type { Filter } from './filter.ts';
+import { AXIS_IDS, type AxisId } from './axis.ts';
+import { FilterSchema, type Filter } from './filter.ts';
 import { FeedAxisScoreSchema } from './score.ts';
 
 /** The filter `GET /feed` accepts as query params: every Filter field. */
@@ -56,6 +57,92 @@ export function feedSearchParams({ filter = {}, cursor, limit }: FeedPageRequest
   if (limit !== undefined) params.set('limit', String(limit));
   if (cursor !== undefined) params.set('cursor', cursor);
   return params;
+}
+
+/** The filter params of a `GET /feed` query string, one string per param. */
+export type FeedFilterSearchParams = {
+  sourceIds?: string;
+  countries?: string;
+  languages?: string;
+  from?: string;
+  to?: string;
+  eventIds?: string;
+} & { [K in `${typeof AXIS_PARAM_PREFIX}${AxisId}`]?: string };
+
+const LIST_PARAMS = ['sourceIds', 'countries', 'languages', 'eventIds'] as const;
+
+const splitList = (value: string | undefined) =>
+  value === undefined ? undefined : value.split(',').map((item) => item.trim());
+
+/** A decimal number as `String(number)` writes it: no hex, no Infinity, no blanks. */
+const NUMBER_PATTERN = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
+/** `min,max` with either bound empty; undefined when the shape or a number is malformed. */
+function parseBounds(value: string): { min?: number; max?: number } | undefined {
+  const parts = value.split(',');
+  if (parts.length !== 2) return undefined;
+  const bounds: { min?: number; max?: number } = {};
+  for (const [key, part] of [
+    ['min', parts[0]!.trim()],
+    ['max', parts[1]!.trim()],
+  ] as const) {
+    if (part === '') continue;
+    if (!NUMBER_PATTERN.test(part)) return undefined;
+    bounds[key] = Number(part);
+  }
+  return bounds;
+}
+
+const paramIssue = (key: string, message: string): z.core.$ZodIssue => ({
+  code: 'custom',
+  path: [key],
+  message,
+  input: undefined,
+});
+
+/**
+ * The Filter in a `GET /feed` query string, the inverse of `feedSearchParams`. Applies the
+ * shared Filter rules (canonical codes, no empty lists, `from` not after `to`, axis bounds in
+ * -1..1 with min not above max). `queryKeys` are every key of the raw query string, so an
+ * unknown `axis.<id>` is an error rather than silently ignored. It is required so a caller
+ * cannot skip that check by accident; pass `[]` only where no axis param can occur.
+ */
+export function filterFromSearchParams(
+  params: FeedFilterSearchParams,
+  queryKeys: Iterable<string>,
+): z.ZodSafeParseResult<Filter> {
+  const raw: Record<string, unknown> = {};
+  const issues: z.core.$ZodIssue[] = [];
+  for (const key of LIST_PARAMS) {
+    const list = splitList(params[key]);
+    if (list) raw[key] = list;
+  }
+  if (params.from !== undefined || params.to !== undefined) {
+    const dateRange: Record<string, string> = {};
+    if (params.from !== undefined) dateRange.from = params.from;
+    if (params.to !== undefined) dateRange.to = params.to;
+    raw.dateRange = dateRange;
+  }
+  const axisRanges = [];
+  for (const axis of AXIS_IDS) {
+    const key = `${AXIS_PARAM_PREFIX}${axis}` as const;
+    const value = params[key];
+    if (value === undefined) continue;
+    const bounds = parseBounds(value);
+    if (bounds) axisRanges.push({ axis, ...bounds });
+    else issues.push(paramIssue(key, 'Expected "min,max"; an empty bound is open'));
+  }
+  if (axisRanges.length > 0) raw.axisRanges = axisRanges;
+  for (const key of queryKeys) {
+    const axis = key.slice(AXIS_PARAM_PREFIX.length);
+    if (key.startsWith(AXIS_PARAM_PREFIX) && !(AXIS_IDS as readonly string[]).includes(axis)) {
+      issues.push(paramIssue(key, `Unknown axis; expected one of ${AXIS_IDS.join(', ')}`));
+    }
+  }
+  const parsed = FilterSchema.safeParse(raw);
+  if (issues.length === 0) return parsed;
+  if (!parsed.success) issues.push(...parsed.error.issues);
+  return { success: false, error: new z.ZodError(issues) as z.ZodError<Filter> };
 }
 
 /** Cache key for a feed query (e.g. TanStack Query). The same filter gives the same key. */
