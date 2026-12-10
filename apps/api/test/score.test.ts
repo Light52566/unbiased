@@ -114,6 +114,26 @@ describe('POST /score', () => {
     ]);
   });
 
+  it('passes UTF-16 evidence offsets through, so slicing the text after an emoji gives the quote', async () => {
+    const text = 'Fiyatlar 🚀 uçtu 😀. Hükümet vergileri düşürmeli.';
+    const quote = 'Hükümet vergileri düşürmeli.';
+    // What the worker answers for this text: 19 code points before the quote, 21 UTF-16 units.
+    const span = { start: 21, end: 49, quote };
+    const answer = {
+      ...workerAnswer,
+      scores: workerAnswer.scores.map((s) => ({ ...s, evidence: [span] })),
+    };
+    const worker = stubWorker(() => jsonResponse(answer));
+    const res = await post(makeApp(worker.fetch), { text, country: 'TR' });
+
+    expect(res.status).toBe(200);
+    const body = ScoreSnippetResponseSchema.parse(await res.json());
+    for (const score of body.scores) {
+      expect(score.evidence).toEqual([span]);
+      for (const { start, end } of score.evidence) expect(text.slice(start, end)).toBe(quote);
+    }
+  });
+
   it.each([
     ['empty text', { text: '' }],
     ['blank text', { text: '   \n' }],

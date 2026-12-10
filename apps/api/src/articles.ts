@@ -69,7 +69,7 @@ interface BlendEvidenceRow extends BlendRow {
 
 /**
  * Stored spans that satisfy the API contract, ordered by start. Stored offsets are Python code
- * points (#375), so they are passed through as they are and clients show `quote`.
+ * points (#425), so they are passed through as they are and clients show `quote`.
  */
 export function evidenceSpans(stored: unknown): EvidenceSpan[] {
   if (!Array.isArray(stored)) return [];

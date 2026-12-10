@@ -3,12 +3,18 @@ import { z } from 'zod';
 import { AxisIdSchema, AxisValueSchema } from './axis.ts';
 import { CountryCodeSchema, LanguageTagSchema } from './common.ts';
 
-/** A quoted passage that supports a score, located by character offsets in the scored text. */
+/**
+ * A quoted passage that supports a score, located by offsets in the scored text.
+ *
+ * Offsets are UTF-16 code units, the unit JavaScript strings index by, so
+ * `text.slice(start, end) === quote`. The worker converts its Python code-point offsets
+ * once, in its `POST /score` response (#375).
+ */
 export const EvidenceSpanSchema = z
   .object({
-    /** Inclusive start offset. */
+    /** Inclusive start offset, in UTF-16 code units. */
     start: z.int().nonnegative(),
-    /** Exclusive end offset. */
+    /** Exclusive end offset, in UTF-16 code units. */
     end: z.int().positive(),
     quote: z.string().min(1),
   })
@@ -141,8 +147,8 @@ export const ArticleAxisScoreSchema = z.object({
   calibrated: z.boolean().nullable(),
   /**
    * Quotes supporting the blend: the union of its scorers' spans, ordered by start; empty when
-   * there are none. Offsets come from the worker (Python code points), so show `quote` rather
-   * than slicing the article text.
+   * there are none. Exception to the UTF-16 unit: these stored offsets are still Python code
+   * points (#425), so show `quote` rather than slicing the article text.
    */
   evidence: z.array(EvidenceSpanSchema),
   relative: z.object({
