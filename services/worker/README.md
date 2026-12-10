@@ -64,7 +64,12 @@ scores the outlet rather than the text, so it is not in `SCORERS`, but its resul
 `check_score`. It uses known MBFC/AllSides `prior_ratings` labels that name the axis. Without them
 it falls back to the median of the outlet's calibrated scores from the last 90 days (at least 10
 scores). Otherwise it returns a neutral prior (score 0, confidence 0). Opinion halves the confidence.
-Wire copy and `news_agency` sources get no prior (confidence 0).
+Wire copy and `news_agency` sources get no prior (confidence 0). A "least biased" (MBFC) or
+"center" (AllSides) rating maps to score 0.0 with the rating confidence 0.6: the outlet is rated
+centrist, which is not the same as the neutral prior (score 0, confidence 0, nothing known).
+`now` and every `published_at` in `recent_scores` must be timezone-aware (UTC); a naive value
+raises `ValueError`. The label positions in `LABEL_SCORES` are hand-picked; changing them requires
+a `scorer_version` bump.
 
 LLM rubric scorer (`worker.llm_scorer`): `build_llm_scorer()` scores with `LLM_MODEL` (default
 `claude-haiku-5-5`, at low effort) using the axis rubric in `docs/rubrics/` and the country's anchors. The
