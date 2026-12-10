@@ -65,7 +65,7 @@ scores). Otherwise it returns a neutral prior (score 0, confidence 0). Opinion h
 Wire copy and `news_agency` sources get no prior (confidence 0).
 
 LLM rubric scorer (`worker.llm_scorer`): `build_llm_scorer()` scores with `LLM_MODEL` (default
-`claude-sonnet-5-5`) using the axis rubric in `docs/rubrics/` and the country's anchors. The
+`claude-haiku-5-5`, at low effort) using the axis rubric in `docs/rubrics/` and the country's anchors. The
 model answers in structured JSON with verbatim quotes; quotes not found in the text are dropped.
 Its `version` hashes the model, every rubric and every anchors file, so any change gives a new
 `scorer_version`. Responses are cached by input hash + version; each call logs tokens and cost

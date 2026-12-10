@@ -16,7 +16,7 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Final, Protocol
 
 from anthropic import AsyncAnthropic
 from pydantic import BaseModel, Field, ValidationError
@@ -30,8 +30,11 @@ log = logging.getLogger(__name__)
 
 RUBRICS_DIR = data_dir("RUBRICS_DIR", "docs/rubrics")
 #: Bump on any change to the prompt, output schema or post-processing below.
-BASE_VERSION = "llm-rubric@1.0.0"
-MAX_TOKENS = 1024
+BASE_VERSION = "llm-rubric@1.1.0"
+#: Room for adaptive thinking plus the JSON answer; thinking tokens count against it.
+MAX_TOKENS = 4096
+#: A short structured answer needs little reasoning; low effort keeps cost and latency down.
+EFFORT: Final = "low"
 MAX_QUOTES = 5
 
 SYSTEM_PROMPT = """\
@@ -185,7 +188,10 @@ class LLMRubricScorer:
             max_tokens=MAX_TOKENS,
             system=SYSTEM_PROMPT.format(rubric=self._rubrics[axis]),
             messages=[{"role": "user", "content": user}],
-            output_config={"format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}},
+            output_config={
+                "effort": EFFORT,
+                "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+            },
         )
         usage = response.usage
         cost = self._pricing.cost(usage.input_tokens, usage.output_tokens)
