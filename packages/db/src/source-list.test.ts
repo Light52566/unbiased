@@ -239,11 +239,17 @@ describe('data/sources', () => {
   });
 
   // `owner` names an entity; descriptions such as "(independent)" or "(state-owned)"
-  // belong in a YAML comment (#233). EU files only for now; TR and US follow in #285.
-  it('EU owners are entity names without descriptions', () => {
-    const eu = new Set(['BE', 'DE', 'ES', 'FR', 'IT', 'PL']);
-    const bad = loadSourceLists(sourcesDir)
-      .filter((s) => eu.has(s.country) && s.owner !== null)
+  // belong in a YAML comment (#233). Covers every country (#285).
+  it('owners are entity names without descriptions, in every country', () => {
+    const all = loadSourceLists(sourcesDir);
+    for (const country of ['BE', 'DE', 'ES', 'FR', 'IT', 'PL', 'TR', 'US']) {
+      assert.ok(
+        all.some((s) => s.country === country),
+        `no sources for ${country}`,
+      );
+    }
+    const bad = all
+      .filter((s) => s.owner !== null)
       .filter((s) => /[()]|\b(independent|state-owned|family|reader-funded)\b/i.test(s.owner!))
       .map((s) => `${s.name}: ${s.owner}`);
     assert.deepEqual(bad, []);

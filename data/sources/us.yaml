@@ -85,7 +85,8 @@ sources:
     kind: news_agency
     country: US
     language: en
-    owner: The Associated Press (not-for-profit cooperative)
+    # A not-for-profit cooperative.
+    owner: The Associated Press
     summary_only: true
 
   - name: Reuters
@@ -120,7 +121,8 @@ sources:
     kind: newspaper
     country: US
     language: en
-    owner: News Corp (Dow Jones)
+    # Published by Dow Jones, a News Corp subsidiary.
+    owner: News Corp
 
   # --- Lean right ---
   - name: Reason
