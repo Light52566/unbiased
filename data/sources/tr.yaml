@@ -53,21 +53,24 @@ sources:
     kind: public_broadcaster
     country: TR
     language: tr
-    owner: Türkiye Radyo ve Televizyon Kurumu (TRT)
+    # TRT, the state public broadcaster.
+    owner: Türkiye Radyo ve Televizyon Kurumu
   - name: Anadolu Ajansı
     homepage: https://www.aa.com.tr/tr
     feed_url: https://www.aa.com.tr/tr/rss/default?cat=guncel
     kind: news_agency
     country: TR
     language: tr
-    owner: Anadolu Ajansı (state-owned)
+    # State-owned.
+    owner: Anadolu Ajansı
   - name: Anadolu Agency
     homepage: https://www.aa.com.tr/en
     feed_url: https://www.aa.com.tr/en/rss/default?cat=guncel
     kind: news_agency
     country: TR
     language: en
-    owner: Anadolu Ajansı (state-owned)
+    # State-owned.
+    owner: Anadolu Ajansı
 
   # ── Opposition / independent ──────────────────────────────────────────────────────
   - name: Sözcü
@@ -92,7 +95,8 @@ sources:
     kind: newspaper
     country: TR
     language: tr
-    owner: BirGün Yayıncılık (independent)
+    # Independent.
+    owner: BirGün Yayıncılık
   - name: T24
     homepage: https://t24.com.tr/
     # https://t24.com.tr/rss redirects to https://t24.com.tr/404 (Check feeds run
@@ -102,7 +106,8 @@ sources:
     kind: digital
     country: TR
     language: tr
-    owner: T24 (independent)
+    # Independent.
+    owner: T24
   - name: Medyascope
     homepage: https://medyascope.tv/
     # HTTP 403 from a GitHub-hosted runner (Check feeds run 48167785325). Likely bot
@@ -111,7 +116,8 @@ sources:
     kind: digital
     country: TR
     language: tr
-    owner: Medyascope (independent)
+    # Independent.
+    owner: Medyascope
   # English-language opposition outlet published from Stockholm by exiled Turkish
   # journalists; often described as close to the Gülen movement. Kept for an English
   # opposition voice; reviewers may want to swap or add an alternative.
@@ -121,4 +127,5 @@ sources:
     kind: digital
     country: TR
     language: en
-    owner: Turkish Minute (independent)
+    # Independent.
+    owner: Turkish Minute
