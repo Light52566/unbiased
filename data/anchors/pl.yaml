@@ -1,0 +1,47 @@
+country: PL
+expert_panel: false
+note: null
+sources:
+- id: ches-2024
+  name: Chapel Hill Expert Survey 2024
+  url: https://www.chesdata.eu/
+  retrieved: 2026-12-10
+  scale:
+  - 0
+  - 10
+parties:
+- name: Nowa Lewica
+  abbrev: Nowa Lewica
+  economic: 2.3214285
+  social: 1.75
+  source: ches-2024
+- name: PO
+  abbrev: PO
+  economic: 6.1724138
+  social: 3.6551723
+  source: ches-2024
+- name: PiS
+  abbrev: PiS
+  economic: 2.5172415
+  social: 8.4482756
+  source: ches-2024
+- name: PSL
+  abbrev: PSL
+  economic: 4.1724138
+  social: 6.965517
+  source: ches-2024
+- name: Konfederacja
+  abbrev: Konfederacja
+  economic: 8.9642859
+  social: 8.4137936
+  source: ches-2024
+- name: Razem
+  abbrev: Razem
+  economic: .85185188
+  social: 1
+  source: ches-2024
+- name: Polska 2050
+  abbrev: Polska 2050
+  economic: 6.3214288
+  social: 4.8928571
+  source: ches-2024

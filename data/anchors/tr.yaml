@@ -1,0 +1,47 @@
+country: TR
+expert_panel: false
+note: null
+sources:
+- id: ches-2024
+  name: Chapel Hill Expert Survey 2024
+  url: https://www.chesdata.eu/
+  retrieved: 2026-12-10
+  scale:
+  - 0
+  - 10
+parties:
+- name: AKP
+  abbrev: AKP
+  economic: 6.7142859
+  social: 9.3571424
+  source: ches-2024
+- name: CHP
+  abbrev: CHP
+  economic: 3.5
+  social: 2.7857144
+  source: ches-2024
+- name: MHP
+  abbrev: MHP
+  economic: 6
+  social: 9.5
+  source: ches-2024
+- name: IYI
+  abbrev: IYI
+  economic: 5.2857141
+  social: 6
+  source: ches-2024
+- name: DEM
+  abbrev: DEM
+  economic: 2.6666667
+  social: 1.7142857
+  source: ches-2024
+- name: YRP
+  abbrev: YRP
+  economic: 6.1666665
+  social: 9.7857141
+  source: ches-2024
+- name: TiP
+  abbrev: TiP
+  economic: .64285713
+  social: 1.3846154
+  source: ches-2024
