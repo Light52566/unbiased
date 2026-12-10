@@ -3,7 +3,6 @@ import {
   AXIS_IDS,
   AXIS_PARAM_PREFIX,
   FeedItemSchema as SharedFeedItemSchema,
-  FilterSchema,
   type AxisId,
   type AxisRange,
   type FeedFilter,
@@ -135,82 +134,6 @@ export const FeedPageSchema = z
     nextCursor: z.string().nullable().openapi({ description: 'null on the last page' }),
   })
   .openapi('FeedPage');
-
-const splitList = (value: string | undefined) =>
-  value === undefined ? undefined : value.split(',').map((item) => item.trim());
-
-/** A decimal number as `String(number)` writes it: no hex, no Infinity, no blanks. */
-const NUMBER_PATTERN = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
-
-/** `min,max` with either bound empty; undefined when the shape or a number is malformed. */
-function parseBounds(value: string): { min?: number; max?: number } | undefined {
-  const parts = value.split(',');
-  if (parts.length !== 2) return undefined;
-  const bounds: { min?: number; max?: number } = {};
-  for (const [key, part] of [
-    ['min', parts[0]!.trim()],
-    ['max', parts[1]!.trim()],
-  ] as const) {
-    if (part === '') continue;
-    if (!NUMBER_PATTERN.test(part)) return undefined;
-    bounds[key] = Number(part);
-  }
-  return bounds;
-}
-
-/** The filter params of GET /feed (and GET /articles/{id}). */
-export type FeedFilterParams = Omit<FeedQueryParams, 'limit' | 'cursor'>;
-
-/**
- * Turns query params into a FeedFilter, applying the shared Filter rules (canonical codes,
- * no empty lists, `from` not after `to`, axis bounds in -1..1 with min not above max).
- * `queryKeys` are every key of the raw query string, so an unknown `axis.<id>` is an error
- * rather than silently ignored.
- */
-export function feedFilterFromParams(params: FeedFilterParams, queryKeys: Iterable<string> = []) {
-  const raw: Record<string, unknown> = {};
-  const issues: z.core.$ZodIssue[] = [];
-  const sourceIds = splitList(params.sourceIds);
-  const countries = splitList(params.countries);
-  const languages = splitList(params.languages);
-  const eventIds = splitList(params.eventIds);
-  if (sourceIds) raw.sourceIds = sourceIds;
-  if (countries) raw.countries = countries;
-  if (languages) raw.languages = languages;
-  if (eventIds) raw.eventIds = eventIds;
-  if (params.from !== undefined || params.to !== undefined) {
-    const dateRange: Record<string, string> = {};
-    if (params.from !== undefined) dateRange.from = params.from;
-    if (params.to !== undefined) dateRange.to = params.to;
-    raw.dateRange = dateRange;
-  }
-  const axisRanges = [];
-  for (const axis of AXIS_IDS) {
-    const value = params[axisParamKey(axis)];
-    if (value === undefined) continue;
-    const bounds = parseBounds(value);
-    if (bounds) axisRanges.push({ axis, ...bounds });
-    else issues.push(paramIssue(axisParamKey(axis), 'Expected "min,max"; an empty bound is open'));
-  }
-  if (axisRanges.length > 0) raw.axisRanges = axisRanges;
-  for (const key of queryKeys) {
-    const axis = key.slice(AXIS_PARAM_PREFIX.length);
-    if (key.startsWith(AXIS_PARAM_PREFIX) && !(AXIS_IDS as readonly string[]).includes(axis)) {
-      issues.push(paramIssue(key, `Unknown axis; expected one of ${AXIS_IDS.join(', ')}`));
-    }
-  }
-  const parsed = FilterSchema.safeParse(raw);
-  if (issues.length === 0) return parsed;
-  if (!parsed.success) issues.push(...parsed.error.issues);
-  return { success: false as const, error: new z.ZodError(issues) };
-}
-
-const paramIssue = (key: string, message: string): z.core.$ZodIssue => ({
-  code: 'custom',
-  path: [key],
-  message,
-  input: undefined,
-});
 
 /** Smallest positive normal float4; Postgres rejects real literals that underflow below it. */
 const FLOAT4_MIN_NORMAL = 1.1754943508222875e-38;

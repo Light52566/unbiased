@@ -14,13 +14,8 @@ import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
 import type { SourceStore } from './sources/store.js';
 
-import {
-  decodeCursor,
-  FeedPageSchema,
-  FeedQuerySchema,
-  feedFilterFromParams,
-  type ListFeed,
-} from './feed.js';
+import { decodeCursor, FeedPageSchema, FeedQuerySchema, type ListFeed } from './feed.js';
+import { filterFromSearchParams } from '@unbiased/shared';
 
 /** Result of probing the database. `unconfigured` means DATABASE_URL is not set. */
 export type DbStatus = 'ok' | 'down' | 'unconfigured';
@@ -250,7 +245,7 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(feedRoute, async (c) => {
     const params = c.req.valid('query');
-    const filter = feedFilterFromParams(params, Object.keys(c.req.queries()));
+    const filter = filterFromSearchParams(params, Object.keys(c.req.queries()));
     if (!filter.success) {
       return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
     }
@@ -272,7 +267,8 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(eventsRoute, async (c) => {
     const { countries, languages, limit, cursor: rawCursor } = c.req.valid('query');
-    const filter = feedFilterFromParams({ countries, languages });
+    // GET /events takes no axis params, so there is no `axis.<id>` key to check.
+    const filter = filterFromSearchParams({ countries, languages }, []);
     if (!filter.success) {
       return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
     }
@@ -294,7 +290,7 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(articleRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const filter = feedFilterFromParams(c.req.valid('query'), Object.keys(c.req.queries()));
+    const filter = filterFromSearchParams(c.req.valid('query'), Object.keys(c.req.queries()));
     if (!filter.success) {
       return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
     }
