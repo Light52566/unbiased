@@ -1,7 +1,7 @@
 """Daily LLM spend cap (#416), with the mocked LLM and Turkish text."""
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -13,6 +13,7 @@ from test_score_step import MemoryScoreStore, tr_article
 from worker.api import app, get_scorer
 from worker.budget import (
     BudgetExhausted,
+    BudgetUnavailable,
     DailyBudget,
     MemorySpendLedger,
     PostgresSpendLedger,
@@ -84,6 +85,55 @@ async def test_spent_budget_survives_a_restart(pg_pool: AsyncConnectionPool[Any]
         await after.check()
     clock.now = NOW + timedelta(days=1)
     await after.check()
+
+
+class BrokenLedger(MemorySpendLedger):
+    """A ledger whose reads and/or writes fail, as when Postgres is unreachable."""
+
+    def __init__(self, *, spent: bool = False, add: bool = False) -> None:
+        super().__init__()
+        self.fail_spent = spent
+        self.fail_add = add
+
+    async def spent(self, day: date) -> float:
+        if self.fail_spent:
+            raise ConnectionError("ledger down")
+        return await super().spent(day)
+
+    async def add(self, day: date, usd: float) -> None:
+        if self.fail_add:
+            raise ConnectionError("ledger down")
+        await super().add(day, usd)
+
+
+async def test_a_failed_record_keeps_the_score_and_logs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = FakeClient()
+    scorer = fake_scorer(client, budget=DailyBudget(BrokenLedger(add=True), 1.0))
+    with caplog.at_level(logging.ERROR, logger="worker.llm_scorer"):
+        result = await scorer.score(
+            "Merkez Bankası faizi sabit tuttu.", language="tr", country="TR", axis=AXIS_IDS[0]
+        )
+    assert len(client.messages.calls) == 1
+    assert result.score == pytest.approx(-0.4)
+    assert any("could not record LLM spend" in r.message for r in caplog.records)
+
+
+async def test_an_unreachable_ledger_fails_closed(caplog: pytest.LogCaptureFixture) -> None:
+    client = FakeClient()
+    registry = ScorerRegistry()
+    registry.enable(fake_scorer(client, budget=DailyBudget(BrokenLedger(spent=True), 1.0)))
+    store = MemoryScoreStore([tr_article("tr-0", "Haber 0")])
+
+    with caplog.at_level(logging.WARNING, logger="worker.budget"):
+        run = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
+    # No paid call while the spend is unknown; the article stays pending, not failed.
+    assert client.messages.calls == []
+    assert run.scored == 0 and run.failed == 0 and run.over_budget == len(AXIS_IDS)
+    assert any("ledger unreachable" in r.message for r in caplog.records)
+    with pytest.raises(BudgetUnavailable):
+        await DailyBudget(BrokenLedger(spent=True), 1.0).check()
 
 
 def test_empty_budget_means_no_cap(monkeypatch: pytest.MonkeyPatch) -> None:

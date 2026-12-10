@@ -7,6 +7,13 @@ scorer asks `DailyBudget.check`; once the day's total reaches the budget it rais
 
 Calls already in flight when the budget is reached still complete, so the day's total can
 overshoot by at most the cost of the calls running at once.
+
+When the ledger is unreachable the check fails closed: `check` raises `BudgetUnavailable`
+(a `BudgetExhausted`), so no paid call is made while the day's spend cannot be read and
+articles stay pending, exactly as when the budget is spent. A cap that cannot be verified
+is treated as reached: an outage costs scoring time, never money. Recording a call's cost
+after the call is best effort: the caller logs a failed `record` and keeps the result,
+because the money is already spent (see `LLMRubricScorer`).
 """
 
 import logging
@@ -25,6 +32,10 @@ class BudgetExhausted(RuntimeError):
     """The LLM budget for the current UTC day is spent."""
 
     code = "llm_budget_exhausted"
+
+
+class BudgetUnavailable(BudgetExhausted):
+    """The spend ledger could not be read, so the budget is treated as spent (fail closed)."""
 
 
 class SpendLedger(Protocol):
@@ -85,7 +96,15 @@ class DailyBudget:
     async def check(self) -> None:
         """Raise `BudgetExhausted` when today's spend has reached the budget."""
         day = self.today()
-        spent = await self.ledger.spent(day)
+        try:
+            spent = await self.ledger.spent(day)
+        except Exception as e:
+            log.warning(
+                "LLM spend ledger unreachable (%s); treating the budget as spent for %s (UTC)",
+                e,
+                day,
+            )
+            raise BudgetUnavailable(f"LLM spend ledger unreachable for {day}") from e
         if spent < self.limit_usd:
             return
         if self._capped_day != day:
