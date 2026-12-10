@@ -4,9 +4,11 @@
 // The test database is shared with other suites, so every article here is published
 // inside a window no other test uses, and every query is limited to that window.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import { createApp } from '../src/app.js';
 import { connect, type Sql } from '../src/db.js';
 import { FeedPageSchema, makeListFeed, type FeedPage } from '../src/feed.js';
+import { AXIS_IDS } from '@unbiased/shared';
 
 const url = process.env.DATABASE_URL;
 
@@ -166,6 +168,43 @@ describe.skipIf(!url)('GET /feed on Postgres', () => {
     const last = await get(`limit=3&cursor=${first.nextCursor}`);
     expect(titlesOf(last)).toEqual([titles.trMicro, titles.trMicroEarlier, titles.deEarly]);
     expect(last.nextCursor).toBeNull();
+  });
+
+  it('gives each item its latest blend score per axis, nulls when unscored', async () => {
+    // Scores reference bias_axes, which the test database may not have seeded yet.
+    for (const id of AXIS_IDS) {
+      const text = sql.json({ en: id, tr: id });
+      await sql`
+        insert into bias_axes (id, name, description, negative_pole, positive_pole)
+        values (${id}, ${text}, ${text}, ${text}, ${text})
+        on conflict (id) do nothing`;
+    }
+    const [tr] = await sql<{ id: string }[]>`
+      select id from articles where source_id = ${ids.tr} and title = ${titles.trLate}`;
+    const score = (axis: string, version: string, value: number, calibrated: boolean, at: string) =>
+      sql`insert into article_scores
+          (article_id, axis_id, scorer_version, value, confidence, calibrated, created_at)
+        values (${tr!.id}, ${axis}, ${version}, ${value}, 0.8, ${calibrated}, ${at}::timestamptz)`;
+    await score('government_alignment', 'blend@1.0.0+old', -0.5, true, '2026-01-01T00:00:00Z');
+    await score('government_alignment', 'blend@1.0.0+new', 0.6, false, '2026-02-01T00:00:00Z');
+    // Not a blend: the feed shows only blended scores.
+    await score('economic', 'llm-rubric@1.0.0', 0.9, true, '2026-02-01T00:00:00Z');
+
+    const page = await get('countries=TR,US&limit=2');
+    const [turkish, english] = page.items;
+    expect(turkish?.title).toBe(titles.trLate);
+    expect(turkish?.scores.map((s) => s.axis)).toEqual([...AXIS_IDS]);
+    const gov = turkish?.scores.find((s) => s.axis === 'government_alignment');
+    expect(gov).toMatchObject({
+      score: 0.6,
+      confidence: 0.8,
+      scorerVersion: 'blend@1.0.0+new',
+      calibrated: false,
+    });
+    expect(gov!.low!).toBeLessThan(0.6);
+    expect(gov!.high!).toBeGreaterThan(0.6);
+    expect(turkish?.scores.find((s) => s.axis === 'economic')?.score).toBeNull();
+    expect(english?.scores.every((s) => s.score === null && s.calibrated === null)).toBe(true);
   });
 
   it('keeps the filter while paging and does not lose rows inside one millisecond', async () => {

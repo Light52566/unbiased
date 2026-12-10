@@ -28,6 +28,17 @@ const PAGE: FeedPage = {
       language: 'tr',
       country: 'TR',
       publishedAt: '2026-12-07T09:00:00.000Z',
+      scores: [
+        {
+          axis: 'government_alignment',
+          score: 0.6,
+          confidence: 0.7,
+          low: 0.3,
+          high: 0.9,
+          scorerVersion: 'blend@1.0.0+abc',
+          calibrated: false,
+        },
+      ],
     },
   ],
   nextCursor: 'abc',

@@ -7,12 +7,16 @@ import { api } from '@/api/client';
 import { DEFAULT_AXIS_PREFS, parseAxisPrefs, serializeAxisPrefs, type AxisPrefs } from './prefs';
 import { readStoredAxes, writeStoredAxes } from './storage';
 
-/** Every bias axis with its localized texts (GET /axes). They rarely change. */
-export function useAxes() {
+/**
+ * Every bias axis with its localized texts (GET /axes). They rarely change.
+ * `enabled: false` holds the request back until there is something to show them for.
+ */
+export function useAxes({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: axesQueryKey(),
     queryFn: ({ signal }) => api.getAxes({ signal }),
     staleTime: 24 * 60 * 60 * 1000,
+    enabled,
   });
 }
 

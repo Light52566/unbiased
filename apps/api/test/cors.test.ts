@@ -17,6 +17,7 @@ const page: FeedPage = {
       language: 'tr',
       country: 'TR',
       publishedAt: '2026-12-01T06:00:00.000Z',
+      scores: [],
     },
   ],
   nextCursor: null,

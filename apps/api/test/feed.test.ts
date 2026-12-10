@@ -27,6 +27,17 @@ const article = {
   language: 'tr',
   country: 'TR',
   publishedAt: '2026-12-01T06:00:00.000Z',
+  scores: [
+    {
+      axis: 'government_alignment' as const,
+      score: 0.6,
+      confidence: 0.8,
+      low: 0.1,
+      high: 1,
+      scorerVersion: 'blend@1.0.0+abc',
+      calibrated: false,
+    },
+  ],
 };
 
 /** An app whose feed records every query it receives and answers with `page`. */
@@ -138,6 +149,8 @@ describe('GET /feed', () => {
     const names = doc.paths['/feed']?.get?.parameters?.map((p) => p.name);
     expect(names).toEqual(['sourceIds', 'countries', 'languages', 'from', 'to', 'limit', 'cursor']);
     expect(doc.components.schemas.FeedPage).toBeDefined();
+    const item = doc.components.schemas.FeedItem as { required?: string[] } | undefined;
+    expect(item?.required).toContain('scores');
   });
 });
 

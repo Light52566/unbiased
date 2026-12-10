@@ -1,6 +1,13 @@
 import { z } from '@hono/zod-openapi';
-import { ArticleSchema, FilterSchema, type Article, type Filter } from '@unbiased/shared';
+import {
+  AXIS_IDS,
+  FeedItemSchema as SharedFeedItemSchema,
+  FilterSchema,
+  type FeedItem,
+  type Filter,
+} from '@unbiased/shared';
 
+import { globalScore, type BlendRow } from './blend.js';
 import type { Sql } from './db.js';
 
 export const FEED_DEFAULT_LIMIT = 20;
@@ -26,7 +33,7 @@ export interface FeedQuery {
 }
 
 export interface FeedPage {
-  items: Article[];
+  items: FeedItem[];
   /** Opaque cursor for the next page; null on the last page. */
   nextCursor: string | null;
 }
@@ -87,9 +94,16 @@ export const FeedQuerySchema = z.object({
 });
 export type FeedQueryParams = z.infer<typeof FeedQuerySchema>;
 
+export const FeedItemSchema = SharedFeedItemSchema.openapi('FeedItem', {
+  description:
+    'An article with its global (blended) score on every axis, in AXIS_IDS order. Score ' +
+    'fields are null on axes the article has no score for. Relative scores are only on ' +
+    'GET /articles/{id}.',
+});
+
 export const FeedPageSchema = z
   .object({
-    items: z.array(ArticleSchema).openapi({ description: 'Newest first' }),
+    items: z.array(FeedItemSchema).openapi({ description: 'Newest first' }),
     nextCursor: z.string().nullable().openapi({ description: 'null on the last page' }),
   })
   .openapi('FeedPage');
@@ -152,6 +166,20 @@ interface FeedRow {
   cursor_at: string;
 }
 
+/**
+ * Latest blend row per (article, axis) for one page of articles, in a single query
+ * (by created_at, as on GET /articles/{id}: blend versions carry a hash and do not sort).
+ */
+function readPageBlends(sql: Sql, ids: readonly string[]) {
+  return sql<(BlendRow & { article_id: string })[]>`
+    select distinct on (article_id, axis_id)
+      article_id, axis_id, scorer_version, value, confidence, calibrated
+    from article_scores
+    where article_id = any(${ids}::uuid[]) and scorer_version like 'blend@%'
+    order by article_id, axis_id, created_at desc, scorer_version desc
+  `;
+}
+
 /** Feed backed by Postgres: newest first, keyset paging on (published_at, id). */
 export function makeListFeed(sql: Sql): ListFeed {
   return async ({ filter, limit, cursor }) => {
@@ -167,6 +195,13 @@ export function makeListFeed(sql: Sql): ListFeed {
     `;
     const page = rows.slice(0, limit);
     const last = page.at(-1);
+    const blends =
+      page.length > 0
+        ? await readPageBlends(
+            sql,
+            page.map((row) => row.id),
+          )
+        : [];
     return {
       items: page.map((row) => ({
         id: row.id,
@@ -177,6 +212,12 @@ export function makeListFeed(sql: Sql): ListFeed {
         language: row.language,
         country: row.country,
         publishedAt: row.published_at.toISOString(),
+        scores: AXIS_IDS.map((axis) =>
+          globalScore(
+            axis,
+            blends.find((b) => b.article_id === row.id && b.axis_id === axis),
+          ),
+        ),
       })),
       nextCursor:
         rows.length > limit && last
