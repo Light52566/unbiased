@@ -184,8 +184,12 @@ def summary_hash(article: Article | RawItem) -> str:
     Scoped to the source, so two outlets with the same headline and blurb stay two
     articles, and prefixed so it cannot equal the hash of a body text.
     """
-    fields = (article.source_id, article.title, article.summary or "")
-    return content_hash("summary-only\n" + "\n".join(fields))
+    return summary_hash_of(article.source_id, article.title, article.summary)
+
+
+def summary_hash_of(source_id: str, title: str, summary: str | None) -> str:
+    """`summary_hash` from its parts."""
+    return content_hash("summary-only\n" + "\n".join((source_id, title, summary or "")))
 
 
 @cache

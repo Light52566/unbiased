@@ -11,6 +11,9 @@
 - A successful response body (feed, sitemap or child sitemap) is read as a stream and
   dropped once it passes `MAX_BODY_BYTES`, decoded, before anything parses it (#258).
 
+- Titles and summaries are stored as plain text (`worker.clean`, #480): feeds put
+  HTML, entities, link footers and the headline itself in their descriptions.
+
 - Each source is polled every 15 to 60 minutes (its `interval_minutes`, clamped).
 - Requests are conditional (ETag / Last-Modified), so unchanged feeds cost a 304.
 - Errors back off exponentially, capped at `MAX_BACKOFF`.
@@ -54,6 +57,7 @@ import feedparser
 import httpx
 
 from worker import __version__, sitemap
+from worker.clean import clean_summary, clean_title
 from worker.netguard import BlockedURL, Resolver, check_public_url, system_resolver
 
 log = logging.getLogger(__name__)
@@ -331,7 +335,7 @@ def parse_feed(body: bytes, source: Source, now: datetime) -> list[RawItem]:
     items = []
     for entry in parsed.entries:
         url = entry.get("link")
-        title = entry.get("title")
+        title = clean_title(entry.get("title") or "")
         if not url or not title:
             continue
         published = _timestamp(entry.get("published_parsed") or entry.get("updated_parsed"))
@@ -341,7 +345,7 @@ def parse_feed(body: bytes, source: Source, now: datetime) -> list[RawItem]:
                 guid=entry.get("id") or url,
                 url=url,
                 title=title,
-                summary=entry.get("summary"),
+                summary=clean_summary(entry.get("summary"), title),
                 language=entry.get("language") or feed_language,
                 country=source.country,
                 published_at=published or now,
@@ -532,7 +536,7 @@ class FeedFetcher:
                 source_id=source.id,
                 guid=e.url,
                 url=e.url,
-                title=e.title,
+                title=clean_title(e.title),
                 summary=None,
                 language=e.language or source.language,
                 country=source.country,
