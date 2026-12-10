@@ -73,22 +73,32 @@ describe.skipIf(!url)('Filter-to-SQL on Postgres', () => {
     await sql.end({ timeout: 1 });
   });
 
+  const gov = (min?: number, max?: number) =>
+    titles({
+      axisRanges: [
+        {
+          axis: 'government_alignment',
+          ...(min !== undefined && { min }),
+          ...(max !== undefined && { max }),
+        },
+      ],
+    });
+
   it('filters on the latest blend per axis, bounds inclusive', async () => {
-    const gov = (min?: number, max?: number) =>
-      titles({
-        axisRanges: [
-          {
-            axis: 'government_alignment',
-            ...(min !== undefined && { min }),
-            ...(max !== undefined && { max }),
-          },
-        ],
-      });
     expect(await gov(-1, 0)).toEqual(['Muhalefet bütçeyi eleştirdi']);
     // 0.1 is stored as real; the bound must still include it.
     expect(await gov(0.1, 0.1)).toEqual(['Merkez Bankası faizi sabit tuttu']);
     expect(await gov(0.5)).toEqual(['Bakan yeni yatırımları övdü']);
     expect(await gov()).toHaveLength(3);
+  });
+
+  it('treats bounds too small for real as 0 instead of failing', async () => {
+    // fast-check found `max: -5e-324`, which Postgres rejects as out of range for real.
+    expect(await gov(undefined, -5e-324)).toEqual(['Muhalefet bütçeyi eleştirdi']);
+    expect(await gov(1e-40)).toEqual([
+      'Bakan yeni yatırımları övdü',
+      'Merkez Bankası faizi sabit tuttu',
+    ]);
   });
 
   it('drops articles with no blend on a ranged axis', async () => {

@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { connect } from '../src/db.js';
-import { feedConditions, type FeedCursor, type FeedFilter } from '../src/feed.js';
+import { feedConditions, realBound, type FeedCursor, type FeedFilter } from '../src/feed.js';
 import { cursorArb, filterArb } from './filter-arbitrary.js';
 
 // Builds SQL text only; this pool never connects.
@@ -95,6 +95,16 @@ describe('Filter-to-SQL (property)', () => {
     expect(text).toMatch(/axis_id = \$1/);
     expect(text).toMatch(/b\.value >= \$2::real and b\.value <= \$3::real/);
     expect(text).toMatch(/scorer_version like 'blend@%'/);
-    expect(parameters).toEqual(['government_alignment', -0.25, 0.1]);
+    expect(parameters).toEqual(['government_alignment', -0.25, Math.fround(0.1)]);
+  });
+});
+
+describe('realBound', () => {
+  it('rounds to float4 and maps underflow to 0', () => {
+    expect(realBound(0.1)).toBe(Math.fround(0.1));
+    expect(realBound(-1)).toBe(-1);
+    expect(realBound(-5e-324)).toBe(0);
+    expect(realBound(1e-40)).toBe(0);
+    expect(realBound(2e-38)).toBe(Math.fround(2e-38));
   });
 });

@@ -132,14 +132,26 @@ export function feedFilterFromParams(
   return FilterSchema.safeParse(raw);
 }
 
+/** Smallest positive normal float4; Postgres rejects real literals that underflow below it. */
+const FLOAT4_MIN_NORMAL = 1.1754943508222875e-38;
+
+/**
+ * A bound as the float4 it compares against: rounded like the stored score, and 0 when it
+ * would underflow (`'-5e-324'::real` is an error, not 0).
+ */
+export function realBound(value: number): number {
+  const rounded = Math.fround(value);
+  return Math.abs(rounded) < FLOAT4_MIN_NORMAL ? 0 : rounded;
+}
+
 /**
  * The article (alias `a`) has a latest blend on `range.axis` inside [min, max]. Bounds are
  * cast to real, the column's type, so a score stored as 0.1 matches `max: 0.1`.
  */
 function axisRangeCondition(sql: Sql, range: AxisRange) {
   const bounds = [sql`true`];
-  if (range.min !== undefined) bounds.push(sql`b.value >= ${range.min}::real`);
-  if (range.max !== undefined) bounds.push(sql`b.value <= ${range.max}::real`);
+  if (range.min !== undefined) bounds.push(sql`b.value >= ${realBound(range.min)}::real`);
+  if (range.max !== undefined) bounds.push(sql`b.value <= ${realBound(range.max)}::real`);
   const latest = latestBlends(sql, sql`article_id = a.id and axis_id = ${range.axis}`);
   return sql`exists (select 1 from (${latest}) b where ${sql` and `.join(bounds)})`;
 }
