@@ -88,6 +88,33 @@ def test_title_at_the_start_of_the_summary_is_removed() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("summary", "title"),
+    [
+        ("Aircraft crash near Ankara", "AI"),
+        ("Ankara'da deprem oldu, hasar tespiti sürüyor.", "Ankara"),
+        ("İstanbul’daki toplantı ertelendi.", "İstanbul"),
+        ("Title—body without spaces", "Title"),
+    ],
+)
+def test_title_is_only_cut_at_a_word_boundary(summary: str, title: str) -> None:
+    assert clean_summary(summary, title) == summary
+
+
+def test_title_followed_by_punctuation_and_space_is_cut() -> None:
+    assert clean_summary("Ankara: deprem oldu.", "Ankara") == "deprem oldu."
+
+
+def test_item_whose_title_is_only_markup_is_skipped() -> None:
+    body = (
+        b'<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>'
+        b"<item><title>&lt;b&gt;&lt;/b&gt;</title><link>https://x.example/1</link></item>"
+        b"</channel></rss>"
+    )
+    source = Source(id="s", feed_url="https://x.example/rss", country="TR", language="tr")
+    assert parse_feed(body, source, datetime(2026, 12, 10, tzinfo=UTC)) == []
+
+
 def test_title_in_the_middle_of_the_summary_is_kept() -> None:
     summary = "Reuters reports: Senate passes budget bill, ending a long standoff."
     assert clean_summary(summary, "Senate passes budget bill") == summary

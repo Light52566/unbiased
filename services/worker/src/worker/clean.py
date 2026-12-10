@@ -147,11 +147,18 @@ def clean_summary(summary: str | None, title: str) -> str | None:
 
 
 def _strip_prefix(text: str, key: str) -> str:
-    """`text` without its leading characters whose `_key` is `key`."""
+    """`text` without its leading characters whose `_key` is `key`.
+
+    Only cut where the title ends at a word boundary: "AI" must not eat the start of
+    "Aircraft", nor "Ankara" leave "da" behind from "Ankara'da". Otherwise `text` is
+    returned unchanged; a repeated title is better than a mangled summary.
+    """
     for end in range(len(text) + 1):
         if _key(text[:end]) == key:
             # Take any punctuation that belongs to the title too (e.g. a closing quote).
             while end < len(text) and not _key(text[end]) and not text[end].isspace():
                 end += 1
+            if end < len(text) and not text[end].isspace():
+                return text
             return text[end:]
     return text
