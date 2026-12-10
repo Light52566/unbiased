@@ -15,6 +15,9 @@
   reset `embed_attempts` to 0 together: `PostgresEmbedStore.retry_embeds`.
 - `article_scores`: one row per article, axis and `scorer_version`. Rows are only
   inserted (`ON CONFLICT DO NOTHING`), so a new version never overwrites an old one.
+- `article_score_attempts`: failed scoring attempts per article, axis and blend version,
+  with `next_attempt_at` for the back-off. At SCORE_MAX_ATTEMPTS the pair is no longer
+  pending; delete its row to retry it.
 """
 
 from collections.abc import Mapping, Sequence
@@ -388,7 +391,13 @@ class PostgresScoreStore:
         self.pool = pool
 
     async def pending_scores(
-        self, blend_versions: Mapping[AxisId, str], *, fetched_after: datetime, limit: int
+        self,
+        blend_versions: Mapping[AxisId, str],
+        *,
+        fetched_after: datetime,
+        now: datetime,
+        max_attempts: int,
+        limit: int,
     ) -> list[PendingArticle]:
         axes, versions = zip(*blend_versions.items(), strict=True)
         async with self.pool.connection() as conn:
@@ -399,10 +408,14 @@ class PostgresScoreStore:
                 " LATERAL (SELECT array_agg(v.axis ORDER BY v.ord) AS axes"
                 "  FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY v(axis, version, ord)"
                 "  WHERE NOT EXISTS (SELECT 1 FROM article_scores x WHERE x.article_id = a.id"
-                "   AND x.axis_id = v.axis AND x.scorer_version = v.version)) m"
+                "   AND x.axis_id = v.axis AND x.scorer_version = v.version)"
+                "  AND NOT EXISTS (SELECT 1 FROM article_score_attempts t"
+                "   WHERE t.article_id = a.id AND t.axis_id = v.axis"
+                "   AND t.scorer_version = v.version"
+                "   AND (t.attempts >= %s OR t.next_attempt_at > %s))) m"
                 " WHERE a.fetched_at > %s AND m.axes IS NOT NULL"
                 " ORDER BY a.fetched_at DESC, a.id LIMIT %s",
-                (list(axes), list(versions), fetched_after, limit),
+                (list(axes), list(versions), max_attempts, now, fetched_after, limit),
             )
             rows = await cur.fetchall()
         pending = []
@@ -418,6 +431,25 @@ class PostgresScoreStore:
                 PendingArticle(id_, title, summary, text, language, country, source, tuple(missing))
             )
         return pending
+
+    async def record_score_failures(
+        self, failures: Sequence[tuple[str, AxisId, str]], *, now: datetime, delay: timedelta
+    ) -> None:
+        if not failures:
+            return
+        ids, axes, versions = (list(c) for c in zip(*failures, strict=True))
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "INSERT INTO article_score_attempts AS t (article_id, axis_id, scorer_version,"
+                " attempts, last_attempt_at, next_attempt_at)"
+                " SELECT f.article_id, f.axis_id, f.scorer_version, 1, %s, %s + %s"
+                " FROM unnest(%s::uuid[], %s::text[], %s::text[])"
+                "  AS f(article_id, axis_id, scorer_version)"
+                " ON CONFLICT (article_id, axis_id, scorer_version) DO UPDATE SET"
+                " attempts = t.attempts + 1, last_attempt_at = EXCLUDED.last_attempt_at,"
+                " next_attempt_at = EXCLUDED.last_attempt_at + %s * power(2, t.attempts)",
+                (now, now, delay, ids, axes, versions, delay),
+            )
 
     async def save_scores(self, article_id: str, results: Sequence[ScoreResult]) -> int:
         rows = [

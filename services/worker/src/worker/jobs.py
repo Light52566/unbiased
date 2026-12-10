@@ -129,10 +129,16 @@ async def embed_articles(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
-    """Cron job: score new articles on every axis, blend the signals and store them."""
+    """Cron job: score new articles on every axis, blend the signals and store them.
+    Axes that keep failing are retried with back-off, at most SCORE_MAX_ATTEMPTS times."""
     store = PostgresScoreStore(ctx["pool"])
     result = await score_pending(
-        store, SourcePriorScorer(), ctx["scorers"], now=datetime.now(UTC), limit=SCORE_BATCH
+        store,
+        SourcePriorScorer(),
+        ctx["scorers"],
+        now=datetime.now(UTC),
+        limit=SCORE_BATCH,
+        max_attempts=get_settings().score_max_attempts,
     )
     return asdict(result)
 

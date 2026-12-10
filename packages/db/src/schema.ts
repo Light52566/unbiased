@@ -236,6 +236,35 @@ export const articleScores = pgTable(
   ],
 );
 
+/**
+ * Failed scoring attempts per article, axis and blended `scorer_version` (#374). The
+ * worker's score step skips the pair until `next_attempt_at` (doubling per failure) and
+ * gives up once `attempts` reaches SCORE_MAX_ATTEMPTS. A new scorer version is a new
+ * blend version, so it starts with no attempts.
+ */
+export const articleScoreAttempts = pgTable(
+  'article_score_attempts',
+  {
+    articleId: uuid('article_id')
+      .notNull()
+      .references(() => articles.id, { onDelete: 'cascade' }),
+    axisId: text('axis_id')
+      .$type<AxisId>()
+      .notNull()
+      .references(() => biasAxes.id),
+    scorerVersion: text('scorer_version').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    lastAttemptAt: timestamp('last_attempt_at', { withTimezone: true }).notNull(),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: 'article_score_attempts_pkey',
+      columns: [t.articleId, t.axisId, t.scorerVersion],
+    }),
+  ],
+);
+
 /** A group of articles (in any language) covering the same real-world event. */
 export const events = pgTable(
   'events',
