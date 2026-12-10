@@ -14,6 +14,8 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
   let sql: Sql;
   let app: ReturnType<typeof createApp>;
   const run = `${process.pid}-${Date.now()}`;
+  // Rows this run inserted: afterAll deletes exactly these, never another run's.
+  const inserted = { sources: [] as string[], events: [] as string[], articles: [] as string[] };
   const day = new Date(Date.UTC(3000, 0, 1) + Math.floor(Math.random() * 35_000) * 86_400_000);
   const at = (time: string) => `${day.toISOString().slice(0, 10)}T${time}Z`;
   const titles = {
@@ -39,19 +41,23 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     const [source] = await sql<{ id: string }[]>`
       insert into sources (name, url, country, language)
       values ('Events test', ${`https://events-test.example/${run}`}, 'TR', 'tr') returning id`;
+    inserted.sources.push(source!.id);
     const event = async (title: string, lastSeen: string, articles: [string, string][]) => {
       const [row] = await sql<{ id: string }[]>`
         insert into events (title, first_seen_at, last_seen_at)
         values (${title}, ${at('00:00:00')}::timestamptz, ${at(lastSeen)}::timestamptz)
         returning id`;
+      inserted.events.push(row!.id);
       for (const [language, country] of articles) {
-        await sql`
+        const [link] = await sql<{ article_id: string }[]>`
           with a as (
             insert into articles (source_id, url, title, language, country, published_at)
             values (${source!.id}, ${`https://events-test.example/${run}/${crypto.randomUUID()}`},
               ${title}, ${language}, ${country}, ${at('00:00:00')}::timestamptz)
             returning id)
-          insert into event_articles (event_id, article_id) select ${row!.id}, id from a`;
+          insert into event_articles (event_id, article_id) select ${row!.id}, id from a
+          returning article_id`;
+        inserted.articles.push(link!.article_id);
       }
     };
     await event(titles.rates, '18:00:00', [
@@ -66,8 +72,9 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
 
   afterAll(async () => {
     if (!sql) return;
-    await sql`delete from events where first_seen_at = ${at('00:00:00')}::timestamptz`;
-    await sql`delete from sources where url = ${`https://events-test.example/${run}`}`;
+    await sql`delete from articles where id = any(${inserted.articles}::uuid[])`;
+    await sql`delete from events where id = any(${inserted.events}::uuid[])`;
+    await sql`delete from sources where id = any(${inserted.sources}::uuid[])`;
     await sql.end({ timeout: 1 });
   });
 
