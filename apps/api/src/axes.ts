@@ -3,6 +3,12 @@ import { AXIS_IDS, AxisSchema as SharedAxisSchema, type Axis } from '@unbiased/s
 
 import type { Sql } from './db.js';
 
+/**
+ * Cache-Control for a successful GET /axes. The axes are nearly static: clients and shared
+ * caches reuse the list for 5 minutes, then may serve it stale for a day while revalidating.
+ */
+export const AXES_CACHE_CONTROL = 'public, max-age=300, stale-while-revalidate=86400';
+
 /** Reads every bias axis, in the order of AXIS_IDS. */
 export type ListAxes = () => Promise<Axis[]>;
 

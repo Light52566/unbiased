@@ -3,7 +3,7 @@
 import type { Axis } from '@unbiased/shared';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { AxisListSchema } from '../src/axes.js';
+import { AXES_CACHE_CONTROL, AxisListSchema } from '../src/axes.js';
 
 const axes: Axis[] = [
   {
@@ -41,11 +41,19 @@ describe('GET /axes', () => {
     expect(gov?.positivePole.tr).toBe('Hükümet yanlısı');
   });
 
+  it('lets clients and shared caches reuse a 200 briefly', async () => {
+    const res = await app.request('/axes');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe(AXES_CACHE_CONTROL);
+    expect(AXES_CACHE_CONTROL).toMatch(/^public, max-age=\d+, stale-while-revalidate=\d+$/);
+  });
+
   it('answers 503 when no database is configured', async () => {
     const bare = createApp({ version: 'test', checkDb: async () => 'unconfigured' });
     const res = await bare.request('/axes');
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ error: 'unavailable' });
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 
   it('is described in the OpenAPI document', async () => {
@@ -57,5 +65,8 @@ describe('GET /axes', () => {
     expect(responses.sort()).toEqual(['200', '503']);
     expect(doc.components.schemas.Axis).toBeDefined();
     expect(doc.components.schemas.AxisList).toBeDefined();
+    const ok = doc.paths['/axes']?.get?.responses?.['200'] as
+      { headers?: Record<string, unknown> } | undefined;
+    expect(ok?.headers?.['Cache-Control']).toBeDefined();
   });
 });
