@@ -1,5 +1,6 @@
 // /feed request handling without a database: params to Filter, validation, cursors.
 // The SQL itself is covered against Postgres in feed.db.test.ts.
+import fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connect } from '../src/db.js';
@@ -14,6 +15,8 @@ import {
   type FeedPage,
   type FeedQuery,
 } from '../src/feed.js';
+import { AXIS_IDS, feedSearchParams } from '@unbiased/shared';
+import { filterArb } from './filter-arbitrary.js';
 
 const SOURCE_A = '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10';
 const SOURCE_B = '5d3c1f6a-8e2b-4c7d-9f10-2a3b4c5d6e7f';
@@ -93,6 +96,27 @@ describe('GET /feed', () => {
     ]);
   });
 
+  it('turns eventIds and axis.<id>=min,max into eventIds and axisRanges', async () => {
+    const { app, calls } = recordingApp();
+    const event = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c';
+    await app.request(
+      `/feed?eventIds=${event}&axis.government_alignment=0.1,&axis.economic=-0.5,0.25&axis.social=,`,
+    );
+    await app.request('/feed?axis.social=,-1e-7');
+    expect(calls.map((c) => c.filter)).toEqual([
+      {
+        eventIds: [event],
+        // AXIS_IDS order; an empty bound is open.
+        axisRanges: [
+          { axis: 'economic', min: -0.5, max: 0.25 },
+          { axis: 'social' },
+          { axis: 'government_alignment', min: 0.1 },
+        ],
+      },
+      { axisRanges: [{ axis: 'social', max: -1e-7 }] },
+    ]);
+  });
+
   it('combines filters and passes limit and cursor through', async () => {
     const { app, calls } = recordingApp();
     const cursor = encodeCursor({ publishedAt: '2026-12-01T06:00:00.123456Z', id: article.id });
@@ -123,6 +147,16 @@ describe('GET /feed', () => {
     ['limit above the maximum', 'limit=101'],
     ['a non-numeric limit', 'limit=ten'],
     ['a cursor this API did not issue', 'cursor=not-a-cursor'],
+    ['an event id that is not a uuid', 'eventIds=budget'],
+    ['an axis range with min above max', 'axis.economic=0.5,-0.5'],
+    ['an axis bound above 1', 'axis.economic=,1.5'],
+    ['an axis bound below -1', 'axis.social=-2,'],
+    ['an unknown axis', 'axis.religion=-1,1'],
+    ['an axis range without a comma', 'axis.economic=0.5'],
+    ['an axis range with three bounds', 'axis.economic=0,0.1,0.2'],
+    ['an axis bound that is not a number', 'axis.economic=left,'],
+    ['a hex axis bound', 'axis.economic=0x1,'],
+    ['an axis given twice', 'axis.economic=0,1&axis.economic=-1,0'],
   ])('answers 400 for %s', async (_, query) => {
     const { app, calls } = recordingApp();
     const res = await app.request(`/feed?${query}`);
@@ -147,10 +181,38 @@ describe('GET /feed', () => {
       components: { schemas: Record<string, unknown> };
     };
     const names = doc.paths['/feed']?.get?.parameters?.map((p) => p.name);
-    expect(names).toEqual(['sourceIds', 'countries', 'languages', 'from', 'to', 'limit', 'cursor']);
+    expect(names).toEqual([
+      'sourceIds',
+      'countries',
+      'languages',
+      'from',
+      'to',
+      'eventIds',
+      ...AXIS_IDS.map((axis) => `axis.${axis}`),
+      'limit',
+      'cursor',
+    ]);
     expect(doc.components.schemas.FeedPage).toBeDefined();
     const item = doc.components.schemas.FeedItem as { required?: string[] } | undefined;
     expect(item?.required).toContain('scores');
+  });
+});
+
+describe('feedSearchParams then GET /feed', () => {
+  it('gives back the same Filter', async () => {
+    const { app, calls } = recordingApp();
+    await fc.assert(
+      fc.asyncProperty(filterArb, async (filter) => {
+        calls.length = 0;
+        const res = await app.request(`/feed?${feedSearchParams({ filter }).toString()}`);
+        expect(res.status).toBe(200);
+        // `dateRange: {}` constrains nothing, exactly like no dateRange; a query string has
+        // only one way to say it.
+        const { dateRange, ...rest } = filter;
+        const expected = dateRange?.from || dateRange?.to ? filter : rest;
+        expect(calls[0]?.filter).toEqual(expected);
+      }),
+    );
   });
 });
 

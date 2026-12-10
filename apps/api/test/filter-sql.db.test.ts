@@ -4,10 +4,11 @@
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Load feed first: it extends zod with `.openapi()` before the shared schemas are built.
-import { feedConditions, makeListFeed, type FeedFilter } from '../src/feed.js';
+import { feedConditions, FeedPageSchema, makeListFeed, type FeedFilter } from '../src/feed.js';
+import { createApp } from '../src/app.js';
 import { connect, type Sql } from '../src/db.js';
 import { cursorArb, filterArb } from './filter-arbitrary.js';
-import { AXIS_IDS } from '@unbiased/shared';
+import { AXIS_IDS, feedSearchParams } from '@unbiased/shared';
 
 const url = process.env.DATABASE_URL;
 
@@ -116,6 +117,28 @@ describe.skipIf(!url)('Filter-to-SQL on Postgres', () => {
         axisRanges: [{ axis: 'government_alignment', max: 0 }],
       }),
     ).toEqual(['Muhalefet bütçeyi eleştirdi']);
+  });
+
+  it('applies axis.<id> and eventIds query params on GET /feed', async () => {
+    const app = createApp({
+      version: 'test',
+      checkDb: async () => 'ok',
+      listFeed: makeListFeed(sql),
+    });
+    const feed = async (query: string) => {
+      const window = feedSearchParams({ filter: { dateRange } }).toString();
+      const res = await app.request(`/feed?${window}&${query}`);
+      expect(res.status).toBe(200);
+      return FeedPageSchema.parse(await res.json()).items.map((item) => item.title);
+    };
+    expect(await feed('axis.government_alignment=0.1,')).toEqual([
+      'Bakan yeni yatırımları övdü',
+      'Merkez Bankası faizi sabit tuttu',
+    ]);
+    expect(await feed(`eventIds=${ids.event}&axis.government_alignment=,0`)).toEqual([
+      'Muhalefet bütçeyi eleştirdi',
+    ]);
+    expect(await feed('axis.economic=,')).toEqual([]);
   });
 
   it('runs every parsed filter (with or without a cursor) as valid SQL', async () => {

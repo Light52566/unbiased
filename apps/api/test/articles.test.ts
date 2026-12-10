@@ -67,6 +67,23 @@ describe('GET /articles/{id}', () => {
     expect(feeds).toEqual([{ sourceIds: [SOURCE], countries: ['TR'] }]);
   });
 
+  it('passes event and axis-range params on as the feed peer set', async () => {
+    const { app, feeds } = recordingApp();
+    const res = await app.request(`/articles/${ID}?eventIds=${SOURCE}&axis.social=-0.5,`);
+    expect(res.status).toBe(200);
+    expect(feeds).toEqual([{ eventIds: [SOURCE], axisRanges: [{ axis: 'social', min: -0.5 }] }]);
+  });
+
+  it.each(['axis.social=0.5,-0.5', 'axis.religion=,'])(
+    'answers 400 for an invalid axis range (%s), without reading',
+    async (query) => {
+      const { app, calls } = recordingApp();
+      const res = await app.request(`/articles/${ID}?${query}`);
+      expect(res.status).toBe(400);
+      expect(calls).toEqual([]);
+    },
+  );
+
   it('answers 400 for an invalid feed filter, without reading', async () => {
     const { app, calls } = recordingApp();
     const res = await app.request(`/articles/${ID}?sourceIds=not-a-uuid`);

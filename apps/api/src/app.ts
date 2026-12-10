@@ -113,7 +113,7 @@ const feedRoute = createRoute({
   method: 'get',
   path: '/feed',
   tags: ['feed'],
-  summary: 'Articles, newest first, filtered by source, date, country and language',
+  summary: 'Articles, newest first, filtered by source, date, country, language, event and score',
   description:
     'Each item carries its global score per axis (null when unscored). ' +
     'Filters combine with AND; the values inside one list combine with OR. ' +
@@ -222,7 +222,7 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(feedRoute, async (c) => {
     const params = c.req.valid('query');
-    const filter = feedFilterFromParams(params);
+    const filter = feedFilterFromParams(params, Object.keys(c.req.queries()));
     if (!filter.success) {
       return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
     }
@@ -244,7 +244,7 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(articleRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const filter = feedFilterFromParams(c.req.valid('query'));
+    const filter = feedFilterFromParams(c.req.valid('query'), Object.keys(c.req.queries()));
     if (!filter.success) {
       return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
     }

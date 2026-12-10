@@ -28,13 +28,7 @@ export const ArticleParamsSchema = z.object({
 });
 
 /** The reader's feed filter, same params as GET /feed; omit them all and `relative.feed` is null. */
-export const ArticleQuerySchema = FeedQuerySchema.pick({
-  sourceIds: true,
-  countries: true,
-  languages: true,
-  from: true,
-  to: true,
-});
+export const ArticleQuerySchema = FeedQuerySchema.omit({ limit: true, cursor: true });
 
 export const ArticleDetailSchema = SharedArticleDetailSchema.openapi('ArticleDetail');
 
