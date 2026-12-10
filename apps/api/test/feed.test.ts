@@ -16,7 +16,7 @@ import {
   type FeedQuery,
 } from '../src/feed.js';
 import { AXIS_IDS, feedSearchParams } from '@unbiased/shared';
-import { filterArb } from './filter-arbitrary.js';
+import { filterArb } from '@unbiased/shared/testing';
 
 const SOURCE_A = '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10';
 const SOURCE_B = '5d3c1f6a-8e2b-4c7d-9f10-2a3b4c5d6e7f';

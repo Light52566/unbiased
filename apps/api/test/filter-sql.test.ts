@@ -5,7 +5,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { connect } from '../src/db.js';
 import { feedConditions, realBound, type FeedCursor, type FeedFilter } from '../src/feed.js';
-import { cursorArb, filterArb } from './filter-arbitrary.js';
+import { filterArb } from '@unbiased/shared/testing';
+import { cursorArb } from './cursor-arbitrary.js';
 
 // Builds SQL text only; this pool never connects.
 const sql = connect('postgres://nobody@127.0.0.1:1/none')!;

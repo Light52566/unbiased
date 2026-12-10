@@ -4,61 +4,23 @@ import { describe, test } from 'node:test';
 import fc from 'fast-check';
 
 import {
-  AXIS_IDS,
   feedSearchParams,
   filterFromSearchParams,
-  FilterSchema,
   type FeedFilterSearchParams,
   type Filter,
 } from './index.ts';
+import { filterArb } from './testing.ts';
 
 /** A query string the way a server or router sees it: one string per key. */
 const decode = (query: URLSearchParams) =>
   filterFromSearchParams(Object.fromEntries(query) as FeedFilterSearchParams, query.keys());
 
-const timestamp = fc
-  .date({ min: new Date('1990-01-01T00:00:00Z'), max: new Date('2035-12-31T23:59:59Z') })
-  .filter((d) => !Number.isNaN(d.getTime()))
-  .map((d) => d.toISOString());
-
-const list = <T>(item: fc.Arbitrary<T>) => fc.array(item, { minLength: 1, maxLength: 4 });
-
-const ordered = (a: number, b: number) => (a <= b ? [a, b] : [b, a]);
-
-const axisValue = fc.double({ min: -1, max: 1, noNaN: true });
-
-/** Any Filter the shared schema accepts. `dateRange: {}` is left out: see the test below. */
-const filterArb: fc.Arbitrary<Filter> = fc
-  .record(
-    {
-      sourceIds: list(fc.uuid({ version: 4 })),
-      countries: list(fc.constantFrom('US', 'TR', 'DE', 'FR', 'GR')),
-      languages: list(fc.constantFrom('en', 'tr', 'de', 'pt-BR', 'zh-Hant-TW', 'es-419')),
-      dateRange: fc
-        .tuple(timestamp, timestamp, fc.constantFrom('from', 'to', 'both'))
-        .map(([a, b, ends]) => {
-          const [from, to] = ordered(Date.parse(a), Date.parse(b)).map((t) =>
-            new Date(t).toISOString(),
-          );
-          return { ...(ends !== 'to' ? { from } : {}), ...(ends !== 'from' ? { to } : {}) };
-        }),
-      eventIds: list(fc.uuid({ version: 4 })),
-      axisRanges: fc.subarray([...AXIS_IDS], { minLength: 1 }).chain((axes) =>
-        fc.tuple(
-          ...axes.map((axis) =>
-            fc
-              .tuple(axisValue, axisValue, fc.boolean(), fc.boolean())
-              .map(([a, b, hasMin, hasMax]) => {
-                const [min, max] = ordered(a, b);
-                return { axis, ...(hasMin ? { min } : {}), ...(hasMax ? { max } : {}) };
-              }),
-          ),
-        ),
-      ),
-    },
-    { requiredKeys: [] },
-  )
-  .map((raw) => FilterSchema.parse(raw));
+/**
+ * `dateRange: {}` bounds nothing, so it has no query params and decodes to no dateRange.
+ * Drop it to get the Filter a round trip should give back.
+ */
+const withoutEmptyDateRange = ({ dateRange, ...rest }: Filter): Filter =>
+  dateRange && Object.keys(dateRange).length > 0 ? { ...rest, dateRange } : rest;
 
 // A Turkish-language feed, filtered on every field.
 const turkish: Filter = {
@@ -79,9 +41,14 @@ describe('filterFromSearchParams', () => {
       fc.property(filterArb, (filter) => {
         const decoded = decode(feedSearchParams({ filter }));
         assert.ok(decoded.success);
-        assert.deepEqual(decoded.data, filter);
+        assert.deepEqual(decoded.data, withoutEmptyDateRange(filter));
       }),
     );
+  });
+
+  test('reads an empty dateRange back as no dateRange', () => {
+    const decoded = decode(feedSearchParams({ filter: { countries: ['TR'], dateRange: {} } }));
+    assert.deepEqual(decoded, { success: true, data: { countries: ['TR'] } });
   });
 
   test('round-trips a Turkish filter on every field, -0 included', () => {
