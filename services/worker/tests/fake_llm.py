@@ -18,9 +18,9 @@ PRICING = Pricing(input_usd_per_mtok=3.0, output_usd_per_mtok=15.0)
 def article(request: dict[str, Any]) -> str:
     """The article text inside the user message of a `messages.create` request."""
     content = request["messages"][0]["content"]
-    match = re.search(r"<article>\n(.*)\n</article>", content, re.S)
+    match = re.search(r"<(article-[0-9a-f]{16})>\n(.*)\n</\1>", content, re.S)
     assert match is not None
-    return match.group(1)
+    return match.group(2)
 
 
 def first_sentence_reply(request: dict[str, Any]) -> str:
