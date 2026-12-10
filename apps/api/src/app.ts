@@ -6,7 +6,7 @@ import {
   ArticleQuerySchema,
   type GetArticle,
 } from './articles.js';
-import { AxisListSchema, type ListAxes } from './axes.js';
+import { AXES_CACHE_CONTROL, AxisListSchema, type ListAxes } from './axes.js';
 import { EventPageSchema, EventQuerySchema, type ListEvents } from './events.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
@@ -200,6 +200,13 @@ const axesRoute = createRoute({
     200: {
       description: 'Every bias axis',
       content: { 'application/json': { schema: AxisListSchema } },
+      headers: z.object({
+        'Cache-Control': z.string().openapi({
+          description:
+            'Axes rarely change, so clients and shared caches may reuse the list briefly',
+          example: AXES_CACHE_CONTROL,
+        }),
+      }),
     },
     503: {
       description: 'No database is configured',
@@ -306,9 +313,12 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(axesRoute, async (c) => {
     if (!deps.listAxes) {
+      c.header('Cache-Control', 'no-store');
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
-    return c.json({ axes: await deps.listAxes() }, 200);
+    const axes = await deps.listAxes();
+    c.header('Cache-Control', AXES_CACHE_CONTROL);
+    return c.json({ axes }, 200);
   });
 
   // Each POST /sources can make several outbound fetches, so it is rate limited per client.
