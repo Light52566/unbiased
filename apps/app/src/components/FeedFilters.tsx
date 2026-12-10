@@ -228,6 +228,13 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
         onRequestClose={() => setOpen(false)}
       >
         <View style={[styles.backdrop, web ? styles.side : styles.bottom]}>
+          {/* Behind the sheet, not around it, so taps inside the sheet never reach it. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('filters.close')}
+            onPress={() => setOpen(false)}
+            style={StyleSheet.absoluteFill}
+          />
           <View
             testID="filter-sheet"
             style={[

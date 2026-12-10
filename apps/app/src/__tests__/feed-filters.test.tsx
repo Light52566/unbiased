@@ -1,5 +1,6 @@
 import type { Filter } from '@unbiased/shared';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { Platform } from 'react-native';
 
 import { apiBaseUrl } from '@/api/client';
 import { DEMO_AXES } from '@/api/demo';
@@ -216,6 +217,29 @@ describe('feed filters on screen', () => {
     // The unfiltered feed comes back from the query cache, so only the URL changes.
     expect(urlParams().has('axis.economic')).toBe(false);
     expect(screen.queryByLabelText(/^Filtreyi kaldır: Ekonomik/)).toBeNull();
+  });
+
+  describe.each(['ios', 'web'] as const)('closing the sheet (%s layout)', (os) => {
+    beforeEach(() => {
+      jest.replaceProperty(Platform, 'OS', os);
+    });
+
+    it('closes on a backdrop tap but not on a tap inside the sheet', async () => {
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      view = await renderRouter(routes, { initialUrl: '/' });
+      await screen.findByText('Story 1');
+      await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+      expect(screen.getByTestId('filter-sheet')).toBeTruthy();
+
+      // Taps on the sheet and on its title stay inside it.
+      await act(async () => fireEvent.press(screen.getByTestId('filter-sheet')));
+      await act(async () => fireEvent.press(screen.getByText(tr.title)));
+      expect(screen.getByTestId('filter-sheet')).toBeTruthy();
+
+      expect(tr.close).toBe('Filtreleri kapat');
+      await act(async () => fireEvent.press(screen.getByRole('button', { name: tr.close })));
+      expect(screen.queryByTestId('filter-sheet')).toBeNull();
+    });
   });
 
   describe('axis controls while GET /axes is pending or failing', () => {
