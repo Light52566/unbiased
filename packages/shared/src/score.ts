@@ -91,7 +91,8 @@ export type ScoreSnippetResponse = z.infer<typeof ScoreSnippetResponseSchema>;
 /**
  * Every `error` code `POST /score` answers with. `rate_limited` (429): wait for
  * `Retry-After`; `scorer_failed` and `scorer_timeout` (502): retrying may succeed;
- * `unavailable` (503): scoring is not configured on this server.
+ * `unavailable` (503): scoring is not configured on this server;
+ * `llm_budget_exhausted` (503): today's LLM budget is spent, scoring resumes the next UTC day.
  */
 export const SCORE_ERROR_CODES = [
   'invalid_request',
@@ -99,6 +100,7 @@ export const SCORE_ERROR_CODES = [
   'scorer_failed',
   'scorer_timeout',
   'unavailable',
+  'llm_budget_exhausted',
 ] as const;
 export const ScoreErrorCodeSchema = z.enum(SCORE_ERROR_CODES);
 export type ScoreErrorCode = z.infer<typeof ScoreErrorCodeSchema>;
