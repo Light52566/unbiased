@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from fake_llm import ANCHORS, PRICING, FakeClient, fake_scorer
 
+from worker.config import Settings
 from worker.llm_scorer import RUBRICS_DIR, LLMRubricScorer, LLMScoreError, MemoryCache
 from worker.scoring import check_score
 
@@ -56,6 +57,7 @@ async def test_scores_article_with_rubric_anchors_and_located_quotes(language: s
     assert request["model"] == "claude-test"
     assert (RUBRICS_DIR / "economic.md").read_text() in request["system"]
     assert request["output_config"]["format"]["type"] == "json_schema"
+    assert request["output_config"]["effort"] == "low"
     user = request["messages"][0]["content"]
     assert f"Article language: {language}\nArticle country: {country}" in user
     assert f"<article>\n{text}\n</article>" in user
@@ -100,7 +102,7 @@ async def test_cache_hits_skip_the_api_and_are_keyed_by_version() -> None:
 
 def test_version_folds_in_model_rubrics_and_anchor_digests(tmp_path: Path) -> None:
     base = fake_scorer()
-    assert base.version.startswith("llm-rubric@1.0.0+")
+    assert base.version.startswith("llm-rubric@1.1.0+")
     assert fake_scorer(model="claude-other").version != base.version
 
     anchors = tmp_path / "anchors"
@@ -177,3 +179,11 @@ async def test_live_scores_a_turkish_article() -> None:
     result = await scorer.score(text, language="tr", country=country, axis="government_alignment")
     check_score(result, text=text, axis="government_alignment", scorer_version=scorer.version)
     assert result.evidence
+
+
+def test_defaults_to_haiku_at_haiku_prices(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("LLM_MODEL", "LLM_INPUT_USD_PER_MTOK", "LLM_OUTPUT_USD_PER_MTOK"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings()
+    assert settings.llm_model == "claude-haiku-5-5"
+    assert (settings.llm_input_usd_per_mtok, settings.llm_output_usd_per_mtok) == (0.10, 0.50)

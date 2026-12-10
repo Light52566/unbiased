@@ -19,10 +19,10 @@ class Settings(BaseSettings):
     #: job blends the source prior only and POST /score answers 503.
     anthropic_api_key: str | None = Field(default=None, repr=False)
     #: Claude model used by the LLM rubric scorer (part of its scorer_version).
-    llm_model: str = "claude-sonnet-5-5"
+    llm_model: str = "claude-haiku-5-5"
     #: USD per million tokens, only used to log the cost of each LLM call.
-    llm_input_usd_per_mtok: float = Field(default=3.0, ge=0)
-    llm_output_usd_per_mtok: float = Field(default=15.0, ge=0)
+    llm_input_usd_per_mtok: float = Field(default=0.10, ge=0)
+    llm_output_usd_per_mtok: float = Field(default=0.50, ge=0)
 
 
 #: The repository root in a source checkout (services/worker/src/worker/config.py).
