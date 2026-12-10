@@ -3,6 +3,7 @@
 The LLM scorer runs against the fake client; the live run is marked `llm`.
 """
 
+import asyncio
 import json
 import os
 import re
@@ -110,6 +111,85 @@ async def test_dummy_report_is_a_markdown_table_per_axis_language_country() -> N
         for group in ("all", "language=en", "language=tr", "country=US", "country=TR"):
             assert t[(axis, group)][1] == "100%"
     assert report == await ev.evaluate(DummyScorer(), rows)  # deterministic
+
+
+class SlowScorer(OracleScorer):
+    """Oracle whose later calls finish first; records the peak number in flight."""
+
+    def __init__(self, rows: list[ev.Row]) -> None:
+        super().__init__(rows)
+        self.in_flight = 0
+        self.peak = 0
+        self.calls = 0
+
+    async def score(self, text: str, *, language: str, country: str, axis: AxisId) -> ScoreResult:
+        self.calls += 1
+        delay = 0.01 / self.calls  # reverse the completion order
+        self.in_flight += 1
+        self.peak = max(self.peak, self.in_flight)
+        await asyncio.sleep(delay)
+        self.in_flight -= 1
+        return await super().score(text, language=language, country=country, axis=axis)
+
+
+@pytest.mark.parametrize("concurrency", [2, 5])
+async def test_concurrency_is_bounded_and_keeps_order_and_results(concurrency: int) -> None:
+    rows = ev.load_dataset(TINY)  # en + tr rows
+    sequential = await ev.predict(SlowScorer(rows), rows, concurrency=1)
+    scorer = SlowScorer(rows)
+    concurrent = await ev.predict(scorer, rows, concurrency=concurrency)
+    assert scorer.peak == concurrency
+    assert concurrent == sequential
+    assert [(p.row.id, p.axis) for p in concurrent] == [(r.id, a) for r in rows for a in r.labels]
+    assert await ev.evaluate(SlowScorer(rows), rows, concurrency=concurrency) == (
+        await ev.evaluate(SlowScorer(rows), rows, concurrency=1)
+    )
+
+
+async def test_concurrency_below_one_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(ValueError):
+        await ev.predict(DummyScorer(), [], concurrency=0)
+    with pytest.raises(SystemExit):
+        await ev.main(["--dataset", str(TINY), "--scorer", "dummy", "--concurrency", "0"])
+    assert "--concurrency" in capsys.readouterr().err
+
+
+async def test_single_outlet_warns_that_calibration_is_empty(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rows = [r for r in ev.load_dataset(TINY) if r.outlet == "ornek-gazete"]  # Turkish only
+    assert {r.language for r in rows} == {"tr"}
+    calib, test = ev.split_outlets(rows)
+    assert not calib and test == {"ornek-gazete"}
+    report = await ev.evaluate(DummyScorer(), rows)
+    assert "no calibration set" in capsys.readouterr().err
+    assert "Calibration outlets: –" in report
+
+    await ev.evaluate(DummyScorer(), ev.load_dataset(TINY))
+    assert "warning" not in capsys.readouterr().err
+
+
+def test_groups_below_min_n_hide_spearman_and_calibrated_mae() -> None:
+    rows = [r for r in ev.load_dataset(TINY) if r.language == "tr"]
+    preds = [ev.Prediction(r, "economic", r.labels["economic"], r.labels["economic"]) for r in rows]
+    full = ev.metrics(preds, (1.0, 0.0))
+    assert full.spearman == pytest.approx(1.0) and full.calibrated_mae == pytest.approx(0.0)
+    small = ev.metrics(preds[: ev.MIN_N - 1], (1.0, 0.0))
+    assert small.spearman is None and small.calibrated_mae is None
+    assert small.mae == pytest.approx(0.0)  # raw MAE and coverage still shown
+    # Abstentions do not count towards the minimum.
+    abstained = [ev.Prediction(p.row, p.axis, p.gold, None) for p in preds[ev.MIN_N - 1 :]]
+    assert ev.metrics(preds[: ev.MIN_N - 1] + abstained, (1.0, 0.0)).spearman is None
+
+
+async def test_report_shows_dash_for_small_groups() -> None:
+    rows = ev.load_dataset(TINY)
+    t = table(await ev.evaluate(OracleScorer(rows), rows))
+    for (_, group), cells in t.items():
+        n = int(cells[0])
+        if n < ev.MIN_N:
+            assert cells[3] == "–" and cells[4] == "–", group
+    assert any(int(c[0]) < ev.MIN_N for c in t.values())  # the fixture has small groups
 
 
 def score_by_keyword(request: dict[str, Any]) -> str:
