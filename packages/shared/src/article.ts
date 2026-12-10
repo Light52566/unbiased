@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { FeedFilter } from './feed.ts';
 import { CountryCodeSchema, LanguageTagSchema, TimestampSchema } from './common.ts';
 import { ArticleAxisScoreSchema } from './score.ts';
 import { SourceSchema } from './source.ts';
@@ -26,5 +27,9 @@ export const ArticleDetailSchema = ArticleSchema.extend({
 });
 export type ArticleDetail = z.infer<typeof ArticleDetailSchema>;
 
-/** TanStack Query key for one article. */
-export const articleQueryKey = (id: string) => ['article', id] as const;
+/**
+ * TanStack Query key for one article. With a feed filter the API also returns the
+ * "vs. your feed" figures, so the filter is part of the key.
+ */
+export const articleQueryKey = (id: string, filter?: FeedFilter) =>
+  filter ? (['article', id, filter] as const) : (['article', id] as const);
