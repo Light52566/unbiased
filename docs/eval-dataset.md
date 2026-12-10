@@ -15,6 +15,10 @@ uv run python -m worker.eval --dataset <path> --scorer llm --output "$GITHUB_STE
 | `--test-fraction` | share of outlets held out for test, default `0.5` |
 | `--output` | also append the report to this file, e.g. the workflow summary |
 
+To run it on GitHub, start the **Eval** workflow (`.github/workflows/eval.yml`) from the
+Actions tab with a dataset path and a scorer. The report appears in the run summary.
+`llm` uses the `ANTHROPIC_API_KEY` repository secret; the workflow never runs on push.
+
 ## Rows
 
 One JSON object per line, UTF-8. Blank lines are skipped.

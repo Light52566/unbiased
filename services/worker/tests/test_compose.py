@@ -77,3 +77,14 @@ def test_data_dir_prefers_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert (REPO_ROOT / "docs" / "rubrics" / "economic.md").is_file()
     monkeypatch.setenv("RUBRICS_DIR", str(tmp_path))
     assert data_dir("RUBRICS_DIR", "docs/rubrics") == tmp_path
+
+
+def test_eval_workflow_offers_every_scorer() -> None:
+    from worker.config import REPO_ROOT
+    from worker.eval import SCORERS
+
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/eval.yml").read_text())
+    inputs = workflow[True]["workflow_dispatch"]["inputs"]  # PyYAML reads `on:` as True
+    assert sorted(inputs["scorer"]["options"]) == sorted(SCORERS)
+    assert (REPO_ROOT / "services/worker" / inputs["dataset"]["default"]).is_file()
+    assert set(workflow[True]) == {"workflow_dispatch"}  # never on push: llm runs are paid

@@ -1,0 +1,61 @@
+# Manual bias-scoring evaluation (#41). Scores a labelled JSONL set with one scorer and
+# writes the markdown report (docs/eval-dataset.md) to the run summary. It is never run on
+# push: `--scorer llm` makes one paid LLM call per labelled (row, axis) pair.
+name: Eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset:
+        description: Labelled JSONL file, relative to services/worker
+        required: true
+        default: tests/fixtures/eval/tiny.jsonl
+      scorer:
+        description: Scorer to evaluate (llm uses the ANTHROPIC_API_KEY secret)
+        required: true
+        type: choice
+        options: [dummy, llm]
+        default: dummy
+      test_fraction:
+        description: Share of outlets held out for test
+        required: true
+        default: '0.5'
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    name: Score report
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: services/worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --all-extras --dev
+      - name: Run the evaluation
+        env:
+          DATASET: ${{ inputs.dataset }}
+          SCORER: ${{ inputs.scorer }}
+          TEST_FRACTION: ${{ inputs.test_fraction }}
+          ANTHROPIC_API_KEY: ${{ inputs.scorer == 'llm' && secrets.ANTHROPIC_API_KEY || '' }}
+        run: |
+          if [ "$SCORER" = llm ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::--scorer llm needs the ANTHROPIC_API_KEY repository secret"
+            exit 1
+          fi
+          {
+            echo "## Eval: \`$SCORER\` on \`$DATASET\`"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          uv run python -m worker.eval --dataset "$DATASET" --scorer "$SCORER" \
+            --test-fraction "$TEST_FRACTION" --output "$GITHUB_STEP_SUMMARY"
