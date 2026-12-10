@@ -167,6 +167,20 @@ describe('describeBiasMeter', () => {
       }),
     ).toBe('Economic: 1.00 toward Left. Compared with the US average.');
   });
+
+  it('speaks a band given with low > high in ascending order', () => {
+    expect(
+      describeBiasMeter({
+        axis: economic,
+        value: -0.4,
+        band: { low: 0, high: -0.6 },
+        calibrated: true,
+        locale: 'en',
+        mode: 'global',
+        strings: biasMeterStrings.en,
+      }),
+    ).toBe('Economic: 0.40 toward Left. Likely range: 0.60 toward Left to centre.');
+  });
 });
 
 describe('localize and getBiasMeterStrings', () => {
@@ -175,5 +189,29 @@ describe('localize and getBiasMeterStrings', () => {
     expect(localize(economic.name, 'de')).toBe('Economic');
     expect(getBiasMeterStrings('tr-TR')).toBe(biasMeterStrings.tr);
     expect(getBiasMeterStrings('de')).toBe(biasMeterStrings.en);
+  });
+
+  it('falls back to the first available label when neither the locale nor English exists', async () => {
+    expect(localize({ tr: 'Sol' }, 'de')).toBe('Sol');
+
+    await render(
+      <BiasMeter
+        axis={{
+          name: { tr: 'Ekonomik' },
+          negativePole: { tr: 'Sol' },
+          positivePole: { tr: 'Sağ' },
+        }}
+        value={-0.4}
+        calibrated
+        locale="de"
+        colors={colors}
+      />,
+    );
+
+    expect(screen.getByText('Ekonomik')).toBeTruthy();
+    expect(screen.getByText('Sol')).toBeTruthy();
+    expect(screen.getByText('Sağ')).toBeTruthy();
+    // `de` has no built-in strings (English is used) but formats numbers the German way.
+    expect(screen.getByLabelText('Ekonomik: 0,40 toward Sol.')).toBeTruthy();
   });
 });
