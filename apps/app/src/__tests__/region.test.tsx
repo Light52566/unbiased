@@ -279,9 +279,9 @@ describe('region on a Turkish device', () => {
 
     await act(() => router.push('/settings'));
     await fireEvent.press(screen.getByRole('radio', { name: 'Türkiye' }));
-    await waitFor(async () =>
-      expect(await saved()).toEqual({ off: [], on: [], custom: [], region: 'TR' }),
-    );
+    // A sync check: an async waitFor callback lets the router update outside act().
+    expect(screen.getByRole('radio', { name: 'Türkiye' })).toBeChecked();
+    expect(await saved()).toEqual({ off: [], on: [], custom: [], region: 'TR' });
 
     await act(() => router.push('/sources'));
     expect(await screen.findByText(tr.sources.predefinedOn)).toBeTruthy();
