@@ -49,7 +49,10 @@ function makeDetail(n: number, overrides: Partial<ArticleDetail> = {}): ArticleD
 
 type Reply = ArticleDetail | number | Error;
 
-/** Replaces global fetch: each article request gets the next reply (the last one repeats). */
+/**
+ * Replaces global fetch: each article request gets the next reply (the last one repeats).
+ * GET /sources answers with no sources (so there is no feed filter) and is not recorded.
+ */
 function mockArticle(...replies: Reply[]) {
   let call = 0;
   const fetchMock = jest.fn(async (_url: string) => {
@@ -60,7 +63,10 @@ function mockArticle(...replies: Reply[]) {
     }
     return { ok: true, status: 200, json: async () => reply } as Response;
   });
-  global.fetch = fetchMock as unknown as typeof fetch;
+  global.fetch = (async (url: string) =>
+    url === `${apiBaseUrl}/sources`
+      ? ({ ok: true, status: 200, json: async () => ({ sources: [] }) } as Response)
+      : fetchMock(url)) as unknown as typeof fetch;
   return fetchMock;
 }
 

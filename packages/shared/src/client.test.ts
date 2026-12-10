@@ -144,6 +144,11 @@ describe('articleQueryKey', () => {
   test('is keyed by id', () => {
     assert.deepEqual(articleQueryKey('a'), ['article', 'a']);
   });
+
+  test('includes the feed filter when there is one', () => {
+    const filter = { sourceIds: ['s'] };
+    assert.deepEqual(articleQueryKey('a', filter), ['article', 'a', filter]);
+  });
 });
 
 describe('createApiClient() axes', () => {

@@ -1,4 +1,4 @@
-import type { ArticleAxisScore, ArticleDetail, RelativeScore } from '@unbiased/shared';
+import type { ArticleAxisScore, ArticleDetail, RelativeScore, Source } from '@unbiased/shared';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 
 import { apiBaseUrl } from '@/api/client';
@@ -7,6 +7,8 @@ import RootLayout from '@/app/_layout';
 import StoryScreen from '@/app/story/[id]';
 import { updateAxisPrefs } from '@/axes/useAxisPrefs';
 import { resources, setLocale } from '@/i18n';
+import { serializePrefs } from '@/sources/prefs';
+import { writeStored } from '@/sources/storage';
 import { availableScales, hasScores, meterData, selectedScores } from '@/story/scores';
 import { makeArticle } from '@/test-utils/mockFeed';
 
@@ -110,15 +112,38 @@ describe('story score logic', () => {
   });
 });
 
-function mockStory(detail: ArticleDetail) {
+/**
+ * A fake API: GET /axes, GET /sources (lists `sources`) and GET /articles/{id}, which
+ * answers `withFeed` when the request carries the reader's `sourceIds`.
+ */
+function mockStory(
+  detail: ArticleDetail,
+  { sources = [], withFeed = detail }: { sources?: Source[]; withFeed?: ArticleDetail } = {},
+) {
   const respond = (body: unknown) =>
     ({ ok: true, status: 200, json: async () => body }) as Response;
-  const fetchMock = jest.fn(async (url: string) =>
-    url === `${apiBaseUrl}/axes` ? respond({ axes: DEMO_AXES }) : respond(detail),
-  );
+  const fetchMock = jest.fn(async (url: string) => {
+    if (url === `${apiBaseUrl}/axes`) return respond({ axes: DEMO_AXES });
+    if (url === `${apiBaseUrl}/sources`) return respond({ sources });
+    return respond(url.includes('sourceIds=') ? withFeed : detail);
+  });
   global.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 }
+
+const articleUrls = (fetchMock: jest.Mock) =>
+  fetchMock.mock.calls.map(([url]) => url as string).filter((url) => url.includes('/articles/'));
+
+const source = (n: number, overrides: Partial<Source> = {}): Source => ({
+  id: `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`,
+  name: `Source ${n}`,
+  url: `https://example.com/${n}`,
+  country: 'US',
+  language: 'en',
+  ownership: null,
+  isCurated: true,
+  ...overrides,
+});
 
 function makeDetail(n: number, overrides: Partial<ArticleDetail> = {}): ArticleDetail {
   const article = makeArticle(n);
@@ -214,5 +239,76 @@ describe('story screen scores', () => {
     await fireEvent.press(screen.getByRole('radio', { name: tr.scales.outlet }));
 
     expect(screen.getByText('1 başka habere göre biraz Muhalif yönünde')).toBeTruthy();
+  });
+
+  it('shows the story first, then asks again with the feed sources and offers the feed scale', async () => {
+    const daily = source(1, { name: 'Sample Daily' });
+    const plain = makeDetail(1, { scores: [axisScore('economic')] });
+    const fetchMock = mockStory(plain, {
+      sources: [daily, source(2, { country: 'TR', language: 'tr' })],
+      withFeed: makeDetail(1, {
+        scores: [
+          axisScore('economic', {
+            relative: { event: null, feed: peers({ peerCount: 12 }), outlet: null },
+          }),
+        ],
+      }),
+    });
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    // The predefined list for the US is the one US source.
+    expect(await screen.findByRole('radio', { name: en.scales.feed })).toBeTruthy();
+    const article = `${apiBaseUrl}/articles/${makeArticle(1).id}`;
+    expect(articleUrls(fetchMock).at(-1)).toBe(`${article}?sourceIds=${daily.id}`);
+    expect(articleUrls(fetchMock).every((url) => url.startsWith(article))).toBe(true);
+
+    await fireEvent.press(screen.getByRole('radio', { name: en.scales.feed }));
+
+    expect(screen.getByText('Well toward Right compared with 12 other articles')).toBeTruthy();
+  });
+
+  it('does not offer the feed scale when the feed has no peers for the story', async () => {
+    const fetchMock = mockStory(makeDetail(1, { scores: [axisScore('economic')] }), {
+      sources: [source(1)],
+    });
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    expect(await screen.findAllByTestId('bias-meter')).toHaveLength(1);
+    await screen.findByText(en.title);
+    expect(articleUrls(fetchMock).at(-1)).toContain(`?sourceIds=${source(1).id}`);
+    expect(screen.queryByRole('radio', { name: en.scales.feed })).toBeNull();
+  });
+
+  it('sends a Turkish reader’s chosen sources and offers the feed scale in Turkish', async () => {
+    await act(() => setLocale('tr'));
+    const haber = source(2, { name: 'Örnek Haber', country: 'TR', language: 'tr' });
+    const gazete = source(3, { name: 'Örnek Gazete', country: 'TR', language: 'tr' });
+    await writeStored(serializePrefs({ off: [gazete.id], on: [], custom: [], region: 'TR' }));
+    const turkish = (feed: RelativeScore | null) =>
+      makeDetail(2, {
+        title: 'Meclis bütçeyi kabul etti',
+        language: 'tr',
+        country: 'TR',
+        source: { id: haber.id, name: 'Örnek Haber', url: 'https://example.com.tr' },
+        scores: [
+          axisScore('government_alignment', {
+            relative: { event: null, feed, outlet: null },
+          }),
+        ],
+      });
+    const fetchMock = mockStory(turkish(null), {
+      sources: [source(1), haber, gazete],
+      withFeed: turkish(peers({ label: 'lower', relative: -0.2, peerCount: 3 })),
+    });
+    await act(() => updateAxisPrefs(() => ({ hidden: ['economic', 'social'] })));
+    await renderRouter(routes, { initialUrl: storyUrl(2) });
+
+    await fireEvent.press(await screen.findByRole('radio', { name: tr.scales.feed }));
+
+    expect(articleUrls(fetchMock).at(-1)).toBe(
+      `${apiBaseUrl}/articles/${makeArticle(2).id}?sourceIds=${haber.id}`,
+    );
+    expect(screen.getByText('Meclis bütçeyi kabul etti')).toBeTruthy();
+    expect(screen.getByText('3 başka habere göre biraz Muhalif yönünde')).toBeTruthy();
   });
 });
