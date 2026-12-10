@@ -39,10 +39,10 @@ export interface BiasMeterProps {
   colors: BiasMeterColors;
 }
 
-/** Text for `locale`, then its base language, then English. */
+/** Text for `locale`, then its base language, then English, then whatever language exists. */
 export function localize(text: LocalizedText, locale: string): string {
   const base = locale.split('-')[0] ?? locale;
-  return text[locale] ?? text[base] ?? text.en ?? '';
+  return text[locale] ?? text[base] ?? text.en ?? Object.values(text)[0] ?? '';
 }
 
 function clamp(value: number): number {
@@ -86,7 +86,10 @@ export function describeBiasMeter(
     }),
   ];
   if (band) {
-    parts.push(interpolate(strings.band, { low: position(band.low), high: position(band.high) }));
+    // Same ordering as the drawn band, so a band given as high-to-low still reads low-to-high.
+    const low = Math.min(band.low, band.high);
+    const high = Math.max(band.low, band.high);
+    parts.push(interpolate(strings.band, { low: position(low), high: position(high) }));
   }
   if (mode === 'relative' && reference) {
     parts.push(interpolate(strings.relativeTo, { reference: reference.label }));
