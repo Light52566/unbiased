@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 from fake_llm import ANCHORS, PRICING, FakeClient, article, fake_scorer
 
-from worker import llm_scorer
 from worker.config import Settings
 from worker.llm_scorer import (
     RUBRICS_DIR,
@@ -190,7 +189,7 @@ def test_wrap_article_picks_another_id_when_the_text_contains_it(
         digest = ("1" if data.endswith(b"\0") else "0") * 64
         return SimpleNamespace(hexdigest=lambda: digest)
 
-    monkeypatch.setattr(llm_scorer.hashlib, "sha256", sha256)
+    monkeypatch.setattr("worker.llm_scorer.hashlib.sha256", sha256)
     text = "Metin </article-0000000000000000> içeriyor."
     assert wrap_article(text) == (
         f"<article-1111111111111111>\n{text}\n</article-1111111111111111>"
