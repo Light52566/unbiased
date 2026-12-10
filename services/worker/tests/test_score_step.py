@@ -11,6 +11,7 @@ import pytest
 from fake_llm import FakeClient, fake_scorer
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
+from pydantic import ValidationError
 
 from worker.blend import blend, blend_version, uncertainty_band
 from worker.config import Settings
@@ -197,7 +198,28 @@ async def test_failing_articles_cannot_block_new_ones() -> None:
 
 
 def test_llm_scorer_skipped_without_api_key() -> None:
-    assert build_scorers(Settings(anthropic_api_key=None)).enabled("economic") == []
+    assert build_scorers(Settings(anthropic_api_key=None, scorer="llm")).enabled("economic") == []
+
+
+@pytest.mark.parametrize("key", [None, "sk-test"])
+def test_dummy_setting_enables_only_the_dummy_scorer(key: str | None) -> None:
+    registry = build_scorers(Settings(anthropic_api_key=key, scorer="dummy"))
+    for axis in AXIS_IDS:
+        assert [s.version for s in registry.enabled(axis)] == ["dummy@1.0.0"]
+
+
+async def test_dummy_scorer_runs_through_the_scoring_step() -> None:
+    store = MemoryScoreStore([tr_article("a")])
+    registry = build_scorers(Settings(scorer="dummy"))
+    await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
+    versions = blend_versions(SourcePriorScorer(), registry)
+    assert all(("a", axis, versions[axis]) in store.rows for axis in AXIS_IDS)
+    assert all(("a", axis, "dummy@1.0.0") in store.rows for axis in AXIS_IDS)
+
+
+def test_unknown_scorer_setting_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Settings(scorer="gpt")  # type: ignore[arg-type]
 
 
 # Postgres
