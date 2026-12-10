@@ -30,6 +30,12 @@ SCORERS: dict[str, Callable[[], Scorer]] = {
     "llm": build_llm_scorer,
 }
 
+#: Scorer calls in flight at once (`--concurrency`).
+DEFAULT_CONCURRENCY = 4
+
+#: Covered points a group needs before Spearman and calibrated MAE are shown.
+MIN_N = 3
+
 
 @dataclass(frozen=True)
 class Row:
@@ -89,13 +95,21 @@ def split_outlets(rows: Iterable[Row], test_fraction: float = 0.5) -> tuple[set[
     return set(outlets[n_test:]), set(outlets[:n_test])
 
 
-async def predict(scorer: Scorer, rows: Iterable[Row]) -> list[Prediction]:
-    preds: list[Prediction] = []
-    for row in rows:
-        for axis, gold in row.labels.items():
-            if axis not in scorer.axes:
-                continue
-            score: float | None = None
+async def predict(
+    scorer: Scorer, rows: Iterable[Row], concurrency: int = DEFAULT_CONCURRENCY
+) -> list[Prediction]:
+    """Score every labelled (row, axis) pair, at most `concurrency` at a time.
+
+    Predictions come back in dataset order (row, then label order) whatever order the
+    calls finish in.
+    """
+    if concurrency < 1:
+        raise ValueError("concurrency must be at least 1")
+    semaphore = asyncio.Semaphore(concurrency)
+
+    async def one(row: Row, axis: AxisId, gold: float) -> Prediction:
+        score: float | None = None
+        async with semaphore:
             try:
                 result = await scorer.score(
                     row.text, language=row.language, country=row.country, axis=axis
@@ -105,8 +119,15 @@ async def predict(scorer: Scorer, rows: Iterable[Row]) -> list[Prediction]:
                     score = result.score
             except (LLMScoreError, ScoreContractError) as e:
                 print(f"row {row.id} {axis}: {e}", file=sys.stderr)
-            preds.append(Prediction(row, axis, gold, score))
-    return preds
+        return Prediction(row, axis, gold, score)
+
+    jobs = [
+        one(row, axis, gold)
+        for row in rows
+        for axis, gold in row.labels.items()
+        if axis in scorer.axes
+    ]
+    return list(await asyncio.gather(*jobs))
 
 
 def ranks(values: list[float]) -> list[float]:
@@ -159,8 +180,10 @@ class Metrics:
     spearman: float | None
 
 
-def metrics(preds: list[Prediction], fit: tuple[float, float]) -> Metrics:
+def metrics(preds: list[Prediction], fit: tuple[float, float], min_n: int = MIN_N) -> Metrics:
+    """Group metrics. Spearman and calibrated MAE are None below `min_n` covered points."""
     covered = [p for p in preds if p.score is not None]
+    enough = len(covered) >= min_n
     scores = [p.score for p in covered if p.score is not None]
     golds = [p.gold for p in covered]
     slope, intercept = fit
@@ -173,8 +196,8 @@ def metrics(preds: list[Prediction], fit: tuple[float, float]) -> Metrics:
         n=len(preds),
         coverage=len(covered) / len(preds) if preds else 0.0,
         mae=mae(scores),
-        calibrated_mae=mae(calibrated),
-        spearman=spearman(scores, golds),
+        calibrated_mae=mae(calibrated) if enough else None,
+        spearman=spearman(scores, golds) if enough else None,
     )
 
 
@@ -190,7 +213,8 @@ def report(scorer_version: str, preds: list[Prediction], calib: set[str], test: 
         f"Held-out test outlets: {', '.join(sorted(test)) or '–'}",
         "",
         "Metrics on held-out test outlets. Calibrated MAE applies a linear map fitted "
-        "per axis on the calibration outlets.",
+        f"per axis on the calibration outlets. Spearman and calibrated MAE show `–` below "
+        f"{MIN_N} covered points.",
         "",
         "| Axis | Group | n | Coverage | MAE | Calibrated MAE | Spearman |",
         "|---|---|---:|---:|---:|---:|---:|",
@@ -216,9 +240,20 @@ def report(scorer_version: str, preds: list[Prediction], calib: set[str], test: 
     return "\n".join(lines) + "\n"
 
 
-async def evaluate(scorer: Scorer, rows: list[Row], test_fraction: float = 0.5) -> str:
+async def evaluate(
+    scorer: Scorer,
+    rows: list[Row],
+    test_fraction: float = 0.5,
+    concurrency: int = DEFAULT_CONCURRENCY,
+) -> str:
     calib, test = split_outlets(rows, test_fraction)
-    return report(scorer.version, await predict(scorer, rows), calib, test)
+    if not calib:
+        print(
+            "warning: only one outlet, so there is no calibration set; "
+            "calibrated MAE falls back to the identity map and equals raw MAE",
+            file=sys.stderr,
+        )
+    return report(scorer.version, await predict(scorer, rows, concurrency), calib, test)
 
 
 async def main(argv: list[str]) -> int:
@@ -227,10 +262,20 @@ async def main(argv: list[str]) -> int:
     parser.add_argument("--scorer", choices=sorted(SCORERS), required=True)
     parser.add_argument("--test-fraction", type=float, default=0.5)
     parser.add_argument("--output", type=Path, help="also append the report to this file")
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=DEFAULT_CONCURRENCY,
+        help=f"scorer calls in flight at once, default {DEFAULT_CONCURRENCY}",
+    )
     args = parser.parse_args(argv)
     if not 0 < args.test_fraction < 1:
         parser.error("--test-fraction must be between 0 and 1")
-    text = await evaluate(SCORERS[args.scorer](), load_dataset(args.dataset), args.test_fraction)
+    if args.concurrency < 1:
+        parser.error("--concurrency must be at least 1")
+    text = await evaluate(
+        SCORERS[args.scorer](), load_dataset(args.dataset), args.test_fraction, args.concurrency
+    )
     print(text)
     if args.output is not None:
         with args.output.open("a", encoding="utf-8") as f:

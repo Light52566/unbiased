@@ -14,6 +14,7 @@ uv run python -m worker.eval --dataset <path> --scorer llm --output "$GITHUB_STE
 | `--scorer` | `dummy` or `llm` (keys of `SCORERS` in `worker/eval.py`); `llm` needs `ANTHROPIC_API_KEY` |
 | `--test-fraction` | share of outlets held out for test, default `0.5` |
 | `--output` | also append the report to this file, e.g. the workflow summary |
+| `--concurrency` | scorer calls in flight at once, default `4`. The report is the same at any value |
 
 To run it on GitHub, start the **Eval** workflow (`.github/workflows/eval.yml`) from the
 Actions tab with a dataset path and a scorer. The report appears in the run summary.
@@ -47,6 +48,10 @@ the **test** set, the rest to **calibration**. An outlet is never in both, so th
 not judged on outlets whose house style it was tuned on. With two or more outlets each side
 gets at least one. The split is deterministic: the same dataset always gives the same split.
 
+With a **single outlet** there is nothing to calibrate on: that outlet is the test set, the
+linear map falls back to the identity, and calibrated MAE equals raw MAE. The run prints a
+warning on stderr. Use at least two outlets for a meaningful calibrated MAE.
+
 ## Metrics
 
 Each (row, axis) pair with a gold label is scored once. The report covers test outlets only,
@@ -59,6 +64,9 @@ per axis, for all rows and per `language` and `country`:
 - **Calibrated MAE**: MAE after a linear map `gold ≈ a · score + b`, fitted per axis by least
   squares on the calibration outlets and clipped to [-1, 1]
 - **Spearman**: rank correlation of covered scores with gold (ties get average ranks);
-  `–` with fewer than two points or when either side is constant
+  `–` when either side is constant
+
+Spearman and calibrated MAE show `–` for any group with fewer than 3 covered points
+(`MIN_N` in `worker/eval.py`): with so few points they are noise.
 
 Each labelled (row, axis) pair is one LLM call with `--scorer llm`, so mind the dataset size.
