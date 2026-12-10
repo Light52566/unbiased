@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     llm_output_usd_per_mtok: float = Field(default=0.50, ge=0)
     #: Most USD spent on LLM calls per UTC day (summed from the logged cost). Empty = no cap.
     llm_daily_budget_usd: float | None = Field(default=None, ge=0)
+    #: Failed scoring attempts per article, axis and scorer version before the score step
+    #: gives up on the pair (#374). Attempts are 10, 20, 40, ... minutes apart.
+    score_max_attempts: int = Field(default=4, ge=1, le=20)
 
     @field_validator("llm_daily_budget_usd", mode="before")
     @classmethod

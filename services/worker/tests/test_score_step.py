@@ -1,5 +1,6 @@
 """Score step: blending, versioning and storage, with a mocked LLM and Turkish text."""
 
+import itertools
 import json
 import math
 import uuid
@@ -18,6 +19,7 @@ from worker.config import Settings
 from worker.jobs import build_scorers
 from worker.prior import PriorRating, SourceContext, SourcePriorScorer
 from worker.score_step import (
+    SCORE_RETRY_DELAY,
     PendingArticle,
     ScoreStore,
     blend_versions,
@@ -48,18 +50,40 @@ class MemoryScoreStore:
     def __init__(self, articles: Sequence[PendingArticle]) -> None:
         self.articles = list(articles)
         self.rows: dict[tuple[str, str, str], ScoreResult] = {}
+        #: (article id, axis, blend version) -> (failed attempts, next attempt time).
+        self.attempts: dict[tuple[str, str, str], tuple[int, datetime]] = {}
+
+    def _held_back(self, key: tuple[str, str, str], now: datetime, max_attempts: int) -> bool:
+        attempts, next_at = self.attempts.get(key, (0, now))
+        return attempts >= max_attempts or next_at > now
 
     async def pending_scores(
-        self, blend_versions: Mapping[AxisId, str], *, fetched_after: datetime, limit: int
+        self,
+        blend_versions: Mapping[AxisId, str],
+        *,
+        fetched_after: datetime,
+        now: datetime,
+        max_attempts: int,
+        limit: int,
     ) -> list[PendingArticle]:
         pending = []
         for a in reversed(self.articles):
             missing = tuple(
-                axis for axis, v in blend_versions.items() if (a.id, axis, v) not in self.rows
+                axis
+                for axis, v in blend_versions.items()
+                if (a.id, axis, v) not in self.rows
+                and not self._held_back((a.id, axis, v), now, max_attempts)
             )
             if missing:
                 pending.append(PendingArticle(**{**a.__dict__, "axes": missing}))
         return pending[:limit]
+
+    async def record_score_failures(
+        self, failures: Sequence[tuple[str, AxisId, str]], *, now: datetime, delay: timedelta
+    ) -> None:
+        for key in failures:
+            attempts, _ = self.attempts.get(key, (0, now))
+            self.attempts[key] = (attempts + 1, now + delay * 2**attempts)
 
     async def save_scores(self, article_id: str, results: Sequence[ScoreResult]) -> int:
         new = 0
@@ -180,10 +204,17 @@ async def test_failed_axis_is_left_for_a_later_run() -> None:
     store: ScoreStore = MemoryScoreStore([tr_article()])
     result = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
     assert (result.scored, result.failed) == (2, 1)
-    pending = await store.pending_scores(
-        blend_versions(SourcePriorScorer(), registry), fetched_after=NOW, limit=10
-    )
-    assert [a.axes for a in pending] == [("economic",)]
+    versions = blend_versions(SourcePriorScorer(), registry)
+
+    async def pending_at(now: datetime) -> list[tuple[AxisId, ...]]:
+        found = await store.pending_scores(
+            versions, fetched_after=NOW, now=now, max_attempts=4, limit=10
+        )
+        return [a.axes for a in found]
+
+    # Backed off for 10 minutes, then pending again.
+    assert await pending_at(NOW) == []
+    assert await pending_at(NOW + SCORE_RETRY_DELAY) == [("economic",)]
 
 
 async def test_failing_articles_cannot_block_new_ones() -> None:
@@ -195,6 +226,49 @@ async def test_failing_articles_cannot_block_new_ones() -> None:
         await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=2)
     versions = blend_versions(SourcePriorScorer(), registry)
     assert all(("fresh", axis, versions[axis]) in store.rows for axis in AXIS_IDS)
+
+
+async def test_always_failing_article_is_attempted_at_most_max_attempts_times() -> None:
+    client = FakeClient(fail_broken_reply)
+    registry = llm_registry(client)
+    store = MemoryScoreStore([tr_article("broken", BROKEN_TITLE)])
+    now, max_attempts = NOW, 3
+    runs: list[datetime] = []
+    # A run every 5 minutes for two hours, as the cron job does.
+    for _ in range(24):
+        result = await score_pending(
+            store, SourcePriorScorer(), registry, now=now, limit=10, max_attempts=max_attempts
+        )
+        if result.articles:
+            runs.append(now)
+        now += timedelta(minutes=5)
+        # A healthy article arriving later is still scored.
+        if len(store.articles) == 1 and len(runs) == max_attempts:
+            store.articles.append(tr_article("fresh"))
+
+    broken_calls = [c for c in client.messages.calls if BROKEN_TITLE in str(c["messages"])]
+    assert len(broken_calls) == max_attempts * len(AXIS_IDS)
+    # Attempts back off: 10, then 20 minutes apart.
+    assert [b - a for a, b in itertools.pairwise(runs[:max_attempts])] == [
+        SCORE_RETRY_DELAY,
+        2 * SCORE_RETRY_DELAY,
+    ]
+    versions = blend_versions(SourcePriorScorer(), registry)
+    assert all(("fresh", axis, versions[axis]) in store.rows for axis in AXIS_IDS)
+    assert not any(("broken", axis, versions[axis]) in store.rows for axis in AXIS_IDS)
+
+
+async def test_new_scorer_version_gets_fresh_attempts() -> None:
+    store = MemoryScoreStore([tr_article("broken", BROKEN_TITLE)])
+    failing = llm_registry(FakeClient(fail_broken_reply))
+    await score_pending(store, SourcePriorScorer(), failing, now=NOW, limit=10, max_attempts=1)
+    assert (await score_pending(store, SourcePriorScorer(), failing, now=NOW, limit=10,
+                                max_attempts=1)).articles == 0  # fmt: skip
+    # Another component set is another blend version: the article is attempted again.
+    registry = ScorerRegistry()
+    registry.enable(DummyScorer())
+    result = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
+    assert result.scored == len(AXIS_IDS)
 
 
 def test_llm_scorer_skipped_without_api_key() -> None:
@@ -261,7 +335,11 @@ async def test_postgres_store_never_overwrites(pg_pool: AsyncConnectionPool[Any]
     result = await score_pending(store, prior, llm_registry(), now=NOW, limit=10)
     assert (result.articles, result.scored) == (1, 3)
     pending = await store.pending_scores(
-        blend_versions(prior, llm_registry()), fetched_after=NOW - timedelta(days=2), limit=10
+        blend_versions(prior, llm_registry()),
+        fetched_after=NOW - timedelta(days=2),
+        now=NOW,
+        max_attempts=4,
+        limit=10,
     )
     assert pending == []
 
@@ -292,7 +370,53 @@ async def test_postgres_pending_is_newest_first(pg_pool: AsyncConnectionPool[Any
     for _ in range(2):
         await score_pending(store, prior, registry, now=NOW, limit=2)
     pending = await store.pending_scores(
-        blend_versions(prior, registry), fetched_after=NOW - timedelta(days=2), limit=10
+        blend_versions(prior, registry),
+        fetched_after=NOW - timedelta(days=2),
+        now=NOW + SCORE_RETRY_DELAY,
+        max_attempts=4,
+        limit=10,
     )
     assert fresh not in {a.id for a in pending}
     assert len(pending) == 3
+
+
+async def test_postgres_caps_and_backs_off_failing_articles(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    store = PostgresScoreStore(pg_pool)
+    broken = await add_tr_article(pg_pool, NOW - timedelta(hours=1), BROKEN_TITLE)
+    client = FakeClient(fail_broken_reply)
+    registry = llm_registry(client)
+    prior = SourcePriorScorer()
+    now, max_attempts = NOW, 3
+    for _ in range(24):  # every 5 minutes for two hours
+        await score_pending(store, prior, registry, now=now, limit=10, max_attempts=max_attempts)
+        now += timedelta(minutes=5)
+    assert len(client.messages.calls) == max_attempts * len(AXIS_IDS)
+
+    versions = blend_versions(prior, registry)
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT axis_id, scorer_version, attempts, next_attempt_at - last_attempt_at"
+            " FROM article_score_attempts WHERE article_id = %s ORDER BY axis_id",
+            (broken,),
+        )
+        rows = await cur.fetchall()
+    assert rows == [
+        (axis, versions[axis], max_attempts, SCORE_RETRY_DELAY * 2 ** (max_attempts - 1))
+        for axis in sorted(AXIS_IDS)
+    ]
+
+    # A healthy article is still scored.
+    await add_tr_article(pg_pool, now - timedelta(minutes=1))
+    result = await score_pending(store, prior, registry, now=now, limit=10, max_attempts=3)
+    assert (result.articles, result.scored, result.failed) == (1, len(AXIS_IDS), 0)
+    # Even much later, the capped article is not pending again.
+    pending = await store.pending_scores(
+        versions,
+        fetched_after=NOW - timedelta(days=2),
+        now=now + timedelta(days=1),
+        max_attempts=max_attempts,
+        limit=10,
+    )
+    assert pending == []

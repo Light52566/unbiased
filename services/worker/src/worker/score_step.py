@@ -6,8 +6,10 @@ component `scorer_version` plus one blended row whose version names the componen
 Rows are only ever inserted, never updated, so re-running or changing a scorer adds new
 versions next to the old ones.
 
-An axis whose text scorer fails is left unblended and retried on a later run. Once the
-day's LLM budget is spent (`worker.budget`) the remaining axes are left pending too.
+An axis whose text scorer fails is left unblended and retried on a later run, after a
+delay that doubles per failure (`SCORE_RETRY_DELAY`). After `max_attempts` failures with
+the same blend version the axis is no longer retried (#374). Once the day's LLM budget is
+spent (`worker.budget`) the remaining axes are left pending too; that is not a failure.
 """
 
 import asyncio
@@ -30,6 +32,10 @@ LABELLED_SETS: frozenset[tuple[str, str]] = frozenset()
 #: Only articles fetched this recently are scored, so a new scorer version rescores new
 #: coverage rather than the whole archive.
 SCORE_WINDOW = timedelta(days=2)
+#: A failed (article, axis) is retried after 10, 20, 40, ... minutes.
+SCORE_RETRY_DELAY = timedelta(minutes=10)
+#: Default for `Settings.score_max_attempts` (SCORE_MAX_ATTEMPTS).
+MAX_SCORE_ATTEMPTS = 4
 
 
 def is_calibrated(country: str, language: str) -> bool:
@@ -57,11 +63,26 @@ def score_text(article: PendingArticle) -> str:
 
 class ScoreStore(Protocol):
     async def pending_scores(
-        self, blend_versions: Mapping[AxisId, str], *, fetched_after: datetime, limit: int
+        self,
+        blend_versions: Mapping[AxisId, str],
+        *,
+        fetched_after: datetime,
+        now: datetime,
+        max_attempts: int,
+        limit: int,
     ) -> list[PendingArticle]:
         """Articles fetched after `fetched_after` missing the blended row of
         `blend_versions[axis]` on some axis, with those axes. Newest first, so
-        articles that keep failing cannot fill every batch and block fresh ones."""
+        articles that keep failing cannot fill every batch and block fresh ones.
+        An axis is left out while its next attempt is after `now`, and for good once it
+        has failed `max_attempts` times with that blend version."""
+        ...
+
+    async def record_score_failures(
+        self, failures: Sequence[tuple[str, AxisId, str]], *, now: datetime, delay: timedelta
+    ) -> None:
+        """Count one failed attempt per (article id, axis, blend version) and hold the
+        pair back until `now + delay * 2**(earlier failed attempts)`."""
         ...
 
     async def save_scores(self, article_id: str, results: Sequence[ScoreResult]) -> int:
@@ -95,9 +116,17 @@ async def score_pending(
     now: datetime,
     limit: int,
     concurrency: int = 8,
+    max_attempts: int = MAX_SCORE_ATTEMPTS,
+    retry_delay: timedelta = SCORE_RETRY_DELAY,
 ) -> ScoreRunResult:
     versions = blend_versions(prior, registry)
-    articles = await store.pending_scores(versions, fetched_after=now - SCORE_WINDOW, limit=limit)
+    articles = await store.pending_scores(
+        versions,
+        fetched_after=now - SCORE_WINDOW,
+        now=now,
+        max_attempts=max_attempts,
+        limit=limit,
+    )
     gate = asyncio.Semaphore(concurrency)
     over_budget: set[tuple[str, AxisId]] = set()
 
@@ -138,11 +167,16 @@ async def score_pending(
     jobs = [(a, axis) for a in articles for axis in a.axes]
     outcomes = await asyncio.gather(*(run(a, axis) for a, axis in jobs))
     by_article: dict[str, list[ScoreResult]] = {}
-    for (article, _), rows in zip(jobs, outcomes, strict=True):
+    failures: list[tuple[str, AxisId, str]] = []
+    for (article, axis), rows in zip(jobs, outcomes, strict=True):
         if rows is not None:
             by_article.setdefault(article.id, []).extend(rows)
+        elif (article.id, axis) not in over_budget:
+            failures.append((article.id, axis, versions[axis]))
     for article_id, rows in by_article.items():
         await store.save_scores(article_id, rows)
+    if failures:
+        await store.record_score_failures(failures, now=now, delay=retry_delay)
     scored = sum(rows is not None for rows in outcomes)
     return ScoreRunResult(
         articles=len(articles),
