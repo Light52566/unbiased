@@ -15,7 +15,7 @@ import {
   setAxisBound,
   toggleValue,
 } from '@/feed/urlFilter';
-import { resources } from '@/i18n';
+import { resources, setLocale } from '@/i18n';
 import { makeArticle, mockFeedPages } from '@/test-utils/mockFeed';
 
 // A Turkish reader: the chips must come out in Turkish.
@@ -372,6 +372,36 @@ describe('feed filters on screen', () => {
       expect(await screen.findByLabelText('Filtreyi kaldır: Asgari ücrete ara zam')).toBeTruthy();
       // Not in the first page of recent events: the generic label stands in.
       expect(screen.getByLabelText(`Filtreyi kaldır: ${tr.event}`)).toBeTruthy();
+    });
+
+    it('translates the placeholder of a picked untitled event after a language switch', async () => {
+      const en = resources.en.filters;
+      await act(async () => void (await setLocale('en')));
+      try {
+        mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+        mockEvents();
+        view = await renderRouter(routes, { initialUrl: '/?countries=TR' });
+        await screen.findByText('Story 1');
+
+        // Pick the untitled event from the second page, in English.
+        await act(async () => fireEvent.press(screen.getByLabelText(en.open)));
+        await screen.findByLabelText('Deprem bölgesinde konut teslimi (12 stories)');
+        await act(async () => fireEvent.press(screen.getByLabelText(en.moreEvents)));
+        await act(async () =>
+          fireEvent.press(await screen.findByLabelText(`${en.untitledEvent} (2 stories)`)),
+        );
+        expect(urlParams().get('eventIds')).toBe(SECIM);
+
+        // A new event list without it: the chip falls back to the title it was picked with.
+        await act(async () => fireEvent.press(screen.getByLabelText('Remove filter: Türkiye')));
+        expect(screen.queryByLabelText(`${en.untitledEvent} (2 stories)`)).toBeNull();
+        expect(screen.getByLabelText(`Remove filter: ${en.untitledEvent}`)).toBeTruthy();
+
+        await act(async () => void (await setLocale('tr')));
+        expect(screen.getByLabelText(`Filtreyi kaldır: ${tr.untitledEvent}`)).toBeTruthy();
+      } finally {
+        await act(async () => void (await setLocale('tr')));
+      }
     });
   });
 });
