@@ -124,8 +124,8 @@ class SourcePriorScorer:
         if axis not in self.axes:
             raise ValueError(f"{self.version} does not score {axis!r}")
         _require_aware(now, "now")
-        for s in source.recent_scores:
-            _require_aware(s.published_at, "CalibratedScore.published_at")
+        for recent in source.recent_scores:
+            _require_aware(recent.published_at, "CalibratedScore.published_at")
         if article_kind == "wire" or source.kind == "news_agency":
             return self._result(axis, 0.0, 0.0)
 
