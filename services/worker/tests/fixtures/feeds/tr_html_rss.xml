@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Örnek Haber</title>
+    <link>https://haber.example.com.tr</link>
+    <language>tr</language>
+    <item>
+      <title>SON DAKİKA | Suç örgütü üyesi Türkiye&amp;#8217;ye iade edildi</title>
+      <link>https://haber.example.com.tr/gundem/iade</link>
+      <guid>https://haber.example.com.tr/gundem/iade</guid>
+      <description><![CDATA[<img alt="SON DAKİKA | Suç örgütü üyesi Türkiye'ye iade edildi" src="https://img.example.com.tr/1.jpg" /><br />İçişleri Bakanlığı, Sırbistan&#8217;da yakalanan şüphelinin Türkiye&#8217;ye getirildiğini açıkladı.]]></description>
+      <pubDate>Thu, 10 Dec 2026 20:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Özel: “Emrivakiyle Ankara’ya getirdiler”</title>
+      <link>https://haber.example.com.tr/siyaset/ozel</link>
+      <guid>https://haber.example.com.tr/siyaset/ozel</guid>
+      <description><![CDATA[<p>Özel, belediye başkanının Ankara&#8217;ya götürüldüğünü söyledi.</p>
+<p><a href="https://haber.example.com.tr/siyaset/ozel">Özel: “Emrivakiyle Ankara&#8217;ya getirdiler”</a> <a href="https://haber.example.com.tr">Örnek Haber</a></p>]]></description>
+      <pubDate>Thu, 10 Dec 2026 19:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Cumhurbaşkanlığı atamaları Resmi Gazete’de</title>
+      <link>https://haber.example.com.tr/gundem/atamalar</link>
+      <guid>https://haber.example.com.tr/gundem/atamalar</guid>
+      <description>Cumhurbaşkanlığı atamaları Resmi Gazete'de</description>
+      <pubDate>Thu, 10 Dec 2026 18:00:00 +0000</pubDate>
+    </item>
+  </channel>
+</rss>
