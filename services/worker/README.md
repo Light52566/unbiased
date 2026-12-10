@@ -52,6 +52,11 @@ Scorer contract (`worker.scoring`): a `Scorer` has a `version` and the `axes` it
 axis. `DummyScorer` is a deterministic stand-in. Every scorer listed in `SCORERS` in
 `tests/test_scoring.py` runs the contract suite (en, tr and de fixtures); add new scorers there.
 
+Evaluation (`worker.eval`): `uv run python -m worker.eval --dataset <file.jsonl> --scorer dummy|llm`
+scores a labelled set and prints a markdown table of MAE, calibrated MAE, Spearman and coverage
+per axis, language and country on outlets held out from calibration. Format and metrics:
+`docs/eval-dataset.md`.
+
 Source prior (`worker.prior`): `SourcePriorScorer.prior(source, axis=..., article_kind=..., now=...)`
 scores the outlet rather than the text, so it is not in `SCORERS`, but its results pass
 `check_score`. It uses known MBFC/AllSides `prior_ratings` labels that name the axis. Without them
