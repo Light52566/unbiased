@@ -1,0 +1,62 @@
+country: FR
+expert_panel: false
+note: null
+sources:
+- id: ches-2024
+  name: Chapel Hill Expert Survey 2024
+  url: https://www.chesdata.eu/
+  retrieved: 2026-12-10
+  scale:
+  - 0
+  - 10
+parties:
+- name: PCF
+  abbrev: PCF
+  economic: 1.2727273
+  social: 3.5454545
+  source: ches-2024
+- name: PS
+  abbrev: PS
+  economic: 3.3636363
+  social: 2.7272727
+  source: ches-2024
+- name: LE/EELV
+  abbrev: LE/EELV
+  economic: 2.3
+  social: 1.7
+  source: ches-2024
+- name: LR
+  abbrev: LR
+  economic: 7.818182
+  social: 7.181818
+  source: ches-2024
+- name: RN
+  abbrev: RN
+  economic: 6
+  social: 8.363636
+  source: ches-2024
+- name: MoDem
+  abbrev: MoDem
+  economic: 5.6999998
+  social: 4.5
+  source: ches-2024
+- name: RE
+  abbrev: RE
+  economic: 6.181818
+  social: 4.090909
+  source: ches-2024
+- name: FI
+  abbrev: FI
+  economic: .90909094
+  social: 1.8181819
+  source: ches-2024
+- name: REC
+  abbrev: REC
+  economic: 8.333333
+  social: 9.1000004
+  source: ches-2024
+- name: Horizons
+  abbrev: Horizons
+  economic: 6.8000002
+  social: 5.3000002
+  source: ches-2024

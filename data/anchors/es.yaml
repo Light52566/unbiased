@@ -1,0 +1,82 @@
+country: ES
+expert_panel: false
+note: null
+sources:
+- id: ches-2024
+  name: Chapel Hill Expert Survey 2024
+  url: https://www.chesdata.eu/
+  retrieved: 2026-12-10
+  scale:
+  - 0
+  - 10
+parties:
+- name: PSOE
+  abbrev: PSOE
+  economic: 3.9375
+  social: 2.9375
+  source: ches-2024
+- name: PP
+  abbrev: PP
+  economic: 7.25
+  social: 7
+  source: ches-2024
+- name: IU
+  abbrev: IU
+  economic: 1.6
+  social: 2.2666667
+  source: ches-2024
+- name: EAJ/PNV
+  abbrev: EAJ/PNV
+  economic: 6.1999998
+  social: 6.1999998
+  source: ches-2024
+- name: ERC
+  abbrev: ERC
+  economic: 2.8571429
+  social: 2.5714285
+  source: ches-2024
+- name: BNG
+  abbrev: BNG
+  economic: 2.7333333
+  social: 2.5333333
+  source: ches-2024
+- name: Cca
+  abbrev: Cca
+  economic: 5.8666668
+  social: 6.1666665
+  source: ches-2024
+- name: EH Bildu
+  abbrev: EH Bildu
+  economic: 2.5
+  social: 2.2
+  source: ches-2024
+- name: Podemos
+  abbrev: Podemos
+  economic: 1.625
+  social: 1.4375
+  source: ches-2024
+- name: Vox
+  abbrev: Vox
+  economic: 9
+  social: 9.5
+  source: ches-2024
+- name: Junts
+  abbrev: Junts
+  economic: 6.3333335
+  social: 5.9285712
+  source: ches-2024
+- name: Sumar
+  abbrev: Sumar
+  economic: 2.2666667
+  social: 1.2
+  source: ches-2024
+- name: Salf
+  abbrev: Salf
+  economic: 8.4285717
+  social: 8.4285717
+  source: ches-2024
+- name: UPN
+  abbrev: UPN
+  economic: 7.0714288
+  social: 7.2307692
+  source: ches-2024

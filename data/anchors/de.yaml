@@ -1,0 +1,57 @@
+country: DE
+expert_panel: false
+note: null
+sources:
+- id: ches-2024
+  name: Chapel Hill Expert Survey 2024
+  url: https://www.chesdata.eu/
+  retrieved: 2026-12-10
+  scale:
+  - 0
+  - 10
+parties:
+- name: CDU
+  abbrev: CDU
+  economic: 6.5789475
+  social: 6.5555553
+  source: ches-2024
+- name: SPD
+  abbrev: SPD
+  economic: 3.4736843
+  social: 3.6111112
+  source: ches-2024
+- name: FDP
+  abbrev: FDP
+  economic: 7.5789475
+  social: 3.2222223
+  source: ches-2024
+- name: Grunen
+  abbrev: Grunen
+  economic: 3.3684211
+  social: 1.6111112
+  source: ches-2024
+- name: DL
+  abbrev: DL
+  economic: 1.3684211
+  social: 2.2941177
+  source: ches-2024
+- name: CSU
+  abbrev: CSU
+  economic: 6.7692308
+  social: 7.5384617
+  source: ches-2024
+- name: AfD
+  abbrev: AfD
+  economic: 7.6315789
+  social: 9.3888893
+  source: ches-2024
+- name: BSW
+  abbrev: BSW
+  economic: 2.7777777
+  social: 7.0625
+  source: ches-2024
+- name: FW
+  abbrev: FW
+  economic: 6.4545455
+  social: 6.6999998
+  source: ches-2024
