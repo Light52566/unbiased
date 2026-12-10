@@ -140,13 +140,11 @@ export function setAxisBound(
 /** Add or remove one value of a list field (a toggle in the filter sheet). */
 export function toggleValue(
   filter: Filter,
-  field: 'sourceIds' | 'countries' | 'languages',
+  field: (typeof LISTS)[keyof typeof LISTS],
   value: string,
 ): Filter {
   const current = filter[field] ?? [];
   if (!current.includes(value)) return { ...filter, [field]: [...current, value] };
-  return removeChip(filter, {
-    kind: field === 'sourceIds' ? 'source' : field === 'countries' ? 'country' : 'language',
-    value,
-  });
+  const kind = (Object.keys(LISTS) as (keyof typeof LISTS)[]).find((k) => LISTS[k] === field)!;
+  return removeChip(filter, { kind, value });
 }

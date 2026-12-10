@@ -1,8 +1,17 @@
-import type { Axis, Filter, Source } from '@unbiased/shared';
+import type { Axis, EventSummary, Filter, Source } from '@unbiased/shared';
 import { localize } from '@unbiased/ui';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { useAxes } from '@/axes/useAxisPrefs';
 import {
@@ -12,6 +21,7 @@ import {
   toggleValue,
   type FilterChip,
 } from '@/feed/urlFilter';
+import { useEvents } from '@/feed/useEvents';
 import { countryName } from '@/sources/region';
 import { useTheme } from '@/theme/useTheme';
 
@@ -47,6 +57,18 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
   const [open, setOpen] = useState(false);
   // Axes (GET /axes) label the range controls and axis chips; load them only when shown.
   const axes = useAxes({ enabled: open || filter.axisRanges !== undefined }).data ?? [];
+  // Recent events for the countries and languages picked here, else for the reader's sources.
+  const events = useEvents(
+    {
+      countries: filter.countries ?? unique(sources.map((s) => s.country)),
+      languages: filter.languages ?? unique(sources.map((s) => s.language)),
+    },
+    { enabled: open || filter.eventIds !== undefined },
+  );
+  const eventList = events.data?.pages.flatMap((page) => page.items) ?? [];
+  // Titles of picked events, kept so a chip keeps its title when the list moves on.
+  const [eventTitles, setEventTitles] = useState<Record<string, string>>({});
+  const eventTitle = (event: EventSummary) => event.title ?? t('filters.untitledEvent');
   const locale = i18n.language;
   const web = Platform.OS === 'web';
 
@@ -63,8 +85,10 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
         return countryName(chip.value, locale);
       case 'language':
         return languageName(chip.value, locale);
-      case 'event':
-        return t('filters.event');
+      case 'event': {
+        const event = eventList.find((e) => e.id === chip.value);
+        return event ? eventTitle(event) : (eventTitles[chip.value] ?? t('filters.event'));
+      }
       case 'from':
         return t('filters.since', { date: date(chip.value) });
       case 'to':
@@ -79,9 +103,16 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
   };
 
   // `checked` undefined makes a plain button; true or false a checkbox.
-  const pill = (label: string, checked: boolean | undefined, onPress: () => void, a11y = label) => (
+  // `key` defaults to the label; pass one where labels can repeat (event titles).
+  const pill = (
+    label: string,
+    checked: boolean | undefined,
+    onPress: () => void,
+    a11y = label,
+    key = a11y,
+  ) => (
     <Pressable
-      key={a11y}
+      key={key}
       accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
       accessibilityState={checked === undefined ? undefined : { checked }}
       accessibilityLabel={a11y}
@@ -186,6 +217,7 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
           undefined,
           () => onChange(removeChip(filter, chip)),
           t('filters.remove', { label }),
+          `${chip.kind}:${chip.value}`,
         );
       })}
       <Modal
@@ -234,6 +266,35 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
                     setFrom(days),
                   ),
                 ),
+              ])}
+              {section(t('filters.events'), [
+                ...eventList.map((event) => {
+                  const title = eventTitle(event);
+                  return pill(
+                    t('filters.eventOption', { title, count: event.articleCount }),
+                    filter.eventIds?.includes(event.id) ?? false,
+                    () => {
+                      setEventTitles((titles) => ({ ...titles, [event.id]: title }));
+                      onChange(toggleValue(filter, 'eventIds', event.id));
+                    },
+                    undefined,
+                    event.id,
+                  );
+                }),
+                events.hasNextPage
+                  ? pill(t('filters.moreEvents'), undefined, () => void events.fetchNextPage())
+                  : null,
+                events.isPending || events.isFetchingNextPage ? (
+                  <ActivityIndicator
+                    key="loading"
+                    accessibilityLabel={t('feed.loading')}
+                    color={colors.primary}
+                  />
+                ) : events.isError || eventList.length === 0 ? (
+                  <Text key="empty" style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+                    {t(events.isError ? 'filters.eventsError' : 'filters.noEvents')}
+                  </Text>
+                ) : null,
               ])}
               {axes.map(axisSection)}
             </ScrollView>
