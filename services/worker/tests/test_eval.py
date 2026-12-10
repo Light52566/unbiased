@@ -131,7 +131,7 @@ async def test_cli_runs_mocked_llm_and_appends_report(
     code = await ev.main(["--dataset", str(TINY), "--scorer", "llm", "--output", str(out)])
     assert code == 0
     printed = capsys.readouterr().out
-    assert "llm-rubric@1.1.0+" in printed
+    assert "llm-rubric@1.2.0+" in printed
     assert out.read_text() == "previous step\n" + printed.rstrip("\n") + "\n"
     # 8 rows, 21 gold labels in total: one call per labelled (row, axis).
     assert len(client.messages.calls) == 21
