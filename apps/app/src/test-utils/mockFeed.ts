@@ -36,6 +36,11 @@ export function makeArticle(n: number, overrides: Partial<FeedItem> = {}): FeedI
     language: 'en',
     country: 'US',
     publishedAt: '2026-12-07T09:00:00.000Z',
+    source: {
+      id: '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10',
+      name: 'Example Times',
+      url: 'https://example.com',
+    },
     scores: [],
     ...overrides,
   };

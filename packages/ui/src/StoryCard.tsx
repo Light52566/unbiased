@@ -34,8 +34,13 @@ export function visibleMeters(
   return visibleAxes ? meters.filter((m) => visibleAxes.includes(m.axis.id)) : [...meters];
 }
 
+/** Most lines of summary a card shows before it ends the text with an ellipsis. */
+export const SUMMARY_MAX_LINES = 6;
+
 export interface StoryCardProps {
   article: Pick<Article, 'title' | 'summary' | 'country' | 'language' | 'publishedAt'>;
+  /** Name of the outlet that published the story, shown above the headline. */
+  sourceName?: string;
   /** UI locale used to format the date, e.g. `en` or `tr`. */
   locale: string;
   colors: StoryCardColors;
@@ -60,12 +65,13 @@ export function formatPublishedAt(iso: string, locale: string): string {
 }
 
 /**
- * One story in a list: headline, summary and where/when it was published.
+ * One story in a list: outlet, headline, summary and where/when it was published.
  * Holds no UI strings of its own; colours and hints come from the app, so it follows
  * the app's theme and language.
  */
 export function StoryCard({
   article,
+  sourceName,
   locale,
   colors,
   onPress,
@@ -88,9 +94,21 @@ export function StoryCard({
         { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.7 : 1 },
       ]}
     >
+      {sourceName ? (
+        <Text
+          testID="story-card-source"
+          numberOfLines={1}
+          style={[styles.source, { color: colors.textMuted }]}
+        >
+          {sourceName}
+        </Text>
+      ) : null}
       <Text style={[styles.title, { color: colors.text }]}>{article.title}</Text>
       {article.summary ? (
-        <Text numberOfLines={3} style={[styles.summary, { color: colors.textMuted }]}>
+        <Text
+          numberOfLines={SUMMARY_MAX_LINES}
+          style={[styles.summary, { color: colors.textMuted }]}
+        >
           {article.summary}
         </Text>
       ) : null}
@@ -118,6 +136,7 @@ export function StoryCard({
 
 const styles = StyleSheet.create({
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 16, gap: 8 },
+  source: { fontSize: 13, fontWeight: '600', marginBottom: -4 },
   title: { fontSize: 17, fontWeight: '600', lineHeight: 22 },
   summary: { fontSize: 15, lineHeight: 20 },
   metaRow: { flexDirection: 'row' },

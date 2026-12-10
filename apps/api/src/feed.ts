@@ -201,6 +201,8 @@ interface FeedRow {
   language: string;
   country: string;
   published_at: Date;
+  source_name: string;
+  source_url: string;
   cursor_at: string;
 }
 
@@ -219,8 +221,10 @@ export function makeListFeed(sql: Sql): ListFeed {
     // One extra row tells us whether another page exists.
     const rows = await sql<FeedRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
+        s.name as source_name, s.url as source_url,
         to_char(a.published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from articles a
+      join sources s on s.id = a.source_id
       where ${where}
       order by a.published_at desc, a.id desc
       limit ${limit + 1}
@@ -244,6 +248,7 @@ export function makeListFeed(sql: Sql): ListFeed {
         language: row.language,
         country: row.country,
         publishedAt: row.published_at.toISOString(),
+        source: { id: row.source_id, name: row.source_name, url: row.source_url },
         scores: AXIS_IDS.map((axis) =>
           globalScore(
             axis,
