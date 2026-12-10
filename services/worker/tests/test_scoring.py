@@ -114,6 +114,12 @@ def test_check_score_accepts_valid_result() -> None:
     check_score(VALID, text=TEXT, axis="economic", scorer_version="test@1")
 
 
+def test_check_score_accepts_int_score_and_confidence() -> None:
+    # ScoreSchema uses z.number(), which accepts integers such as -1, 0 and 1.
+    ints = dataclasses.replace(VALID, score=-1, confidence=1)
+    check_score(ints, text=TEXT, axis="economic", scorer_version="test@1")
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -124,6 +130,9 @@ def test_check_score_accepts_valid_result() -> None:
         {"score": float("nan")},
         {"confidence": -0.1},
         {"confidence": 1.1},
+        {"score": True},
+        {"confidence": False},
+        {"score": "0.2"},
         {"calibrated": 1},
         {"evidence": (EvidenceSpan(0, 99, "Taxes rise."),)},
         {"evidence": (EvidenceSpan(5, 5, ""),)},
@@ -161,6 +170,13 @@ def test_registry_enables_scorer_on_chosen_axes() -> None:
     registry.enable(dummy, axes=["government_alignment"])
     assert registry.enabled("government_alignment") == [dummy]
     assert registry.enabled("economic") == []
+
+
+def test_registry_dedupes_axes_in_one_enable_call() -> None:
+    registry = ScorerRegistry()
+    dummy = DummyScorer()
+    registry.enable(dummy, axes=["social", "social"])
+    assert registry.enabled("social") == [dummy]
 
 
 def test_registry_rejects_unsupported_axis_without_partial_enable() -> None:

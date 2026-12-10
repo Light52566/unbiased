@@ -76,6 +76,11 @@ def check_score(result: ScoreResult, *, text: str, axis: AxisId, scorer_version:
         fail(f"returned axis {result.axis!r}")
     if result.scorer_version != scorer_version:
         fail(f"returned scorer_version {result.scorer_version!r}")
+    # ScoreSchema's z.number() takes ints and floats but not booleans (bool subclasses int).
+    for name in ("score", "confidence"):
+        value = getattr(result, name)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            fail(f"{name} {value!r} is not a number")
     if not AXIS_MIN <= result.score <= AXIS_MAX:  # also rejects NaN
         fail(f"score {result.score} outside [{AXIS_MIN}, {AXIS_MAX}]")
     if not 0.0 <= result.confidence <= 1.0:
@@ -97,7 +102,7 @@ class ScorerRegistry:
 
     def enable(self, scorer: Scorer, axes: Iterable[AxisId] | None = None) -> None:
         """Enable `scorer` on `axes` (default: every axis it supports)."""
-        targets = list(scorer.axes if axes is None else axes)
+        targets = list(dict.fromkeys(scorer.axes if axes is None else axes))
         for axis in targets:
             if axis not in scorer.axes:
                 raise ValueError(f"{scorer.version} does not score {axis!r}")
