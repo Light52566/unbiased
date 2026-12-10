@@ -73,6 +73,28 @@ describe('feedSearchParams', () => {
   test('an empty filter gives an empty query', () => {
     assert.equal(feedSearchParams({}).toString(), '');
   });
+
+  test('joins event ids and writes each axis range as axis.<id>=min,max, open bounds empty', () => {
+    const params = feedSearchParams({
+      filter: {
+        eventIds: ['3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c', '5d3c1f6a-8e2b-4c7d-9f10-2a3b4c5d6e7f'],
+        axisRanges: [
+          { axis: 'government_alignment', min: -0.5, max: 0.25 },
+          { axis: 'economic', min: 1e-7 },
+          { axis: 'social', max: -0 },
+        ],
+      },
+    });
+    assert.deepEqual(
+      [...params],
+      [
+        ['eventIds', '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c,5d3c1f6a-8e2b-4c7d-9f10-2a3b4c5d6e7f'],
+        ['axis.government_alignment', '-0.5,0.25'],
+        ['axis.economic', '1e-7,'],
+        ['axis.social', ',-0'],
+      ],
+    );
+  });
 });
 
 describe('feedQueryKey', () => {
@@ -257,6 +279,24 @@ describe('createApiClient().getFeed', () => {
 
     assert.deepEqual(page, PAGE);
     assert.deepEqual(urls, ['https://example.org/api/feed?languages=tr&cursor=c1']);
+  });
+
+  test('sends axis ranges and event ids as query params', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(PAGE));
+    const client = createApiClient({ baseUrl: 'https://example.org/api', fetch: fetchFn });
+
+    await client.getFeed({
+      filter: {
+        countries: ['TR'],
+        eventIds: ['3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c'],
+        axisRanges: [{ axis: 'government_alignment', min: 0.1 }],
+      },
+    });
+
+    assert.deepEqual(urls, [
+      'https://example.org/api/feed?countries=TR&eventIds=3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c' +
+        '&axis.government_alignment=0.1%2C',
+    ]);
   });
 
   test('throws ApiError with the status on an error response', async () => {
