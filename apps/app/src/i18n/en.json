@@ -85,8 +85,24 @@
   },
   "placeholder": {
     "events": "Coverage of the same event, side by side, will appear here.",
-    "score": "Score any article's bias here.",
     "saved": "Stories you save will appear here."
+  },
+  "score": {
+    "title": "Score a snippet",
+    "intro": "Paste a passage from any article to see its bias on each axis and the quotes behind the scores.",
+    "inputLabel": "Text to score",
+    "placeholder": "Paste text here",
+    "submit": "Score",
+    "loading": "Scoring",
+    "evidence": "Quotes behind the scores are highlighted:",
+    "noEvidence": "No quotes were found for these scores.",
+    "uncalibratedNote": "Uncalibrated scores haven't been checked against labelled articles for this country and language yet. Treat them as rough estimates.",
+    "rateLimited": "You've scored a lot of text in a short time. Please wait a moment and try again.",
+    "rateLimitedIn_one": "You've scored a lot of text in a short time. Please try again in {{count}} second.",
+    "rateLimitedIn_other": "You've scored a lot of text in a short time. Please try again in {{count}} seconds.",
+    "unavailable": "Scoring isn't available on this server right now. Please try again later.",
+    "invalid": "This text couldn't be scored. Try a shorter passage.",
+    "error": "Couldn't score this text. Check your connection and try again."
   },
   "settings": {
     "title": "Settings",
