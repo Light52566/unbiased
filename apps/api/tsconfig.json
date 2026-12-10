@@ -2,6 +2,8 @@
   "extends": "@unbiased/config/tsconfig/node.json",
   "compilerOptions": {
     "noEmit": true,
+    // Tests import `@unbiased/shared/testing`, which is TypeScript source with `.ts` imports.
+    "allowImportingTsExtensions": true,
     "declaration": false,
     "declarationMap": false
   },

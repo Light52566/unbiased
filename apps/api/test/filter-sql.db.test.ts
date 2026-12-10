@@ -7,8 +7,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { feedConditions, FeedPageSchema, makeListFeed, type FeedFilter } from '../src/feed.js';
 import { createApp } from '../src/app.js';
 import { connect, type Sql } from '../src/db.js';
-import { cursorArb, filterArb } from './filter-arbitrary.js';
+import { cursorArb } from './cursor-arbitrary.js';
 import { AXIS_IDS, feedSearchParams } from '@unbiased/shared';
+import { filterArb } from '@unbiased/shared/testing';
 
 const url = process.env.DATABASE_URL;
 

@@ -1,11 +1,13 @@
-// fast-check arbitraries for Filter-to-SQL property tests: raw filter payloads drawn from
-// every field's valid domain, then parsed by the shared FilterSchema like a request would be.
+// Test-only fast-check arbitraries, imported as `@unbiased/shared/testing`.
+// Not part of the production build: tsconfig.build.json excludes this file and index.ts
+// does not import it, so `dist/` never contains it.
 import fc from 'fast-check';
-import { AXIS_IDS, FilterSchema, type Filter } from '@unbiased/shared';
 
-import type { FeedCursor } from '../src/feed.js';
+import { AXIS_IDS } from './axis.ts';
+import { FilterSchema, type Filter } from './filter.ts';
 
-const timestamp = fc
+/** An ISO-8601 UTC timestamp between 1990 and 2035. */
+export const timestampArb: fc.Arbitrary<string> = fc
   .date({ min: new Date('1990-01-01T00:00:00Z'), max: new Date('2035-12-31T23:59:59Z') })
   .filter((d) => !Number.isNaN(d.getTime()))
   .map((d) => d.toISOString());
@@ -16,7 +18,7 @@ const sortedPair = <T>(a: T, b: T, le: (x: T, y: T) => boolean): [T, T] =>
 const list = <T>(item: fc.Arbitrary<T>) => fc.array(item, { minLength: 1, maxLength: 4 });
 
 const dateRange = fc
-  .tuple(timestamp, timestamp, fc.boolean(), fc.boolean())
+  .tuple(timestampArb, timestampArb, fc.boolean(), fc.boolean())
   .map(([a, b, hasFrom, hasTo]) => {
     const [from, to] = sortedPair(a, b, (x, y) => Date.parse(x) <= Date.parse(y));
     return { ...(hasFrom ? { from } : {}), ...(hasTo ? { to } : {}) };
@@ -35,7 +37,10 @@ const axisRanges = fc.subarray([...AXIS_IDS], { minLength: 1 }).chain((axes) =>
   ),
 );
 
-/** Any Filter the shared schema accepts, including `{}`. */
+/**
+ * Any Filter the shared schema accepts, including `{}` and `dateRange: {}`: raw payloads
+ * drawn from every field's valid domain, then parsed by FilterSchema like a request would be.
+ */
 export const filterArb: fc.Arbitrary<Filter> = fc
   .record(
     {
@@ -49,11 +54,3 @@ export const filterArb: fc.Arbitrary<Filter> = fc
     { requiredKeys: [] },
   )
   .map((raw) => FilterSchema.parse(raw));
-
-/** A cursor as the API issues them (UTC, microseconds). */
-export const cursorArb: fc.Arbitrary<FeedCursor> = fc
-  .record({ at: timestamp, us: fc.integer({ min: 0, max: 999 }), id: fc.uuid({ version: 4 }) })
-  .map(({ at, us, id }) => ({
-    publishedAt: at.replace('Z', `${String(us).padStart(3, '0')}Z`),
-    id,
-  }));
