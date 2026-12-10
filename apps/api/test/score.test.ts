@@ -160,6 +160,34 @@ describe('POST /score', () => {
     expect(ScoreErrorSchema.parse(await res.json()).error).toBe(code);
   });
 
+  it('answers 503 llm_budget_exhausted when the worker says the LLM budget is spent', async () => {
+    const worker = stubWorker(() =>
+      jsonResponse(
+        {
+          detail: {
+            code: 'llm_budget_exhausted',
+            message: "Today's LLM scoring budget is spent; try tomorrow",
+          },
+        },
+        503,
+      ),
+    );
+    const res = await post(makeApp(worker.fetch), { text: TURKISH_TEXT });
+    expect(res.status).toBe(503);
+    expect(ScoreErrorSchema.parse(await res.json()).error).toBe('llm_budget_exhausted');
+  });
+
+  it.each([
+    ['no API key', jsonResponse({ detail: 'Scoring is unavailable' }, 503)],
+    ['another detail code', jsonResponse({ detail: { code: 'something_else' } }, 503)],
+    ['a body that is not JSON', new Response('Service Unavailable', { status: 503 })],
+  ])('keeps a worker 503 with %s as unavailable', async (_name, answer) => {
+    const worker = stubWorker(() => answer);
+    const res = await post(makeApp(worker.fetch), { text: TURKISH_TEXT });
+    expect(res.status).toBe(503);
+    expect(ScoreErrorSchema.parse(await res.json()).error).toBe('unavailable');
+  });
+
   it('answers 502 scorer_timeout when the worker does not answer in time', async () => {
     const worker = stubWorker(
       (_call, init) =>

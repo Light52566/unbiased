@@ -101,6 +101,7 @@
     "rateLimitedIn_one": "Kısa sürede çok fazla metin puanladınız. Lütfen {{count}} saniye sonra tekrar deneyin.",
     "rateLimitedIn_other": "Kısa sürede çok fazla metin puanladınız. Lütfen {{count}} saniye sonra tekrar deneyin.",
     "unavailable": "Puanlama şu anda bu sunucuda kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
+    "budgetExhausted": "Bugünkü puanlama sınırına ulaşıldı. Lütfen yarın tekrar deneyin.",
     "invalid": "Bu metin puanlanamadı. Daha kısa bir metin deneyin.",
     "error": "Metin puanlanamadı. Bağlantınızı kontrol edip tekrar deneyin.",
     "axesLoading": "Yanlılık eksenleri yükleniyor",
