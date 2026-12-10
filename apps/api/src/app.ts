@@ -7,6 +7,7 @@ import {
   type GetArticle,
 } from './articles.js';
 import { AxisListSchema, type ListAxes } from './axes.js';
+import { EventPageSchema, EventQuerySchema, type ListEvents } from './events.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
 import { registerSourceRoutes } from './sources/routes.js';
@@ -31,6 +32,8 @@ export interface AppDeps {
   checkDb: () => Promise<DbStatus>;
   /** Reads a feed page. Undefined when there is no database; /feed then answers 503. */
   listFeed?: ListFeed;
+  /** Reads an events page. Undefined when there is no database; /events then answers 503. */
+  listEvents?: ListEvents;
   /** Reads one article. Undefined when there is no database; /articles/{id} then answers 503. */
   getArticle?: GetArticle;
   /** Reads the bias axes. Undefined when there is no database; /axes then answers 503. */
@@ -126,6 +129,31 @@ const feedRoute = createRoute({
     },
     400: {
       description: 'Invalid filter, limit or cursor',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    503: {
+      description: 'No database is configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const eventsRoute = createRoute({
+  method: 'get',
+  path: '/events',
+  tags: ['events'],
+  summary: 'Recent events with their title and article count, for the feed event filter',
+  description:
+    'Only events with an article matching `countries` and `languages` (as on GET /feed); ' +
+    '`articleCount` counts those articles. Most recently seen first; page with `nextCursor`.',
+  request: { query: EventQuerySchema },
+  responses: {
+    200: {
+      description: 'One page of events',
+      content: { 'application/json': { schema: EventPageSchema } },
+    },
+    400: {
+      description: 'Invalid country, language, limit or cursor',
       content: { 'application/json': { schema: ErrorSchema } },
     },
     503: {
@@ -240,6 +268,28 @@ export function createApp(deps: AppDeps) {
     }
     const page = await deps.listFeed({ filter: filter.data, limit: params.limit, cursor });
     return c.json(page, 200);
+  });
+
+  app.openapi(eventsRoute, async (c) => {
+    const { countries, languages, limit, cursor: rawCursor } = c.req.valid('query');
+    const filter = feedFilterFromParams({ countries, languages });
+    if (!filter.success) {
+      return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
+    }
+    const cursor = rawCursor === undefined ? undefined : decodeCursor(rawCursor);
+    if (rawCursor !== undefined && !cursor) {
+      return c.json(
+        invalidRequest('Invalid cursor', [
+          { path: ['cursor'], message: 'Not a cursor issued by this API' },
+        ]),
+        400,
+      );
+    }
+    if (!deps.listEvents) {
+      return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
+    }
+    // Only countries and languages were parsed, so the filter holds nothing else.
+    return c.json(await deps.listEvents({ ...filter.data, limit, cursor }), 200);
   });
 
   app.openapi(articleRoute, async (c) => {

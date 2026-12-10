@@ -4,6 +4,7 @@ import { FEED_PEER_LIMIT_DEFAULT, makeGetArticle } from './articles.js';
 import { makeListAxes } from './axes.js';
 import { parseCorsOrigins } from './cors.js';
 import { connect, makeDbCheck } from './db.js';
+import { makeListEvents } from './events.js';
 import { makeListFeed } from './feed.js';
 import { clientAddress, envInt } from './rate-limit.js';
 import { createPgSourceStore } from './sources/store.js';
@@ -14,6 +15,7 @@ const app = createApp({
   version: resolveVersion(),
   checkDb: makeDbCheck(sql),
   listFeed: sql ? makeListFeed(sql) : undefined,
+  listEvents: sql ? makeListEvents(sql) : undefined,
   getArticle: sql
     ? makeGetArticle(sql, {
         feedPeerLimit: envInt(process.env.FEED_PEER_LIMIT, FEED_PEER_LIMIT_DEFAULT),

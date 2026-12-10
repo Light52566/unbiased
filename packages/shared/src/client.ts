@@ -3,6 +3,12 @@ import type { z } from 'zod';
 import { ArticleDetailSchema, type ArticleDetail } from './article.ts';
 import { AxisListSchema, type Axis } from './axis.ts';
 import {
+  EventPageSchema,
+  eventSearchParams,
+  type EventPage,
+  type EventPageRequest,
+} from './event.ts';
+import {
   FeedPageSchema,
   feedSearchParams,
   type FeedFilter,
@@ -69,6 +75,8 @@ export interface ApiClient {
    * same site or feed. A rejected URL throws ApiError with the API's `code` (e.g. `no_feed`).
    */
   addSource(request: AddSourceRequest, options?: { signal?: AbortSignal }): Promise<Source>;
+  /** Recent events, most recently seen first, to pick which events the feed shows. */
+  getEvents(request?: EventPageRequest & { signal?: AbortSignal }): Promise<EventPage>;
   /** Every bias axis with localized names, descriptions and pole labels. */
   getAxes(options?: { signal?: AbortSignal }): Promise<Axis[]>;
   /**
@@ -173,6 +181,12 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
     async addSource(request, { signal } = {}) {
       const body = await requestJson('/sources', { signal, body: request });
       return parse(SourceSchema, body, '/sources');
+    },
+
+    async getEvents({ signal, ...request } = {}) {
+      const query = eventSearchParams(request).toString();
+      const body = await requestJson(query ? `/events?${query}` : '/events', { signal });
+      return parse(EventPageSchema, body, '/events');
     },
 
     async getAxes({ signal } = {}) {

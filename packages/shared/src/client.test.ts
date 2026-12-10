@@ -13,6 +13,7 @@ import {
   sourcesQueryKey,
   type ArticleDetail,
   type Axis,
+  type EventPage,
   type FeedPage,
   type Source,
 } from './index.ts';
@@ -181,6 +182,41 @@ describe('articleQueryKey', () => {
   test('includes the feed filter when there is one', () => {
     const filter = { sourceIds: ['s'] };
     assert.deepEqual(articleQueryKey('a', filter), ['article', 'a', filter]);
+  });
+});
+
+describe('createApiClient().getEvents', () => {
+  const EVENTS: EventPage = {
+    items: [
+      {
+        id: '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c',
+        title: 'Merkez Bankası faiz kararı',
+        articleCount: 3,
+        firstSeenAt: '2026-12-07T09:00:00.000Z',
+        lastSeenAt: '2026-12-08T09:00:00.000Z',
+      },
+    ],
+    nextCursor: null,
+  };
+
+  test('calls GET /events with the country, language, limit and cursor', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(EVENTS));
+    const client = createApiClient({ baseUrl: 'https://example.org/api', fetch: fetchFn });
+
+    assert.deepEqual(await client.getEvents(), EVENTS);
+    await client.getEvents({ countries: ['TR'], languages: ['tr', 'en'], limit: 5, cursor: 'c' });
+    assert.deepEqual(urls, [
+      'https://example.org/api/events',
+      'https://example.org/api/events?countries=TR&languages=tr%2Cen&limit=5&cursor=c',
+    ]);
+  });
+
+  test('throws ApiError for an event without articles', async () => {
+    const bad = { ...EVENTS, items: [{ ...EVENTS.items[0], articleCount: 0 }] };
+    const { fetchFn } = recordingFetch(() => Response.json(bad));
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await assert.rejects(client.getEvents(), ApiError);
   });
 });
 
