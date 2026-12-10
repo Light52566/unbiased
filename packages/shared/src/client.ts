@@ -10,6 +10,11 @@ import {
   type FeedPageRequest,
 } from './feed.ts';
 import {
+  ScoreSnippetResponseSchema,
+  type ScoreSnippetRequest,
+  type ScoreSnippetResponse,
+} from './score.ts';
+import {
   SourceListSchema,
   SourceSchema,
   type AddSourceRequest,
@@ -23,12 +28,19 @@ export class ApiError extends Error {
   readonly status: number | undefined;
   /** The API's error code (`error` in the body, e.g. `no_feed`), when it sent one. */
   readonly code: string | undefined;
+  /** Seconds to wait before retrying, from a `Retry-After` header in seconds, when sent. */
+  readonly retryAfter: number | undefined;
 
-  constructor(message: string, status?: number, options?: { cause?: unknown; code?: string }) {
+  constructor(
+    message: string,
+    status?: number,
+    options?: { cause?: unknown; code?: string; retryAfter?: number },
+  ) {
     super(message, options);
     this.name = 'ApiError';
     this.status = status;
     this.code = options?.code;
+    this.retryAfter = options?.retryAfter;
   }
 }
 
@@ -59,6 +71,20 @@ export interface ApiClient {
   addSource(request: AddSourceRequest, options?: { signal?: AbortSignal }): Promise<Source>;
   /** Every bias axis with localized names, descriptions and pole labels. */
   getAxes(options?: { signal?: AbortSignal }): Promise<Axis[]>;
+  /**
+   * Score a pasted snippet on every axis. Over the rate limit this throws ApiError with
+   * status 429 and `retryAfter`; without a scorer configured, status 503.
+   */
+  scoreSnippet(
+    request: ScoreSnippetRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ScoreSnippetResponse>;
+}
+
+/** `Retry-After` in whole seconds; undefined when missing or an HTTP date. */
+function retryAfterSeconds(response: Response): number | undefined {
+  const value = response.headers?.get('retry-after')?.trim();
+  return value && /^\d+$/.test(value) ? Number(value) : undefined;
 }
 
 /** The `error` code of an API error body, if the body has one. */
@@ -103,6 +129,7 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
     if (!response.ok) {
       throw new ApiError(`${path} answered ${response.status}`, response.status, {
         code: await errorCode(response),
+        retryAfter: retryAfterSeconds(response),
       });
     }
     try {
@@ -150,6 +177,11 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
 
     async getAxes({ signal } = {}) {
       return parse(AxisListSchema, await requestJson('/axes', { signal }), '/axes').axes;
+    },
+
+    async scoreSnippet(request, { signal } = {}) {
+      const body = await requestJson('/score', { signal, body: request });
+      return parse(ScoreSnippetResponseSchema, body, '/score');
     },
   };
 }

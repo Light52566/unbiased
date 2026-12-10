@@ -85,8 +85,24 @@
   },
   "placeholder": {
     "events": "Aynı olayın farklı kaynaklardaki haberleri burada yan yana görünecek.",
-    "score": "Herhangi bir haberin yanlılığını burada puanlayın.",
     "saved": "Kaydettiğiniz haberler burada görünecek."
+  },
+  "score": {
+    "title": "Metin puanla",
+    "intro": "Bir haberden bir bölüm yapıştırın; her eksendeki yanlılığını ve puanın dayandığı alıntıları görün.",
+    "inputLabel": "Puanlanacak metin",
+    "placeholder": "Metni buraya yapıştırın",
+    "submit": "Puanla",
+    "loading": "Puanlanıyor",
+    "evidence": "Puanların dayandığı alıntılar vurgulandı:",
+    "noEvidence": "Bu puanlar için alıntı bulunamadı.",
+    "uncalibratedNote": "Kalibre edilmemiş puanlar bu ülke ve dil için etiketli haberlerle henüz doğrulanmadı. Bunları kaba tahmin olarak değerlendirin.",
+    "rateLimited": "Kısa sürede çok fazla metin puanladınız. Lütfen biraz bekleyip tekrar deneyin.",
+    "rateLimitedIn_one": "Kısa sürede çok fazla metin puanladınız. Lütfen {{count}} saniye sonra tekrar deneyin.",
+    "rateLimitedIn_other": "Kısa sürede çok fazla metin puanladınız. Lütfen {{count}} saniye sonra tekrar deneyin.",
+    "unavailable": "Puanlama şu anda bu sunucuda kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
+    "invalid": "Bu metin puanlanamadı. Daha kısa bir metin deneyin.",
+    "error": "Metin puanlanamadı. Bağlantınızı kontrol edip tekrar deneyin."
   },
   "settings": {
     "title": "Ayarlar",

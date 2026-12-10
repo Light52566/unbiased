@@ -286,6 +286,61 @@ describe('createApiClient().getFeed', () => {
   });
 });
 
+describe('createApiClient().scoreSnippet', () => {
+  const RESULT = {
+    language: 'tr',
+    country: 'TR',
+    words: 4,
+    scores: [
+      {
+        axis: 'government_alignment',
+        score: 0.5,
+        confidence: 0.6,
+        low: 0.2,
+        high: 0.8,
+        evidence: [{ start: 0, end: 7, quote: 'Hükümet' }],
+        scorerVersion: 'llm-rubric@1.0.0',
+        calibrated: false,
+      },
+    ],
+  };
+
+  test('POSTs the snippet to /score and returns the parsed scores', async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return Response.json(RESULT);
+    }) as typeof fetch;
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    const request = { text: 'Hükümet bütçeyi açıkladı.', country: 'TR' };
+    assert.deepEqual(await client.scoreSnippet(request), RESULT);
+    assert.equal(calls[0]?.url, 'http://localhost:3000/score');
+    assert.equal(calls[0]?.init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), request);
+  });
+
+  test('a 429 carries Retry-After in seconds; a 503 has none', async () => {
+    for (const [status, code, header, expected] of [
+      [429, 'rate_limited', '42', 42],
+      [503, 'unavailable', undefined, undefined],
+    ] as const) {
+      const headers: Record<string, string> = header ? { 'retry-after': header } : {};
+      const fetchFn = (async () =>
+        Response.json({ error: code, message: 'x' }, { status, headers })) as typeof fetch;
+      const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+      await assert.rejects(
+        client.scoreSnippet({ text: 'Taxes will be cut.' }),
+        (err) =>
+          err instanceof ApiError &&
+          err.status === status &&
+          err.code === code &&
+          err.retryAfter === expected,
+      );
+    }
+  });
+});
+
 describe('source error codes', () => {
   test('ApiError.code carries rate_limited and discovery_timeout as known codes', async () => {
     for (const [status, code] of [

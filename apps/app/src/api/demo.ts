@@ -259,6 +259,9 @@ export const demoFetch: typeof fetch = async (input, init) => {
     const result = demoAddSource(JSON.parse(String(init.body)) as AddSourceRequest);
     return json(result.body, result.status);
   }
+  if (url.pathname.endsWith('/score')) {
+    return json({ error: 'unavailable', message: 'Scoring needs a server' }, 503);
+  }
   const articleId = /\/articles\/([^/]+)$/.exec(url.pathname)?.[1];
   const article = articleId ? demoArticle(decodeURIComponent(articleId)) : undefined;
   if (article) return json(article);
