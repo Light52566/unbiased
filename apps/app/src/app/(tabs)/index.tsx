@@ -1,6 +1,6 @@
-import type { FeedItem } from '@unbiased/shared';
+import type { FeedItem, Filter } from '@unbiased/shared';
 import { StoryCard, type StoryCardBias } from '@unbiased/ui';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -10,8 +10,10 @@ import { selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { anyScored, feedMeters } from '@/feed/meters';
 import { useFeed } from '@/feed/useFeed';
+import { filterFromParams, filterToParams } from '@/feed/urlFilter';
+import { FeedFilters } from '@/components/FeedFilters';
 import { useRegionName } from '@/components/RegionPicker';
-import { feedFilterFor, setRegion } from '@/sources/prefs';
+import { feedFilterFor, pickerSources, setRegion } from '@/sources/prefs';
 import { useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
 import { useTheme } from '@/theme/useTheme';
@@ -23,7 +25,22 @@ export default function FeedScreen() {
   const regionName = useRegionName();
   const { loaded, ready, prefs, defaults, known, region, chosen, sources, defaultsFailed } =
     useDefaultSources();
-  const filter = feedFilterFor(prefs, defaults, known);
+  // The reader's filter lives in the URL, so a filtered feed can be shared on web.
+  const urlFilter = filterFromParams(useLocalSearchParams());
+  const setFilter = (next: Filter) =>
+    router.replace({ pathname: '/', params: filterToParams(next) });
+  const choice = feedFilterFor(prefs, defaults, known);
+  // Sources picked in the filter replace the saved source choice; the rest narrows it.
+  const filter = urlFilter.sourceIds
+    ? { ...choice, ...urlFilter }
+    : choice && { ...choice, ...urlFilter };
+  const filterBar = (
+    <FeedFilters
+      filter={urlFilter}
+      onChange={setFilter}
+      sources={pickerSources(sources.data ?? [], prefs)}
+    />
+  );
   const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null });
   const [refreshing, setRefreshing] = useState(false);
   // Axes load only once a story has a score: an unscored feed needs no meters.
@@ -88,7 +105,10 @@ export default function FeedScreen() {
   // Loading, error and no-sources screens keep the first-run card on top, so the region can be settled there too.
   const withFirstRun = (body: ReactNode) => (
     <View style={[styles.fill, { backgroundColor: colors.background }]}>
-      {firstRunCard ? <View style={{ padding: spacing.md }}>{firstRunCard}</View> : null}
+      <View style={{ padding: spacing.md, gap: spacing.md }}>
+        {filterBar}
+        {firstRunCard}
+      </View>
       {body}
     </View>
   );
@@ -175,29 +195,28 @@ export default function FeedScreen() {
       refreshing={refreshing}
       onRefresh={onRefresh}
       ListHeaderComponent={
-        demoMode || firstRun || defaultsFailed ? (
-          <View style={{ gap: spacing.md }}>
-            {demoMode ? (
-              <Text
-                accessibilityRole="text"
-                style={[styles.banner, banner, { color: colors.text, fontSize: fontSize.sm }]}
-              >
-                {t('feed.demoBanner')}
+        <View style={{ gap: spacing.md }}>
+          {filterBar}
+          {demoMode ? (
+            <Text
+              accessibilityRole="text"
+              style={[styles.banner, banner, { color: colors.text, fontSize: fontSize.sm }]}
+            >
+              {t('feed.demoBanner')}
+            </Text>
+          ) : null}
+          {defaultsFailed ? (
+            <View style={[styles.banner, banner, { gap: spacing.sm }]}>
+              <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+                {t('feed.defaultsFailed', { region: regionName(region) })}
               </Text>
-            ) : null}
-            {defaultsFailed ? (
-              <View style={[styles.banner, banner, { gap: spacing.sm }]}>
-                <Text style={{ color: colors.text, fontSize: fontSize.md }}>
-                  {t('feed.defaultsFailed', { region: regionName(region) })}
-                </Text>
-                <View style={styles.row}>
-                  {button(t('feed.retry'), () => void sources.refetch(), sources.isFetching)}
-                </View>
+              <View style={styles.row}>
+                {button(t('feed.retry'), () => void sources.refetch(), sources.isFetching)}
               </View>
-            ) : null}
-            {firstRunCard}
-          </View>
-        ) : undefined
+            </View>
+          ) : null}
+          {firstRunCard}
+        </View>
       }
       ListEmptyComponent={message(t('feed.empty'))}
       ListFooterComponent={footer}

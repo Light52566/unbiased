@@ -126,5 +126,24 @@
     "firstRun": "Cihaz ayarlarınıza göre {{region}} için varsayılan kaynaklar gösteriliyor.",
     "keep": "Tamam",
     "change": "Bölgeyi değiştir"
+  },
+  "filters": {
+    "open": "Filtreler",
+    "title": "Haberleri filtrele",
+    "sources": "Kaynaklar",
+    "countries": "Ülkeler",
+    "languages": "Diller",
+    "date": "Yayın tarihi",
+    "anyTime": "Herhangi bir zaman",
+    "lastDays_one": "Son 24 saat",
+    "lastDays_other": "Son {{count}} gün",
+    "clear": "Tümünü temizle",
+    "done": "Tamam",
+    "remove": "Filtreyi kaldır: {{label}}",
+    "since": "{{date}} tarihinden beri",
+    "until": "{{date}} tarihine kadar",
+    "event": "Tek bir olay",
+    "unknownSource": "Bilinmeyen kaynak",
+    "range": "{{axis}}: {{min}} ile {{max}} arası"
   }
 }

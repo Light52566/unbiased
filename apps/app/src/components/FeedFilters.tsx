@@ -1,0 +1,218 @@
+import type { Filter, Source } from '@unbiased/shared';
+import { localize } from '@unbiased/ui';
+import { useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { useAxes } from '@/axes/useAxisPrefs';
+import { filterChips, removeChip, toggleValue, type FilterChip } from '@/feed/urlFilter';
+import { countryName } from '@/sources/region';
+import { useTheme } from '@/theme/useTheme';
+
+const DAY = 24 * 60 * 60 * 1000;
+const DATE_PRESETS = [1, 7, 30];
+
+function languageName(code: string, locale: string) {
+  try {
+    return new Intl.DisplayNames([locale], { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+const unique = (values: string[]) => [...new Set(values)].sort();
+
+export interface FeedFiltersProps {
+  filter: Filter;
+  onChange: (filter: Filter) => void;
+  /** Sources the reader can pick from (curated plus their own). */
+  sources: readonly Source[];
+}
+
+/**
+ * A "Filters" button and one removable chip per active constraint. The button opens a
+ * bottom sheet on phones and a side panel on web; every choice applies at once.
+ */
+export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
+  const { t, i18n } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const [open, setOpen] = useState(false);
+  // Axis names (GET /axes) label axis-range chips (from a shared link); load them only then.
+  const axes = useAxes({ enabled: filter.axisRanges !== undefined }).data ?? [];
+  const locale = i18n.language;
+  const web = Platform.OS === 'web';
+
+  const date = (value: string) => new Date(value).toLocaleDateString(locale);
+  const axisName = (id: string) => {
+    const axis = axes.find((a) => a.id === id);
+    return axis ? localize(axis.name, locale) : id;
+  };
+  const chipLabel = (chip: FilterChip): string => {
+    switch (chip.kind) {
+      case 'source':
+        return sources.find((s) => s.id === chip.value)?.name ?? t('filters.unknownSource');
+      case 'country':
+        return countryName(chip.value, locale);
+      case 'language':
+        return languageName(chip.value, locale);
+      case 'event':
+        return t('filters.event');
+      case 'from':
+        return t('filters.since', { date: date(chip.value) });
+      case 'to':
+        return t('filters.until', { date: date(chip.value) });
+      case 'axis':
+        return t('filters.range', {
+          axis: axisName(chip.value),
+          min: (chip.min ?? -1).toLocaleString(locale),
+          max: (chip.max ?? 1).toLocaleString(locale),
+        });
+    }
+  };
+
+  // `checked` undefined makes a plain button; true or false a checkbox.
+  const pill = (label: string, checked: boolean | undefined, onPress: () => void, a11y = label) => (
+    <Pressable
+      key={a11y}
+      accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
+      accessibilityState={checked === undefined ? undefined : { checked }}
+      accessibilityLabel={a11y}
+      onPress={onPress}
+      style={[
+        styles.pill,
+        {
+          borderColor: checked !== false ? colors.primary : colors.border,
+          backgroundColor: colors.surface,
+          borderRadius: radius.lg,
+          paddingHorizontal: spacing.sm,
+        },
+      ]}
+    >
+      <Text
+        style={{ color: checked !== false ? colors.primary : colors.text, fontSize: fontSize.sm }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+  const section = (title: string, children: ReactNode) => (
+    <View key={title} style={{ gap: spacing.sm }}>
+      <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>{title}</Text>
+      <View style={[styles.row, { gap: spacing.sm }]}>{children}</View>
+    </View>
+  );
+  const listSection = (
+    title: string,
+    field: 'sourceIds' | 'countries' | 'languages',
+    options: string[],
+    label: (value: string) => string,
+  ) =>
+    options.length > 0
+      ? section(
+          title,
+          options.map((value) =>
+            pill(label(value), filter[field]?.includes(value) ?? false, () =>
+              onChange(toggleValue(filter, field, value)),
+            ),
+          ),
+        )
+      : null;
+
+  const from = filter.dateRange?.from;
+  const daysBack = from ? Math.round((Date.now() - Date.parse(from)) / DAY) : undefined;
+  const setFrom = (days?: number) => {
+    const rest = { ...filter };
+    delete rest.dateRange;
+    const range = { ...filter.dateRange };
+    delete range.from;
+    if (days) range.from = new Date(Date.now() - days * DAY).toISOString();
+    onChange(range.from || range.to ? { ...rest, dateRange: range } : rest);
+  };
+
+  const chips = filterChips(filter);
+  return (
+    <View style={[styles.row, { gap: spacing.sm }]}>
+      {pill(t('filters.open'), undefined, () => setOpen(true))}
+      {chips.map((chip) => {
+        const label = chipLabel(chip);
+        return pill(
+          `${label} ✕`,
+          undefined,
+          () => onChange(removeChip(filter, chip)),
+          t('filters.remove', { label }),
+        );
+      })}
+      <Modal
+        visible={open}
+        transparent
+        animationType={web ? 'fade' : 'slide'}
+        onRequestClose={() => setOpen(false)}
+      >
+        <View style={[styles.backdrop, web ? styles.side : styles.bottom]}>
+          <View
+            testID="filter-sheet"
+            style={[
+              web ? styles.panel : styles.sheet,
+              {
+                backgroundColor: colors.background,
+                padding: spacing.md,
+                gap: spacing.md,
+                borderRadius: radius.lg,
+              },
+            ]}
+          >
+            <Text style={{ color: colors.text, fontSize: fontSize.lg }}>{t('filters.title')}</Text>
+            <ScrollView contentContainerStyle={{ gap: spacing.lg }}>
+              {listSection(
+                t('filters.sources'),
+                'sourceIds',
+                sources.map((s) => s.id),
+                (id) => sources.find((s) => s.id === id)?.name ?? id,
+              )}
+              {listSection(
+                t('filters.countries'),
+                'countries',
+                unique(sources.map((s) => s.country)),
+                (c) => countryName(c, locale),
+              )}
+              {listSection(
+                t('filters.languages'),
+                'languages',
+                unique(sources.map((s) => s.language)),
+                (l) => languageName(l, locale),
+              )}
+              {section(t('filters.date'), [
+                pill(t('filters.anyTime'), !from, () => setFrom()),
+                ...DATE_PRESETS.map((days) =>
+                  pill(t('filters.lastDays', { count: days }), daysBack === days, () =>
+                    setFrom(days),
+                  ),
+                ),
+              ])}
+            </ScrollView>
+            <View style={[styles.row, { gap: spacing.sm }]}>
+              {pill(t('filters.clear'), undefined, () => onChange({}))}
+              {pill(t('filters.done'), undefined, () => setOpen(false))}
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  pill: { borderWidth: 1, paddingVertical: 6 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  bottom: { justifyContent: 'flex-end' },
+  side: { flexDirection: 'row', justifyContent: 'flex-end' },
+  sheet: { maxHeight: '85%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
+  panel: {
+    width: 380,
+    maxWidth: '100%',
+    height: '100%',
+    borderTopRightRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+});
