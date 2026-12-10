@@ -29,6 +29,7 @@ const turkish: Filter = {
   languages: ['tr'],
   dateRange: { from: '2026-12-01T00:00:00+03:00', to: '2026-12-08T00:00:00+03:00' },
   eventIds: ['3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c'],
+  topics: ['economy', 'migration'],
   axisRanges: [
     { axis: 'economic', min: -0.5, max: 0.25 },
     { axis: 'government_alignment', min: -0 },

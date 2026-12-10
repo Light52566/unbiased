@@ -48,6 +48,7 @@ export function feedSearchParams({ filter = {}, cursor, limit }: FeedPageRequest
   if (filter.dateRange?.from) params.set('from', filter.dateRange.from);
   if (filter.dateRange?.to) params.set('to', filter.dateRange.to);
   if (filter.eventIds) params.set('eventIds', filter.eventIds.join(','));
+  if (filter.topics) params.set('topics', filter.topics.join(','));
   for (const range of filter.axisRanges ?? []) {
     params.set(
       `${AXIS_PARAM_PREFIX}${range.axis}`,
@@ -67,9 +68,10 @@ export type FeedFilterSearchParams = {
   from?: string;
   to?: string;
   eventIds?: string;
+  topics?: string;
 } & { [K in `${typeof AXIS_PARAM_PREFIX}${AxisId}`]?: string };
 
-const LIST_PARAMS = ['sourceIds', 'countries', 'languages', 'eventIds'] as const;
+const LIST_PARAMS = ['sourceIds', 'countries', 'languages', 'eventIds', 'topics'] as const;
 
 const splitList = (value: string | undefined) =>
   value === undefined ? undefined : value.split(',').map((item) => item.trim());

@@ -106,6 +106,10 @@ export const FeedQuerySchema = z.object({
     'Only articles in at least one of these event ids.',
     '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c',
   ),
+  topics: listParam(
+    'Only articles tagged with at least one of these topic ids (language-neutral slugs).',
+    'economy,migration',
+  ),
   ...axisParams(),
   limit: z.coerce
     .number()
@@ -174,6 +178,10 @@ export function feedConditions(sql: Sql, filter: FeedFilter, cursor?: FeedCursor
   if (filter.eventIds) {
     conditions.push(sql`exists (select 1 from event_articles ea
       where ea.article_id = a.id and ea.event_id = any(${filter.eventIds}::uuid[]))`);
+  }
+  if (filter.topics) {
+    conditions.push(sql`exists (select 1 from article_topics t
+      where t.article_id = a.id and t.topic_id = any(${filter.topics}::text[]))`);
   }
   for (const range of filter.axisRanges ?? []) conditions.push(axisRangeCondition(sql, range));
   if (cursor) {

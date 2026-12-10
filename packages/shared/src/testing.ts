@@ -24,6 +24,12 @@ const dateRange = fc
     return { ...(hasFrom ? { from } : {}), ...(hasTo ? { to } : {}) };
   });
 
+/** Topic ids from the seed list plus arbitrary valid slugs. */
+const topicId = fc.oneof(
+  fc.constantFrom('economy', 'elections', 'climate-energy', 'migration', 'health'),
+  fc.stringMatching(/^[a-z0-9]{1,12}(-[a-z0-9]{1,12}){0,3}$/),
+);
+
 const axisValue = fc.double({ min: -1, max: 1, noNaN: true });
 
 const axisRanges = fc.subarray([...AXIS_IDS], { minLength: 1 }).chain((axes) =>
@@ -49,6 +55,7 @@ export const filterArb: fc.Arbitrary<Filter> = fc
       languages: list(fc.constantFrom('en', 'tr', 'de', 'pt-BR', 'zh-Hant-TW', 'es-419')),
       dateRange,
       eventIds: list(fc.uuid({ version: 4 })),
+      topics: list(topicId),
       axisRanges,
     },
     { requiredKeys: [] },

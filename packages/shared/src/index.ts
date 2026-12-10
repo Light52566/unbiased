@@ -7,4 +7,5 @@ export * from './feed.ts';
 export * from './filter.ts';
 export * from './score.ts';
 export * from './source.ts';
+export * from './topic.ts';
 export * from './url.ts';

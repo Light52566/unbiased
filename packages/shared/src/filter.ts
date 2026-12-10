@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { AxisIdSchema, AxisValueSchema } from './axis.ts';
 import { CountryCodeSchema, LanguageTagSchema, TimestampSchema } from './common.ts';
+import { TopicIdSchema } from './topic.ts';
 
 /** Time window. Either end may be left open. */
 export const DateRangeSchema = z
@@ -54,6 +55,7 @@ const nonEmptyList = <T extends z.ZodType>(item: T) =>
  * - `sourceIds`, `countries` and `languages` are each an OR over their values
  *   (the article's value must be one of the list).
  * - `eventIds` is an OR too: the article must belong to at least one of the events.
+ * - `topics` is an OR too: the article must be tagged with at least one of the topics.
  * - `axisRanges` combine with AND (the article must fall inside every listed range).
  * - Lists are never empty: an empty list is rejected rather than read as "nothing" or
  *   "everything". Clients that end up with no selected values must omit the field.
@@ -66,6 +68,7 @@ export const FilterSchema = z.strictObject({
   languages: nonEmptyList(LanguageTagSchema).optional(),
   dateRange: DateRangeSchema.optional(),
   eventIds: nonEmptyList(z.uuid()).optional(),
+  topics: nonEmptyList(TopicIdSchema).optional(),
   axisRanges: nonEmptyList(AxisRangeSchema)
     .refine((ranges) => new Set(ranges.map((r) => r.axis)).size === ranges.length, {
       message: 'Each axis may appear at most once',
