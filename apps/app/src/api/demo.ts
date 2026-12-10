@@ -1,13 +1,15 @@
 // Sample stories for builds with no API to talk to, such as PR previews before the
 // beta server exists. They go through the real API client (and its zod checks) via
 // a fake fetch, so the app behaves as it would against GET /feed, GET /articles/{id},
-// GET/POST /sources and GET /axes.
+// GET/POST /sources, GET /axes and GET /events.
 // Every headline here is made up; the feed shows a banner saying so.
 import type {
   AddSourceRequest,
   Article,
   ArticleDetail,
   Axis,
+  EventPage,
+  EventSummary,
   FeedPage,
   Source,
 } from '@unbiased/shared';
@@ -243,6 +245,58 @@ export const DEMO_AXES: Axis[] = [
   },
 ];
 
+type DemoEvent = EventSummary & { countries: string[]; languages: string[] };
+
+/**
+ * Made-up events, most recently seen first, each with the countries and languages its
+ * articles come from. One is untitled, as events are until the clusterer names them.
+ */
+export const DEMO_EVENTS: DemoEvent[] = (
+  [
+    ['Merkez Bankası faiz kararı', ['TR'], ['tr'], 9],
+    ['City council vote on downtown bike lanes', ['US'], ['en'], 4],
+    ['İstanbul metro hattı ihalesi', ['TR'], ['tr'], 6],
+    [null, ['US', 'BE'], ['en'], 2],
+    ['EU rules for short-term rentals', ['BE', 'DE'], ['en', 'de'], 7],
+    ['Anadolu’da kuraklık ve sulama desteği', ['TR'], ['tr'], 3],
+    ['Senate farm bill', ['US'], ['en'], 5],
+    ['Streit um das Heizungsgesetz', ['DE'], ['de'], 4],
+    ['Üniversite sınavı düzenlemesi', ['TR'], ['tr'], 2],
+  ] as const
+).map(([title, countries, languages, articleCount], i) => ({
+  id: `00000000-0000-4000-b000-${String(i + 1).padStart(12, '0')}`,
+  title,
+  articleCount,
+  firstSeenAt: new Date(START - (i + 24) * 60 * 60_000).toISOString(),
+  lastSeenAt: new Date(START - i * 90 * 60_000).toISOString(),
+  countries: [...countries],
+  languages: [...languages],
+}));
+
+/** Answers GET /events like the API does (countries, languages, limit, cursor) from DEMO_EVENTS. */
+export function demoEventsPage(url: URL): EventPage {
+  const countries = list(url.searchParams.get('countries'));
+  const languages = list(url.searchParams.get('languages'));
+  const items = DEMO_EVENTS.filter(
+    (e) =>
+      (!countries || e.countries.some((c) => countries.includes(c))) &&
+      (!languages || e.languages.some((l) => languages.includes(l))),
+  );
+  const limit = whole(url.searchParams.get('limit'), 1, 20);
+  const offset = whole(url.searchParams.get('cursor'), 0, 0);
+  const end = offset + limit;
+  return {
+    items: items.slice(offset, end).map(({ id, title, articleCount, firstSeenAt, lastSeenAt }) => ({
+      id,
+      title,
+      articleCount,
+      firstSeenAt,
+      lastSeenAt,
+    })),
+    nextCursor: end < items.length ? String(end) : null,
+  };
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -254,6 +308,7 @@ export const demoFetch: typeof fetch = async (input, init) => {
   await new Promise((resolve) => setTimeout(resolve, 400));
   if (url.pathname.endsWith('/feed')) return json(demoFeedPage(url));
   if (url.pathname.endsWith('/axes')) return json({ axes: DEMO_AXES });
+  if (url.pathname.endsWith('/events')) return json(demoEventsPage(url));
   if (url.pathname.endsWith('/sources')) {
     if (init?.method !== 'POST') return json({ sources: demoSources(url) });
     const result = demoAddSource(JSON.parse(String(init.body)) as AddSourceRequest);
