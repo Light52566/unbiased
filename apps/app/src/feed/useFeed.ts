@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
 import { feedQueryKey, type FeedFilter } from '@unbiased/shared';
 
 import { api } from '@/api/client';
@@ -16,6 +16,8 @@ export function useFeed(filter: FeedFilter = {}, { enabled = true }: { enabled?:
       api.getFeed({ filter, cursor: pageParam, limit: FEED_PAGE_SIZE, signal }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    // Keep the old stories (and the filter bar above them) on screen while a new filter loads.
+    placeholderData: keepPreviousData,
     enabled,
   });
 }

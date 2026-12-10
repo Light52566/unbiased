@@ -126,5 +126,24 @@
     "firstRun": "Showing the default sources for {{region}}, based on your device settings.",
     "keep": "Keep",
     "change": "Change region"
+  },
+  "filters": {
+    "open": "Filters",
+    "title": "Filter stories",
+    "sources": "Sources",
+    "countries": "Countries",
+    "languages": "Languages",
+    "date": "Published",
+    "anyTime": "Any time",
+    "lastDays_one": "Last 24 hours",
+    "lastDays_other": "Last {{count}} days",
+    "clear": "Clear all",
+    "done": "Done",
+    "remove": "Remove filter: {{label}}",
+    "since": "Since {{date}}",
+    "until": "Until {{date}}",
+    "event": "One event",
+    "unknownSource": "Unknown source",
+    "range": "{{axis}}: {{min}} to {{max}}"
   }
 }
