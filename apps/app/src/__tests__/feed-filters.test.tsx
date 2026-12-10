@@ -216,4 +216,85 @@ describe('feed filters on screen', () => {
     expect(urlParams().has('axis.economic')).toBe(false);
     expect(screen.queryByLabelText(/^Filtreyi kaldır: Ekonomik/)).toBeNull();
   });
+
+  describe('event picker', () => {
+    const DEPREM = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c';
+    const ASGARI = '7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    const SECIM = '9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b';
+    const event = (id: string, title: string | null, articleCount: number) => ({
+      id,
+      title,
+      articleCount,
+      firstSeenAt: '2026-12-08T09:00:00+03:00',
+      lastSeenAt: '2026-12-09T18:30:00+03:00',
+    });
+    // GET /events in two pages, Turkish titles; returns the URLs it was called with.
+    const mockEvents = () => {
+      const calls: URL[] = [];
+      const feedFetch = global.fetch;
+      global.fetch = (async (url: string) => {
+        const parsed = new URL(url, 'http://test.invalid');
+        if (!parsed.pathname.endsWith('/events')) return feedFetch(url);
+        calls.push(parsed);
+        const page = parsed.searchParams.has('cursor')
+          ? { items: [event(SECIM, null, 2)], nextCursor: null }
+          : {
+              items: [
+                event(DEPREM, 'Deprem bölgesinde konut teslimi', 12),
+                event(ASGARI, 'Asgari ücrete ara zam', 1),
+              ],
+              nextCursor: 'c1',
+            };
+        return { ok: true, status: 200, json: async () => page } as Response;
+      }) as typeof fetch;
+      return calls;
+    };
+
+    it('lists events for the reader, picks several and removes them as chips', async () => {
+      const fetchMock = mockFeedPages({
+        items: [makeArticle(1, { title: 'Deprem konutları teslim edildi', language: 'tr' })],
+        nextCursor: null,
+      });
+      const calls = mockEvents();
+      view = await renderRouter(routes, { initialUrl: '/?countries=TR&languages=tr' });
+      await screen.findByText('Deprem konutları teslim edildi');
+      expect(calls).toHaveLength(0); // nothing loads until the sheet opens
+
+      await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+      const deprem = await screen.findByLabelText('Deprem bölgesinde konut teslimi (12 haber)');
+      expect(calls[0]!.searchParams.get('countries')).toBe('TR');
+      expect(calls[0]!.searchParams.get('languages')).toBe('tr');
+
+      await act(async () => fireEvent.press(deprem));
+      await act(async () =>
+        fireEvent.press(screen.getByLabelText('Asgari ücrete ara zam (1 haber)')),
+      );
+      expect(urlParams().get('eventIds')).toBe(`${DEPREM},${ASGARI}`);
+      expect(new URL(fetchMock.mock.calls.at(-1)![0]).searchParams.get('eventIds')).toBe(
+        `${DEPREM},${ASGARI}`,
+      );
+      expect(screen.getByLabelText('Deprem bölgesinde konut teslimi (12 haber)')).toBeChecked();
+      expect(screen.getByLabelText('Filtreyi kaldır: Asgari ücrete ara zam')).toBeTruthy();
+
+      // The next page follows the cursor; an untitled event gets a Turkish placeholder.
+      await act(async () => fireEvent.press(screen.getByLabelText(tr.moreEvents)));
+      expect(await screen.findByLabelText(`${tr.untitledEvent} (2 haber)`)).toBeTruthy();
+      expect(calls.at(-1)!.searchParams.get('cursor')).toBe('c1');
+
+      await act(async () =>
+        fireEvent.press(screen.getByLabelText('Filtreyi kaldır: Deprem bölgesinde konut teslimi')),
+      );
+      expect(urlParams().get('eventIds')).toBe(ASGARI);
+      expect(screen.getByLabelText('Deprem bölgesinde konut teslimi (12 haber)')).not.toBeChecked();
+    });
+
+    it('titles the chips of a shared link without opening the sheet', async () => {
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      mockEvents();
+      view = await renderRouter(routes, { initialUrl: `/?eventIds=${ASGARI},${SECIM}` });
+      expect(await screen.findByLabelText('Filtreyi kaldır: Asgari ücrete ara zam')).toBeTruthy();
+      // Not in the first page of recent events: the generic label stands in.
+      expect(screen.getByLabelText(`Filtreyi kaldır: ${tr.event}`)).toBeTruthy();
+    });
+  });
 });
