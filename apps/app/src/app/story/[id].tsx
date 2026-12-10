@@ -4,6 +4,7 @@ import type { GenerateMetadataFunction } from 'expo-router/server';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { StoryScores } from '@/components/StoryScores';
 import { isWebUrl, openStory } from '@/feed/openStory';
 import { genericMetadata, loadStoryMetadata, storyMetadataCache } from '@/story/metadata';
 import { firstParam, isStoryId } from '@/story/params';
@@ -116,6 +117,7 @@ export default function StoryScreen() {
           </Text>
         </Pressable>
       ) : null}
+      <StoryScores scores={story.scores} />
     </ScrollView>
   );
 }

@@ -1,0 +1,149 @@
+import type { ArticleAxisScore, Axis, RelativeScore } from '@unbiased/shared';
+import { BiasMeter, localize } from '@unbiased/ui';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { selectedAxes } from '@/axes/prefs';
+import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
+import { availableScales, hasScores, meterData, type Scale, selectedScores } from '@/story/scores';
+import { useTheme } from '@/theme/useTheme';
+
+/**
+ * The story's bias: a meter per axis the reader picked, on the global scale or relative to
+ * the event, the reader's feed or the outlet, or a note when the story is not scored yet.
+ */
+export function StoryScores({ scores }: { scores: readonly ArticleAxisScore[] }) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize } = useTheme();
+  return (
+    <View testID="story-scores" style={{ gap: spacing.md }}>
+      <Text
+        accessibilityRole="header"
+        style={{ color: colors.text, fontSize: fontSize.lg, fontWeight: '600' }}
+      >
+        {t('story.scores.title')}
+      </Text>
+      {hasScores(scores) ? (
+        <Meters scores={scores} />
+      ) : (
+        <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+          {t('story.scores.empty')}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/**
+ * Scale toggle and meters. Mounted only once there is a score, so the axes load only then.
+ * Relative scales are offered only when the API has peers for them.
+ */
+function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
+  const { t, i18n } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const axes = useAxes();
+  const { loaded, prefs } = useAxisPrefs();
+  const [scale, setScale] = useState<Scale>('global');
+
+  const muted = (text: string) => (
+    <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>{text}</Text>
+  );
+  const shown = selectedScores(scores, selectedAxes(prefs));
+  const scales = availableScales(shown);
+  const active = scales.includes(scale) ? scale : 'global';
+
+  if (!loaded || !axes.data) return null;
+  if (shown.length === 0) return muted(t('story.scores.noAxes'));
+
+  const meterColors = {
+    track: colors.surface,
+    band: colors.border,
+    marker: colors.primary,
+    text: colors.text,
+    textMuted: colors.textMuted,
+    border: colors.border,
+  };
+  const byId = new Map<string, Axis>(axes.data.map((a) => [a.id, a]));
+  const describe = (axis: Axis, relative: RelativeScore) => {
+    const pole = relative.label.endsWith('lower') ? axis.negativePole : axis.positivePole;
+    return t(`story.scores.labels.${relative.label}`, {
+      pole: localize(pole, i18n.language),
+      count: relative.peerCount,
+    });
+  };
+
+  return (
+    <>
+      {scales.length > 1 ? (
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel={t('story.scores.scale')}
+          style={[styles.row, { gap: spacing.xs }]}
+        >
+          {scales.map((option) => {
+            const selected = option === active;
+            return (
+              <Pressable
+                key={option}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                onPress={() => setScale(option)}
+                style={[
+                  styles.option,
+                  { borderColor: colors.border, borderRadius: radius.sm },
+                  selected ? { backgroundColor: colors.surface } : null,
+                ]}
+              >
+                <Text
+                  style={{
+                    color: selected ? colors.text : colors.textMuted,
+                    fontSize: fontSize.sm,
+                  }}
+                >
+                  {t(`story.scores.scales.${option}`)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      {shown.map((score) => {
+        const axis = byId.get(score.axis);
+        if (!axis) return null;
+        const meter = meterData(score, active);
+        if (!meter) {
+          return (
+            <View key={score.axis} style={{ gap: spacing.xs }}>
+              <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>
+                {localize(axis.name, i18n.language)}
+              </Text>
+              {muted(t(score.score === null ? 'story.scores.noScore' : 'story.scores.noPeers'))}
+            </View>
+          );
+        }
+        return (
+          <View key={score.axis} style={{ gap: spacing.xs }}>
+            <BiasMeter
+              axis={axis}
+              value={meter.value}
+              band={meter.band}
+              calibrated={meter.calibrated}
+              locale={i18n.language}
+              colors={meterColors}
+            />
+            {meter.relative ? muted(describe(axis, meter.relative)) : null}
+          </View>
+        );
+      })}
+      {shown.some((s) => s.score !== null && s.calibrated !== true)
+        ? muted(t('story.scores.uncalibratedNote'))
+        : null}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', flexWrap: 'wrap' },
+  option: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 4 },
+});
