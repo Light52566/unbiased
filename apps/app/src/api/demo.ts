@@ -156,7 +156,11 @@ export function demoFeedPage(url: URL): FeedPage {
   const limit = whole(url.searchParams.get('limit'), 1, 20);
   const offset = whole(url.searchParams.get('cursor'), 0, 0);
   const end = offset + limit;
-  return { items: items.slice(offset, end), nextCursor: end < items.length ? String(end) : null };
+  // Samples are unscored, as on GET /articles/{id}: no made-up bias scores.
+  return {
+    items: items.slice(offset, end).map((a) => ({ ...a, scores: [] })),
+    nextCursor: end < items.length ? String(end) : null,
+  };
 }
 
 /** Answers GET /articles/{id} like the API does: the article and its source, or undefined. */

@@ -7,7 +7,7 @@ import {
   type AxisId,
 } from '@unbiased/shared';
 
-import { uncertaintyBand } from './band.js';
+import { globalScore, type BlendRow } from './blend.js';
 import type { Sql } from './db.js';
 import { feedConditions, FeedQuerySchema, type FeedFilter } from './feed.js';
 import { relativeScores, type PeerSets } from './relative.js';
@@ -58,14 +58,6 @@ interface ArticleRow {
   published_at: Date;
   source_name: string;
   source_url: string;
-}
-
-interface BlendRow {
-  axis_id: AxisId;
-  scorer_version: string;
-  value: number;
-  confidence: number;
-  calibrated: boolean;
 }
 
 interface PeerRow {
@@ -135,29 +127,12 @@ async function readScores(
   const peers = blends.length > 0 ? await readPeers(sql, id, blends, feed, feedPeerLimit) : [];
   return AXIS_IDS.map((axis) => {
     const blend = blends.find((b) => b.axis_id === axis);
-    if (!blend) {
-      return {
-        axis,
-        score: null,
-        confidence: null,
-        low: null,
-        high: null,
-        scorerVersion: null,
-        calibrated: null,
-        relative: { event: null, feed: null, outlet: null },
-      };
-    }
+    const global = globalScore(axis, blend);
+    if (!blend) return { ...global, relative: { event: null, feed: null, outlet: null } };
     const values = (set: keyof PeerSets) =>
       peers.filter((p) => p.axis_id === axis && p.peer_set === set).map((p) => p.value);
-    const { low, high } = uncertaintyBand(blend.value, blend.confidence);
     return {
-      axis,
-      score: blend.value,
-      confidence: blend.confidence,
-      low,
-      high,
-      scorerVersion: blend.scorer_version,
-      calibrated: blend.calibrated,
+      ...global,
       relative: relativeScores(blend.value, {
         event: values('event'),
         feed: values('feed'),

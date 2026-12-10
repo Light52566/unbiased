@@ -2,13 +2,21 @@ import { z } from 'zod';
 
 import { ArticleSchema } from './article.ts';
 import type { Filter } from './filter.ts';
+import { FeedAxisScoreSchema } from './score.ts';
 
 /** The part of a Filter that `GET /feed` accepts today (axis ranges come later). */
 export type FeedFilter = Omit<Filter, 'axisRanges'>;
 
+/** One feed article with its global score per axis (score fields null when unscored). */
+export const FeedItemSchema = ArticleSchema.extend({
+  /** One entry per axis, in the order of AXIS_IDS. */
+  scores: z.array(FeedAxisScoreSchema),
+});
+export type FeedItem = z.infer<typeof FeedItemSchema>;
+
 /** One page of `GET /feed`: newest first; `nextCursor` is null on the last page. */
 export const FeedPageSchema = z.object({
-  items: z.array(ArticleSchema),
+  items: z.array(FeedItemSchema),
   nextCursor: z.string().nullable(),
 });
 export type FeedPage = z.infer<typeof FeedPageSchema>;

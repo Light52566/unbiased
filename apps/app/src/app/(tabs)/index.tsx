@@ -1,11 +1,14 @@
-import type { Article } from '@unbiased/shared';
-import { StoryCard } from '@unbiased/ui';
+import type { FeedItem } from '@unbiased/shared';
+import { StoryCard, type StoryCardBias } from '@unbiased/ui';
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { demoMode } from '@/api/client';
+import { selectedAxes } from '@/axes/prefs';
+import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
+import { anyScored, feedMeters } from '@/feed/meters';
 import { useFeed } from '@/feed/useFeed';
 import { useRegionName } from '@/components/RegionPicker';
 import { feedFilterFor, setRegion } from '@/sources/prefs';
@@ -23,6 +26,10 @@ export default function FeedScreen() {
   const filter = feedFilterFor(prefs, defaults, known);
   const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null });
   const [refreshing, setRefreshing] = useState(false);
+  // Axes load only once a story has a score: an unscored feed needs no meters.
+  const scored = anyScored(feed.data?.pages.flatMap((page) => page.items) ?? []);
+  const axes = useAxes({ enabled: scored });
+  const axisPrefs = useAxisPrefs();
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -121,13 +128,30 @@ export default function FeedScreen() {
     message(t('feed.error'), () => void feed.fetchNextPage())
   ) : undefined;
 
-  const renderItem = ({ item }: { item: Article }) => (
+  // The track uses the page background so it stands out on the card's surface.
+  const meterColors = {
+    track: colors.background,
+    band: colors.border,
+    marker: colors.primary,
+    text: colors.text,
+    textMuted: colors.textMuted,
+    border: colors.border,
+  };
+  const visibleAxes = selectedAxes(axisPrefs.prefs);
+  const biasFor = (item: FeedItem): StoryCardBias | undefined => {
+    if (!axisPrefs.loaded || !axes.data) return undefined;
+    const meters = feedMeters(item.scores, axes.data);
+    return meters.length > 0 ? { meters, visibleAxes, colors: meterColors } : undefined;
+  };
+
+  const renderItem = ({ item }: { item: FeedItem }) => (
     <StoryCard
       article={item}
       locale={i18n.language}
       colors={colors}
       accessibilityHint={t('feed.openHint')}
       onPress={() => router.push({ pathname: '/story/[id]', params: { id: item.id } })}
+      bias={biasFor(item)}
     />
   );
 

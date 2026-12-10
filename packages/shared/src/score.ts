@@ -149,3 +149,7 @@ export const ArticleAxisScoreSchema = z.object({
   }),
 });
 export type ArticleAxisScore = z.infer<typeof ArticleAxisScoreSchema>;
+
+/** One axis of a feed item: the global (blended) score, without relative values. */
+export const FeedAxisScoreSchema = ArticleAxisScoreSchema.omit({ relative: true });
+export type FeedAxisScore = z.infer<typeof FeedAxisScoreSchema>;

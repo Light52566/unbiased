@@ -115,6 +115,7 @@ const feedRoute = createRoute({
   tags: ['feed'],
   summary: 'Articles, newest first, filtered by source, date, country and language',
   description:
+    'Each item carries its global score per axis (null when unscored). ' +
     'Filters combine with AND; the values inside one list combine with OR. ' +
     'Page by passing the previous `nextCursor` as `cursor` until it is null.',
   request: { query: FeedQuerySchema },
