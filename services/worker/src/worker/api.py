@@ -3,8 +3,9 @@
 `POST /score` scores a pasted snippet on every axis with the LLM rubric scorer. Unlike
 stored articles it gets no source prior: the snippet has no known outlet. The language is
 detected from the text (the caller's `language` is only a fallback), and each score comes
-with a band that is wider for low confidence and for short text. With no
-`ANTHROPIC_API_KEY` configured the endpoint answers 503, and so it does (with detail code
+with a band that is wider for low confidence and for short text. With `SCORER=dummy` it
+scores with `DummyScorer` instead (no key needed). Otherwise, with no `ANTHROPIC_API_KEY`
+configured the endpoint answers 503, and so it does (with detail code
 `llm_budget_exhausted`) once LLM_DAILY_BUDGET_USD is spent for the current UTC day.
 """
 
@@ -22,7 +23,7 @@ from worker.budget import BudgetExhausted, PostgresSpendLedger, daily_budget
 from worker.config import get_settings
 from worker.extract import detect_language
 from worker.llm_scorer import LLMRubricScorer, LLMScoreError, build_llm_scorer
-from worker.scoring import AXIS_IDS, AXIS_MAX, AXIS_MIN, AxisId, ScoreResult
+from worker.scoring import AXIS_IDS, AXIS_MAX, AXIS_MIN, AxisId, DummyScorer, Scorer, ScoreResult
 
 app = FastAPI(title="Unbiased worker", version=__version__)
 
@@ -94,9 +95,12 @@ def _configured_scorer() -> LLMRubricScorer:
     return build_llm_scorer(budget=budget)
 
 
-async def get_scorer() -> LLMRubricScorer | None:
-    """The LLM scorer, or None when no ANTHROPIC_API_KEY is configured."""
+async def get_scorer() -> Scorer | None:
+    """`DummyScorer` with SCORER=dummy, else the LLM scorer, or None when no
+    ANTHROPIC_API_KEY is configured."""
     settings = get_settings()
+    if settings.scorer == "dummy":
+        return DummyScorer()
     if not settings.anthropic_api_key:
         return None
     if settings.llm_daily_budget_usd is not None:
@@ -134,14 +138,14 @@ def _axis_score(result: ScoreResult, words: int) -> AxisScore:
     responses={
         502: {"description": "The model gave no usable answer"},
         503: {
-            "description": "No LLM API key, or today's LLM budget is spent "
-            "(detail.code `llm_budget_exhausted`)"
+            "description": "No LLM API key (and SCORER is not `dummy`), or today's LLM "
+            "budget is spent (detail.code `llm_budget_exhausted`)"
         },
     },
 )
 async def score(
     request: ScoreRequest,
-    scorer: Annotated[LLMRubricScorer | None, Depends(get_scorer)],
+    scorer: Annotated[Scorer | None, Depends(get_scorer)],
 ) -> ScoreResponse:
     if scorer is None:
         raise HTTPException(503, "Scoring is unavailable: no ANTHROPIC_API_KEY is configured")

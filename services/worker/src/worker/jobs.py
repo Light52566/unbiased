@@ -26,7 +26,7 @@ from worker.llm_scorer import MemoryCache, build_llm_scorer
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
 from worker.score_step import score_pending
-from worker.scoring import ScorerRegistry
+from worker.scoring import DummyScorer, ScorerRegistry
 from worker.store import (
     PostgresArticleStore,
     PostgresEmbedStore,
@@ -138,10 +138,14 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 def build_scorers(settings: Settings, ledger: SpendLedger | None = None) -> ScorerRegistry:
-    """Text scorers to run: the LLM rubric scorer only when an API key is set, capped
-    by LLM_DAILY_BUDGET_USD when set (spend kept in `ledger`)."""
+    """Text scorers to run: `DummyScorer` on every axis with SCORER=dummy, else the LLM
+    rubric scorer only when an API key is set, capped by LLM_DAILY_BUDGET_USD when set
+    (spend kept in `ledger`)."""
     registry = ScorerRegistry()
-    if settings.anthropic_api_key:
+    if settings.scorer == "dummy":
+        log.warning("SCORER=dummy; scoring with %s, not a real bias measure", DummyScorer.version)
+        registry.enable(DummyScorer())
+    elif settings.anthropic_api_key:
         budget = daily_budget(settings, ledger or MemorySpendLedger())
         registry.enable(build_llm_scorer(settings, cache=MemoryCache(), budget=budget))
     else:

@@ -3,6 +3,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -15,8 +16,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://unbiased:unbiased@localhost:5432/unbiased"
     #: Feeds fetched at once by the fetch job (also the size of its DB pool).
     fetch_concurrency: int = Field(default=8, ge=1, le=64)
-    #: Anthropic API key (the SDK reads it from the env too). Empty = the score_articles
-    #: job blends the source prior only and POST /score answers 503.
+    #: Text scorer: `llm` (the LLM rubric scorer, needs ANTHROPIC_API_KEY) or `dummy`
+    #: (DummyScorer, dummy@1.0.0, to exercise scoring end to end without an LLM key).
+    scorer: Literal["llm", "dummy"] = "llm"
+    #: Anthropic API key (the SDK reads it from the env too). Empty with SCORER=llm = the
+    #: score_articles job blends the source prior only and POST /score answers 503.
     anthropic_api_key: str | None = Field(default=None, repr=False)
     #: Claude model used by the LLM rubric scorer (part of its scorer_version).
     llm_model: str = "claude-haiku-5-5"

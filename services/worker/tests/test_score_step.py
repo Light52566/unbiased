@@ -11,6 +11,7 @@ import pytest
 from fake_llm import FakeClient, fake_scorer
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
+from pydantic import ValidationError
 
 from worker.blend import blend, blend_version, uncertainty_band
 from worker.config import Settings
@@ -197,7 +198,21 @@ async def test_failing_articles_cannot_block_new_ones() -> None:
 
 
 def test_llm_scorer_skipped_without_api_key() -> None:
-    assert build_scorers(Settings(anthropic_api_key=None)).enabled("economic") == []
+    registry = build_scorers(Settings(scorer="llm", anthropic_api_key=None))
+    assert all(registry.enabled(axis) == [] for axis in AXIS_IDS)
+
+
+@pytest.mark.parametrize("key", [None, "sk-test"])
+def test_dummy_scorer_enabled_on_every_axis(key: str | None) -> None:
+    registry = build_scorers(Settings(scorer="dummy", anthropic_api_key=key))
+    for axis in AXIS_IDS:
+        assert [s.version for s in registry.enabled(axis)] == ["dummy@1.0.0"]
+
+
+def test_scorer_setting_rejects_unknown_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SCORER", "random")
+    with pytest.raises(ValidationError):
+        Settings()
 
 
 # Postgres
