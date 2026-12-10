@@ -144,6 +144,12 @@
     "until": "{{date}} tarihine kadar",
     "event": "Tek bir olay",
     "unknownSource": "Bilinmeyen kaynak",
-    "range": "{{axis}}: {{min}} ile {{max}} arası"
+    "range": "{{axis}}: {{min}} ile {{max}} arası",
+    "anyPosition": "Hepsi",
+    "anyOn": "{{axis}}: her konum",
+    "min": "En az",
+    "max": "En çok",
+    "poleEnd": "{{pole}} uç",
+    "bound": "{{axis}}, {{end}}: {{value}}"
   }
 }

@@ -112,6 +112,31 @@ export function removeChip(filter: Filter, chip: FilterChip): Filter {
   return next;
 }
 
+/**
+ * Set one end of the range on `axis`; `value` undefined leaves that end open. If the other
+ * end would cross it, the other end is opened. A range with both ends open is removed.
+ */
+export function setAxisBound(
+  filter: Filter,
+  axis: AxisId,
+  end: 'min' | 'max',
+  value: number | undefined,
+): Filter {
+  const current = filter.axisRanges?.find((r) => r.axis === axis);
+  const range: AxisRange = { axis, min: current?.min, max: current?.max, [end]: value };
+  if (range.min !== undefined && range.max !== undefined && range.min > range.max) {
+    range[end === 'min' ? 'max' : 'min'] = undefined;
+  }
+  const next = removeChip(filter, { kind: 'axis', value: axis });
+  if (range.min === undefined && range.max === undefined) return next;
+  const others = next.axisRanges ?? [];
+  // Keep the order of AXIS_IDS so the URL and the chips stay stable.
+  const axisRanges = [...others, JSON.parse(JSON.stringify(range)) as AxisRange].sort(
+    (a, b) => AXIS_IDS.indexOf(a.axis) - AXIS_IDS.indexOf(b.axis),
+  );
+  return { ...next, axisRanges };
+}
+
 /** Add or remove one value of a list field (a toggle in the filter sheet). */
 export function toggleValue(
   filter: Filter,

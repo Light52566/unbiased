@@ -10,6 +10,7 @@ import {
   filterFromParams,
   filterToParams,
   removeChip,
+  setAxisBound,
   toggleValue,
 } from '@/feed/urlFilter';
 import { resources } from '@/i18n';
@@ -87,6 +88,31 @@ describe('filter chips', () => {
     expect(toggleValue({ languages: ['tr'] }, 'languages', 'tr')).toEqual({});
   });
 
+  it('sets either end of an axis range, keeping the other end and the other axes', () => {
+    let filter = setAxisBound(turkish, 'social', 'max', 0.3);
+    expect(filter.axisRanges).toEqual([
+      { axis: 'economic', min: -0.5, max: 0.25 },
+      { axis: 'social', max: 0.3 },
+      { axis: 'government_alignment', min: 0.33 },
+    ]);
+    filter = setAxisBound(filter, 'social', 'min', -0.6);
+    expect(filter.axisRanges?.[1]).toEqual({ axis: 'social', min: -0.6, max: 0.3 });
+    // A lower bound above the upper one opens the upper end.
+    expect(setAxisBound(filter, 'social', 'min', 0.6).axisRanges?.[1]).toEqual({
+      axis: 'social',
+      min: 0.6,
+    });
+    // Opening both ends removes the range.
+    filter = setAxisBound(
+      setAxisBound(filter, 'social', 'min', undefined),
+      'social',
+      'max',
+      undefined,
+    );
+    expect(filter).toEqual(turkish);
+    expect(setAxisBound({}, 'economic', 'min', undefined)).toEqual({});
+  });
+
   it('keeps the other end of the date range', () => {
     expect(removeChip(turkish, { kind: 'from', value: '' }).dateRange).toEqual({
       to: '2026-12-08T00:00:00+03:00',
@@ -151,5 +177,43 @@ describe('feed filters on screen', () => {
 
     await act(async () => fireEvent.press(screen.getByLabelText(tr.clear)));
     expect(urlParams().toString()).toBe('');
+  });
+
+  it('sets an axis range with Turkish pole labels and removes it with "Any"', async () => {
+    const fetchMock = mockFeedPages({
+      items: [makeArticle(1, { title: 'Merkez Bankası faizi sabit tuttu', language: 'tr' })],
+      nextCursor: null,
+    });
+    view = await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText('Merkez Bankası faizi sabit tuttu');
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+
+    // Labels come from GET /axes in Turkish.
+    const bound = (end: string, value: string) => `Ekonomik, ${end}: ${value}`;
+    const num = (n: number) => n.toLocaleString('tr');
+    expect(await screen.findByText('Ekonomik')).toBeTruthy();
+    expect(screen.getByLabelText(bound(tr.min, 'Sol uç'))).toBeTruthy();
+    expect(screen.getByLabelText(bound(tr.max, 'Sağ uç'))).toBeTruthy();
+    expect(screen.getByLabelText('Ekonomik: her konum')).toBeChecked();
+    expect(num(-0.3)).not.toBe('-0.3'); // Turkish decimal comma
+
+    await act(async () => fireEvent.press(screen.getByLabelText(bound(tr.min, num(-0.3)))));
+    expect(urlParams().get('axis.economic')).toBe('-0.3,');
+    await act(async () => fireEvent.press(screen.getByLabelText(bound(tr.max, num(0.6)))));
+    expect(urlParams().get('axis.economic')).toBe('-0.3,0.6');
+    expect(screen.getByLabelText(bound(tr.max, num(0.6)))).toBeChecked();
+    expect(screen.getByLabelText('Ekonomik: her konum')).not.toBeChecked();
+    expect(new URL(fetchMock.mock.calls.at(-1)![0]).searchParams.get('axis.economic')).toBe(
+      '-0.3,0.6',
+    );
+
+    // The pole opens that end again.
+    await act(async () => fireEvent.press(screen.getByLabelText(bound(tr.min, 'Sol uç'))));
+    expect(urlParams().get('axis.economic')).toBe(',0.6');
+
+    await act(async () => fireEvent.press(screen.getByLabelText('Ekonomik: her konum')));
+    // The unfiltered feed comes back from the query cache, so only the URL changes.
+    expect(urlParams().has('axis.economic')).toBe(false);
+    expect(screen.queryByLabelText(/^Filtreyi kaldır: Ekonomik/)).toBeNull();
   });
 });

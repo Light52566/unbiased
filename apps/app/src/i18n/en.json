@@ -144,6 +144,12 @@
     "until": "Until {{date}}",
     "event": "One event",
     "unknownSource": "Unknown source",
-    "range": "{{axis}}: {{min}} to {{max}}"
+    "range": "{{axis}}: {{min}} to {{max}}",
+    "anyPosition": "Any",
+    "anyOn": "{{axis}}: any position",
+    "min": "From",
+    "max": "To",
+    "poleEnd": "{{pole}} end",
+    "bound": "{{axis}}, {{end}}: {{value}}"
   }
 }
