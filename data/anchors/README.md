@@ -39,6 +39,40 @@ parties:
 - If no dataset covers a country, set `expert_panel: true` and explain in `note`.
 - `government_alignment` has no party anchors: it is relative to whoever governs.
 
+## Filling a file from a dataset CSV
+
+Don't type numbers by hand. Download the dataset CSV yourself, then run
+`services/worker/scripts/anchors_from_csv.py`. It needs no network access and writes or
+updates `data/anchors/<cc>.yaml`:
+
+```sh
+cd services/worker
+# CHES Europe, party-level file: lrecon → economic, galtan → social, scale [0, 10]
+uv run python scripts/anchors_from_csv.py ches ~/Downloads/CHES_2024_final_v2.csv \
+  --country TR --source-id ches-2024 --source-name "Chapel Hill Expert Survey 2024" \
+  --url https://www.chesdata.eu/ --retrieved 2026-12-10
+# Manifesto Project MPDataset: rile → economic, social null, scale [-100, 100],
+# using each party's latest election (edate)
+uv run python scripts/anchors_from_csv.py manifesto ~/Downloads/MPDataset_MPDS2025a.csv \
+  --country US --source-id manifesto-2025a --url https://manifesto-project.wzb.eu/ \
+  --retrieved 2026-12-10
+```
+
+- `--country` is the ISO alpha-2 code. The script maps it to the dataset's own code:
+  CHES numeric `country` (BE 1, DE 3, ES 5, FR 6, IT 8, PL 26, TR 34) or the Manifesto
+  `countryname` (`CHES_COUNTRIES` and `MANIFESTO_COUNTRIES` in the script). A country with no
+  mapping, or no rows in the CSV, exits non-zero. Add a mapping only after checking the code
+  in the file.
+- Values are written exactly as they appear in the CSV (e.g. `.80000001`). Parties with no
+  position on either axis are skipped and listed on stderr.
+- CHES has no full party names, so `name` starts as the abbreviation (`party`). Replace it
+  with the name in the country's language; a later refresh with the same `--source-id`
+  keeps your name.
+- Re-running with the same `--source-id` replaces that source and its parties and keeps
+  every other source. YAML comments are not kept.
+- The output is validated against the same rules as `load_anchors` before it is written.
+- `seat` is not used to filter: delete parties without seats by hand if you want them gone.
+
 ## Versioning
 
 `CountryAnchors.digest` is the sha256 of the file. A scorer that injects anchors must
