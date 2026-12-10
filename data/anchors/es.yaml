@@ -10,72 +10,72 @@ sources:
   - 0
   - 10
 parties:
-- name: PSOE
+- name: "Partido Socialista Obrero Español"
   abbrev: PSOE
   economic: 3.9375
   social: 2.9375
   source: ches-2024
-- name: PP
+- name: "Partido Popular"
   abbrev: PP
   economic: 7.25
   social: 7
   source: ches-2024
-- name: IU
+- name: "Izquierda Unida"
   abbrev: IU
   economic: 1.6
   social: 2.2666667
   source: ches-2024
-- name: EAJ/PNV
+- name: "Euzko Alderdi Jeltzalea – Partido Nacionalista Vasco"
   abbrev: EAJ/PNV
   economic: 6.1999998
   social: 6.1999998
   source: ches-2024
-- name: ERC
+- name: "Esquerra Republicana de Catalunya"
   abbrev: ERC
   economic: 2.8571429
   social: 2.5714285
   source: ches-2024
-- name: BNG
+- name: "Bloque Nacionalista Galego"
   abbrev: BNG
   economic: 2.7333333
   social: 2.5333333
   source: ches-2024
-- name: Cca
+- name: "Coalición Canaria"
   abbrev: Cca
   economic: 5.8666668
   social: 6.1666665
   source: ches-2024
-- name: EH Bildu
+- name: "Euskal Herria Bildu"
   abbrev: EH Bildu
   economic: 2.5
   social: 2.2
   source: ches-2024
-- name: Podemos
+- name: "Podemos"
   abbrev: Podemos
   economic: 1.625
   social: 1.4375
   source: ches-2024
-- name: Vox
+- name: "Vox"
   abbrev: Vox
   economic: 9
   social: 9.5
   source: ches-2024
-- name: Junts
+- name: "Junts per Catalunya"
   abbrev: Junts
   economic: 6.3333335
   social: 5.9285712
   source: ches-2024
-- name: Sumar
+- name: "Sumar"
   abbrev: Sumar
   economic: 2.2666667
   social: 1.2
   source: ches-2024
-- name: Salf
+- name: "Se Acabó La Fiesta"
   abbrev: Salf
   economic: 8.4285717
   social: 8.4285717
   source: ches-2024
-- name: UPN
+- name: "Unión del Pueblo Navarro"
   abbrev: UPN
   economic: 7.0714288
   social: 7.2307692

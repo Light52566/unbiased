@@ -10,37 +10,37 @@ sources:
   - 0
   - 10
 parties:
-- name: AKP
+- name: "Adalet ve Kalkınma Partisi"
   abbrev: AKP
   economic: 6.7142859
   social: 9.3571424
   source: ches-2024
-- name: CHP
+- name: "Cumhuriyet Halk Partisi"
   abbrev: CHP
   economic: 3.5
   social: 2.7857144
   source: ches-2024
-- name: MHP
+- name: "Milliyetçi Hareket Partisi"
   abbrev: MHP
   economic: 6
   social: 9.5
   source: ches-2024
-- name: IYI
+- name: "İYİ Parti"
   abbrev: IYI
   economic: 5.2857141
   social: 6
   source: ches-2024
-- name: DEM
+- name: "Halkların Eşitlik ve Demokrasi Partisi"
   abbrev: DEM
   economic: 2.6666667
   social: 1.7142857
   source: ches-2024
-- name: YRP
+- name: "Yeniden Refah Partisi"
   abbrev: YRP
   economic: 6.1666665
   social: 9.7857141
   source: ches-2024
-- name: TiP
+- name: "Türkiye İşçi Partisi"
   abbrev: TiP
   economic: .64285713
   social: 1.3846154

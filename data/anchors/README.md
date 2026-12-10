@@ -87,7 +87,4 @@ Old scores are never overwritten.
 | TR | Chapel Hill Expert Survey 2024; the 2024 wave covers Türkiye (CHES code 34, 2023 election) | filled (#358) |
 | US | Manifesto Project (CHES Europe does not cover the US) | #467: needs the MPDataset CSV. Until then US articles are scored on the general scale |
 
-Party `name` is still the CHES abbreviation; replace it with the full name in the country's
-language when convenient (a refresh keeps it).
-
 `pytest` validates every file in this directory (`tests/test_anchors.py`).

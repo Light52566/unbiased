@@ -10,52 +10,52 @@ sources:
   - 0
   - 10
 parties:
-- name: Lega
+- name: "Lega per Salvini Premier"
   abbrev: Lega
   economic: 6.8000002
   social: 8.8666668
   source: ches-2024
-- name: FI
+- name: "Forza Italia"
   abbrev: FI
   economic: 7.4000001
   social: 6.0714288
   source: ches-2024
-- name: SVP
+- name: "Südtiroler Volkspartei"
   abbrev: SVP
   economic: 5
   social: 5.0833335
   source: ches-2024
-- name: +E
+- name: "Più Europa"
   abbrev: +E
   economic: 5.2666669
   social: 1.3333334
   source: ches-2024
-- name: PD
+- name: "Partito Democratico"
   abbrev: PD
   economic: 2.9333334
   social: 2.3333333
   source: ches-2024
-- name: SI
+- name: "Sinistra Italiana"
   abbrev: SI
   economic: 1.3846154
   social: 1.6923077
   source: ches-2024
-- name: FDI
+- name: "Fratelli d'Italia"
   abbrev: FDI
   economic: 6.4000001
   social: 9.1333332
   source: ches-2024
-- name: MS5
+- name: "Movimento 5 Stelle"
   abbrev: MS5
   economic: 2.8666666
   social: 3.2666667
   source: ches-2024
-- name: A
+- name: "Azione"
   abbrev: A
   economic: 5.2142859
   social: 3.4615386
   source: ches-2024
-- name: EV
+- name: "Europa Verde"
   abbrev: EV
   economic: 2.2142856
   social: 1.7142857

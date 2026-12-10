@@ -10,62 +10,62 @@ sources:
   - 0
   - 10
 parties:
-- name: PS
+- name: "Parti Socialiste"
   abbrev: PS
   economic: 2.4444444
   social: 2.7777777
   source: ches-2024
-- name: Vooruit
+- name: "Vooruit"
   abbrev: Vooruit
   economic: 4.0999999
   social: 3.0999999
   source: ches-2024
-- name: Ecolo
+- name: "Ecolo"
   abbrev: Ecolo
   economic: 2.4444444
   social: 1.5555556
   source: ches-2024
-- name: Groen
+- name: "Groen"
   abbrev: Groen
   economic: 2.7
   social: 1.6
   source: ches-2024
-- name: MR
+- name: "Mouvement Réformateur"
   abbrev: MR
   economic: 8
   social: 5.2222223
   source: ches-2024
-- name: Open Vld
+- name: "Open Vlaamse Liberalen en Democraten"
   abbrev: Open Vld
   economic: 7
   social: 3
   source: ches-2024
-- name: LE
+- name: "Les Engagés"
   abbrev: LE
   economic: 5.3333335
   social: 5.75
   source: ches-2024
-- name: CD&V
+- name: "Christen-Democratisch en Vlaams"
   abbrev: CD&V
   economic: 5.5999999
   social: 6.8000002
   source: ches-2024
-- name: N-VA
+- name: "Nieuw-Vlaamse Alliantie"
   abbrev: N-VA
   economic: 7.5
   social: 7.0999999
   source: ches-2024
-- name: DeFl
+- name: "DéFI"
   abbrev: DeFl
   economic: 5.5
   social: 3.75
   source: ches-2024
-- name: VB
+- name: "Vlaams Belang"
   abbrev: VB
   economic: 7
   social: 8.8999996
   source: ches-2024
-- name: PVDA-PTB
+- name: "Partij van de Arbeid van België – Parti du Travail de Belgique"
   abbrev: PVDA-PTB
   economic: .80000001
   social: 3.2
