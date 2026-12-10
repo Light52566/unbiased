@@ -9,7 +9,8 @@ evidence span satisfies `quote == text[start:end]`.
 changing any of them yields a new `scorer_version` and never overwrites old scores. Responses
 are cached by a hash of the input plus `version`; each API call logs its tokens and cost.
 With a `DailyBudget`, each API call first checks the day's budget (raising `BudgetExhausted`
-once it is spent) and then adds its cost to the day's total; cache hits are free.
+once it is spent) and then adds its cost to the day's total; cache hits are free. If adding
+the cost fails, the failure is logged and the paid-for answer is still used.
 """
 
 import hashlib
@@ -207,7 +208,15 @@ class LLMRubricScorer:
             cost,
         )
         if self._budget is not None:
-            await self._budget.record(cost)
+            try:
+                await self._budget.record(cost)
+            except Exception:
+                # The call is already paid for: keep its answer rather than waste it.
+                log.exception(
+                    "could not record LLM spend of %.6f USD (axis=%s); keeping the score",
+                    cost,
+                    axis,
+                )
         if response.stop_reason in ("refusal", "max_tokens"):
             raise LLMScoreError(f"{self.version} on {axis}: stop_reason {response.stop_reason}")
         return "".join(block.text for block in response.content if block.type == "text")
