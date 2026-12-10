@@ -7,24 +7,12 @@ export interface Segment {
 }
 
 /**
- * JavaScript string index of a Python code-point offset. Characters outside the BMP (emoji,
- * some CJK) are one code point but two UTF-16 units, so the two counts drift apart (#375).
- */
-export function codePointToIndex(text: string, offset: number): number {
-  let index = 0;
-  for (let point = 0; point < offset && index < text.length; point++) {
-    index += (text.codePointAt(index) ?? 0) > 0xffff ? 2 : 1;
-  }
-  return index;
-}
-
-/**
- * Where a quote sits in `text` as [start, end) string indices: at its code-point offsets when
- * the quote is there, else its first occurrence, else null (then it is not highlighted).
+ * Where a quote sits in `text` as [start, end) string indices: at its offsets (UTF-16 code
+ * units, so they index the string directly) when the quote is there, else its first
+ * occurrence, else null (then it is not highlighted).
  */
 export function locateSpan(text: string, span: EvidenceSpan): [number, number] | null {
-  const start = codePointToIndex(text, span.start);
-  const end = codePointToIndex(text, span.end);
+  const { start, end } = span;
   if (text.slice(start, end) === span.quote) return [start, end];
   const found = text.indexOf(span.quote);
   return found >= 0 ? [found, found + span.quote.length] : null;

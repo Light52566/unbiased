@@ -9,7 +9,7 @@ from fake_llm import FakeClient, fake_scorer
 from fastapi.testclient import TestClient
 
 from worker import __version__
-from worker.api import app, band, get_scorer
+from worker.api import app, band, get_scorer, utf16_offset
 from worker.config import get_settings
 from worker.scoring import AXIS_IDS
 
@@ -55,6 +55,36 @@ def test_scores_turkish_snippet_on_every_axis_with_spans(fake: FakeClient) -> No
     assert len(fake.messages.calls) == len(AXIS_IDS)
     user = fake.messages.calls[0]["messages"][0]["content"]
     assert "Article language: tr\nArticle country: TR" in user
+
+
+def test_span_offsets_are_utf16_code_units_after_an_emoji() -> None:
+    # The emoji is one Python code point but two UTF-16 units, as JavaScript counts them.
+    text = "Fiyatlar 🚀 uçtu 😀. Hükümet vergileri düşürmeli."
+    quote = "Hükümet vergileri düşürmeli."
+
+    def reply(request: dict[str, Any]) -> str:
+        return json.dumps({"score": 0.3, "confidence": 0.6, "evidence": [quote], "rationale": ""})
+
+    scorer = fake_scorer(FakeClient(reply))
+    app.dependency_overrides[get_scorer] = lambda: scorer
+    try:
+        response = TestClient(app).post("/score", json={"text": text, "country": "TR"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    utf16_start = text.index(quote) + 2  # one extra unit per emoji before the quote
+    for s in response.json()["scores"]:
+        assert s["evidence"] == [
+            {"start": utf16_start, "end": utf16_start + len(quote), "quote": quote}
+        ]
+
+
+def test_utf16_offset_counts_astral_characters_twice() -> None:
+    assert utf16_offset("a😀b", 0) == 0
+    assert utf16_offset("a😀b", 2) == 3
+    assert utf16_offset("a😀b", 3) == 4
+    assert utf16_offset("çğış", 4) == 4  # BMP letters are one unit each
 
 
 def test_detected_language_beats_the_hint_and_country_defaults_to_unknown(

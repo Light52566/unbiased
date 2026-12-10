@@ -6,7 +6,7 @@ import { DEMO_AXES } from '@/api/demo';
 import RootLayout from '@/app/_layout';
 import ScoreScreen from '@/app/(tabs)/score';
 import { resources, setLocale } from '@/i18n';
-import { codePointToIndex, highlightSegments, locateSpan } from '@/score/highlight';
+import { highlightSegments, locateSpan } from '@/score/highlight';
 
 jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
@@ -62,11 +62,12 @@ afterEach(async () => {
 });
 
 describe('evidence highlighting', () => {
-  it('converts Python code-point offsets to string indices past an emoji', () => {
+  it('uses UTF-16 offsets as string indices past an emoji', () => {
     const text = '🔥 Taxes will be cut.';
-    // The worker counts the emoji as one code point; JavaScript counts two UTF-16 units.
-    expect(codePointToIndex(text, 2)).toBe(3);
-    expect(locateSpan(text, { start: 2, end: 20, quote: 'Taxes will be cut.' })).toEqual([3, 21]);
+    // The emoji is two UTF-16 units, so the quote starts at 3; the API sends these offsets.
+    const span = { start: 3, end: 21, quote: 'Taxes will be cut.' };
+    expect(text.slice(span.start, span.end)).toBe(span.quote);
+    expect(locateSpan(text, span)).toEqual([3, 21]);
   });
 
   it('falls back to finding the quote, and skips a quote not in the text', () => {
@@ -97,7 +98,7 @@ describe('score screen', () => {
       country: 'ZZ',
       words: 7,
       scores: [
-        axisScore('economic', { evidence: [{ start: 2, end: 20, quote: 'Taxes will be cut.' }] }),
+        axisScore('economic', { evidence: [{ start: 3, end: 21, quote: 'Taxes will be cut.' }] }),
         axisScore('social', { calibrated: false }),
       ],
     };

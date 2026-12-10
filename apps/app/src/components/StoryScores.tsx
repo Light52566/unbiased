@@ -147,7 +147,7 @@ function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
 
 /**
  * The quotes the axis score rests on. Shows the stored `quote` text: the offsets count Python
- * code points, which do not match JavaScript string indices for every script (#375).
+ * code points, which do not match JavaScript string indices for every script (#425).
  */
 function Evidence({ score, axisName }: { score: ArticleAxisScore; axisName: string }) {
   const { t } = useTranslation();

@@ -52,6 +52,9 @@ class ScoreRequest(BaseModel):
 
 
 class Span(BaseModel):
+    """An evidence span. Offsets are UTF-16 code units, so `text.slice(start, end) == quote`
+    holds in JavaScript (#375)."""
+
     start: int
     end: int
     quote: str
@@ -119,7 +122,16 @@ def band(score: float, confidence: float, words: int) -> tuple[float, float]:
     return max(AXIS_MIN, score - half), min(AXIS_MAX, score + half)
 
 
-def _axis_score(result: ScoreResult, words: int) -> AxisScore:
+def utf16_offset(text: str, offset: int) -> int:
+    """UTF-16 code-unit offset of a Python code-point offset into `text`.
+
+    Characters outside the BMP (emoji, some CJK) are one code point but two UTF-16 units.
+    This is the one place spans are converted for clients (#375).
+    """
+    return len(text[:offset].encode("utf-16-le")) // 2
+
+
+def _axis_score(result: ScoreResult, text: str, words: int) -> AxisScore:
     low, high = band(result.score, result.confidence, words)
     return AxisScore(
         axis=result.axis,
@@ -127,7 +139,10 @@ def _axis_score(result: ScoreResult, words: int) -> AxisScore:
         confidence=result.confidence,
         low=low,
         high=high,
-        evidence=[Span(start=s.start, end=s.end, quote=s.quote) for s in result.evidence],
+        evidence=[
+            Span(start=utf16_offset(text, s.start), end=utf16_offset(text, s.end), quote=s.quote)
+            for s in result.evidence
+        ],
         scorer_version=result.scorer_version,
         calibrated=result.calibrated,
     )
@@ -171,5 +186,5 @@ async def score(
         language=language,
         country=country,
         words=words,
-        scores=[_axis_score(r, words) for r in results],
+        scores=[_axis_score(r, text, words) for r in results],
     )
