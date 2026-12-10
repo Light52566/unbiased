@@ -39,9 +39,9 @@ Storage is behind the `FetchStore` protocol: `MemoryFetchStore` for tests,
 
 import asyncio
 import calendar
-import itertools
 import logging
 import re
+import uuid
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -225,24 +225,32 @@ class MemoryFetchStore:
     extracted: set[tuple[str, str]] = field(default_factory=set)
     #: (failed attempts, next attempt time) per deferred item.
     deferred: dict[tuple[str, str], tuple[int, datetime]] = field(default_factory=dict)
+    #: (fetch time, row id) per item, like `raw_items.fetched_at` and `raw_items.id`.
+    fetched: dict[tuple[str, str], tuple[datetime, str]] = field(default_factory=dict)
 
     async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
+        # Same order as `PostgresFetchStore.pending_items` (#348): each source's queue by
+        # (fetched_at, id), then turn by turn, by (fetched_at, id) within a turn.
         by_id = {s.id: s for s in self.sources}
         now = datetime.now(UTC)
-        per_source: dict[str, list[tuple[RawItem, Source]]] = {}
+        per_source: dict[str, list[tuple[tuple[datetime, str], RawItem]]] = {}
         for key, item in self.items.items():
             if key in self.extracted or item.source_id not in by_id:
                 continue
             attempts, due = self.deferred.get(key, (0, now))
             if due <= now:
                 per_source.setdefault(item.source_id, []).append(
-                    (replace(item, extract_attempts=attempts), by_id[item.source_id])
+                    (self.fetched.get(key, (now, "")), replace(item, extract_attempts=attempts))
                 )
-        queues = list(per_source.values())
-        turns = (
-            q[i] for i in range(max(map(len, queues), default=0)) for q in queues if i < len(q)
+        ranked = sorted(
+            (
+                (turn, order, item)
+                for queue in per_source.values()
+                for turn, (order, item) in enumerate(sorted(queue, key=lambda q: q[0]))
+            ),
+            key=lambda r: (r[0], r[1]),
         )
-        return list(itertools.islice(turns, limit))
+        return [(item, by_id[item.source_id]) for _, _, item in ranked[:limit]]
 
     async def mark_extracted(self, item: RawItem) -> None:
         self.extracted.add((item.source_id, item.guid))
@@ -272,10 +280,12 @@ class MemoryFetchStore:
 
     async def add_items(self, items: Sequence[RawItem]) -> int:
         new = 0
+        fetched_at = datetime.now(UTC)  # one time per call, like `now()` in Postgres
         for item in items:
             key = (item.source_id, item.guid)
             if key not in self.items:
                 self.items[key] = item
+                self.fetched[key] = (fetched_at, str(uuid.uuid4()))
                 new += 1
         return new
 

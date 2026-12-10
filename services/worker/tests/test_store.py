@@ -82,6 +82,19 @@ class Backend:
             )  # fmt: skip
         return source
 
+    async def set_fetched_at(self, raw: RawItem, fetched_at: datetime) -> None:
+        """Pretend `raw` was fetched at `fetched_at`."""
+        key = (raw.source_id, raw.guid)
+        if self.pool is None:
+            assert isinstance(self.store, MemoryFetchStore)
+            self.store.fetched[key] = (fetched_at, self.store.fetched[key][1])
+            return
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "UPDATE raw_items SET fetched_at = %s WHERE source_id = %s AND guid = %s",
+                (fetched_at, *key),
+            )
+
     async def stored_texts(self) -> list[str | None]:
         """`text` of every stored article."""
         if self.pool is None:
@@ -344,6 +357,38 @@ async def test_pending_items_take_turns_across_sources(backend: Backend) -> None
     everything = await backend.store.pending_items(10)
     assert len(everything) == 6
     assert {source.id for _, source in everything[:2]} == {big.id, small.id}
+
+
+async def test_pending_items_follow_fetch_time_not_insert_order(backend: Backend) -> None:
+    # The memory store used to keep insertion order; Postgres sorts by fetched_at (#348).
+    tr = await backend.add_source(TR_FEED, "TR", "tr")
+    de = await backend.add_source("https://gross.example.de/rss", "DE", "de")
+    tr_late, tr_early = item(tr, "faiz-karari"), item(tr, "butce-gorusmeleri")
+    de_mid = item(de, "haushalt", "Haushaltsdebatte im Bundestag", "de")
+    await backend.store.add_items([tr_late, tr_early])
+    await backend.store.add_items([de_mid])
+    for raw, minutes in ((tr_late, 3), (tr_early, 1), (de_mid, 2)):
+        await backend.set_fetched_at(raw, NOW + timedelta(minutes=minutes))
+
+    assert await backend.store.pending_items(10) == [(tr_early, tr), (de_mid, de), (tr_late, tr)]
+
+
+async def test_deferred_items_are_skipped_in_the_round_robin(backend: Backend) -> None:
+    big = await backend.add_source("https://gross.example.de/rss", "DE", "de")
+    small = await backend.add_source(TR_FEED, "TR", "tr")
+    first, second, third = (item(big, f"de-{n}", "Schlagzeile", "de") for n in range(3))
+    tr_item = item(small, "tr-1", "Bütçe görüşmeleri başladı")
+    await backend.store.add_items([first, second, third, tr_item])
+    for minutes, raw in enumerate((first, second, third, tr_item)):
+        await backend.set_fetched_at(raw, NOW + timedelta(minutes=minutes))
+    await backend.store.defer_extract(first, timedelta(hours=1))
+
+    # The deferred item gives up its turn: the big source's next item takes it.
+    assert await backend.store.pending_items(10) == [
+        (second, big),
+        (tr_item, small),
+        (third, big),
+    ]
 
 
 async def test_same_content_hash_or_url_returns_existing_article(backend: Backend) -> None:
