@@ -71,6 +71,13 @@
       "when": 1796894482103,
       "tag": "0009_article_scores_latest_blend_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796916030376,
+      "tag": "0010_llm_spend",
+      "breakpoints": true
     }
   ]
 }

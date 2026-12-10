@@ -3,9 +3,11 @@ import {
   boolean,
   char,
   check,
+  date,
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   real,
@@ -275,3 +277,14 @@ export const snippets = pgTable('snippets', {
   language: text('language').notNull(),
   createdAt: createdAt(),
 });
+
+/** Logged cost of LLM scorer calls per UTC day, checked against LLM_DAILY_BUDGET_USD. */
+export const llmSpend = pgTable(
+  'llm_spend',
+  {
+    day: date('day').primaryKey(),
+    usd: numeric('usd', { precision: 12, scale: 6 }).notNull().default('0'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('llm_spend_usd_check', sql`${t.usd} >= 0`)],
+);
