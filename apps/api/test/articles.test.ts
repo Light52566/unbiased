@@ -3,7 +3,7 @@
 import type { ArticleDetail } from '@unbiased/shared';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { ArticleDetailSchema } from '../src/articles.js';
+import { ArticleDetailSchema, evidenceSpans } from '../src/articles.js';
 
 const ID = '7f8e9d0c-1b2a-4c3d-8e4f-5a6b7c8d9e0f';
 const SOURCE = '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10';
@@ -82,6 +82,23 @@ describe('GET /articles/{id}', () => {
     expect(await res.json()).toMatchObject({ error: 'unavailable' });
   });
 
+  it('keeps contract-valid stored evidence spans, ordered by start', () => {
+    // Spans from a Turkish article, stored out of order and with invalid entries mixed in.
+    const stored = [
+      { start: 39, end: 58, quote: 'Hükümet kararı övdü', extra: 'dropped' },
+      { start: 0, end: 14, quote: 'Merkez Bankası' },
+      { start: 5, end: 5, quote: 'x' },
+      { start: 1, end: 2, quote: '' },
+      'not a span',
+    ];
+    expect(evidenceSpans(stored)).toEqual([
+      { start: 0, end: 14, quote: 'Merkez Bankası' },
+      { start: 39, end: 58, quote: 'Hükümet kararı övdü' },
+    ]);
+    expect(evidenceSpans(null)).toEqual([]);
+    expect(evidenceSpans({})).toEqual([]);
+  });
+
   it('is described in the OpenAPI document', async () => {
     const { app } = recordingApp();
     const doc = (await (await app.request('/openapi.json')).json()) as {
@@ -90,6 +107,6 @@ describe('GET /articles/{id}', () => {
     };
     const responses = Object.keys(doc.paths['/articles/{id}']?.get?.responses ?? {});
     expect(responses.sort()).toEqual(['200', '400', '404', '503']);
-    expect(doc.components.schemas.ArticleDetail).toBeDefined();
+    expect(JSON.stringify(doc.components.schemas.ArticleDetail)).toContain('"evidence"');
   });
 });

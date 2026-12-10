@@ -139,6 +139,12 @@ export const ArticleAxisScoreSchema = z.object({
   /** Blend version, e.g. "blend@1.0.0+3f2a9c1b7d4e"; peers are compared on the same one. */
   scorerVersion: z.string().min(1).nullable(),
   calibrated: z.boolean().nullable(),
+  /**
+   * Quotes supporting the blend: the union of its scorers' spans, ordered by start; empty when
+   * there are none. Offsets come from the worker (Python code points), so show `quote` rather
+   * than slicing the article text.
+   */
+  evidence: z.array(EvidenceSpanSchema),
   relative: z.object({
     /** Other articles in the same event. */
     event: RelativeScoreSchema.nullable(),
@@ -150,6 +156,6 @@ export const ArticleAxisScoreSchema = z.object({
 });
 export type ArticleAxisScore = z.infer<typeof ArticleAxisScoreSchema>;
 
-/** One axis of a feed item: the global (blended) score, without relative values. */
-export const FeedAxisScoreSchema = ArticleAxisScoreSchema.omit({ relative: true });
+/** One axis of a feed item: the global (blended) score, without relative values or evidence. */
+export const FeedAxisScoreSchema = ArticleAxisScoreSchema.omit({ relative: true, evidence: true });
 export type FeedAxisScore = z.infer<typeof FeedAxisScoreSchema>;
