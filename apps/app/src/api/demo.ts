@@ -160,17 +160,22 @@ export function demoFeedPage(url: URL): FeedPage {
   const end = offset + limit;
   // Samples are unscored, as on GET /articles/{id}: no made-up bias scores.
   return {
-    items: items.slice(offset, end).map((a) => ({ ...a, scores: [] })),
+    items: items.slice(offset, end).map((a) => ({ ...a, source: demoSourceOf(a), scores: [] })),
     nextCursor: end < items.length ? String(end) : null,
   };
+}
+
+/** The sample's outlet as GET /feed and GET /articles/{id} embed it. */
+function demoSourceOf(article: Article): ArticleDetail['source'] {
+  const { name, url } = DEMO_SOURCES.find((s) => s.id === article.sourceId)!;
+  return { id: article.sourceId, name, url };
 }
 
 /** Answers GET /articles/{id} like the API does: the article and its source, or undefined. */
 export function demoArticle(id: string): ArticleDetail | undefined {
   const article = demoArticles.find((a) => a.id === id);
   if (!article) return undefined;
-  const { name, url } = DEMO_SOURCES.find((s) => s.id === article.sourceId)!;
-  return { ...article, source: { id: article.sourceId, name, url }, scores: [] };
+  return { ...article, source: demoSourceOf(article), scores: [] };
 }
 
 /** Answers GET /sources like the API does: optional country/language, curated first. */

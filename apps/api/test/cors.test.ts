@@ -17,6 +17,11 @@ const page: FeedPage = {
       language: 'tr',
       country: 'TR',
       publishedAt: '2026-12-01T06:00:00.000Z',
+      source: {
+        id: '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10',
+        name: 'Örnek Haber',
+        url: 'https://ornek.example',
+      },
       scores: [],
     },
   ],

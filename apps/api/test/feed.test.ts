@@ -30,6 +30,7 @@ const article = {
   language: 'tr',
   country: 'TR',
   publishedAt: '2026-12-01T06:00:00.000Z',
+  source: { id: SOURCE_A, name: 'Örnek Haber', url: 'https://ornek.example' },
   scores: [
     {
       axis: 'government_alignment' as const,

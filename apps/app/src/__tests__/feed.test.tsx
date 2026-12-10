@@ -26,7 +26,16 @@ describe('Feed screen', () => {
     mockFeedPages({
       items: [
         makeArticle(1),
-        makeArticle(2, { title: 'Meclis bütçeyi kabul etti', language: 'tr', country: 'TR' }),
+        makeArticle(2, {
+          title: 'Meclis bütçeyi kabul etti',
+          language: 'tr',
+          country: 'TR',
+          source: {
+            id: makeArticle(2).sourceId,
+            name: 'Örnek Haber',
+            url: 'https://ornek.example',
+          },
+        }),
       ],
       nextCursor: null,
     });
@@ -34,6 +43,9 @@ describe('Feed screen', () => {
 
     expect(await screen.findByText('Story 1')).toBeTruthy();
     expect(screen.getByText('Meclis bütçeyi kabul etti')).toBeTruthy();
+    // Each card names its outlet without opening the story.
+    expect(screen.getByText('Example Times')).toBeTruthy();
+    expect(screen.getByText('Örnek Haber')).toBeTruthy();
     expect(screen.getByText(/^TR · tr · /)).toBeTruthy();
     // Tests run as a dev build with no EXPO_PUBLIC_DEMO, so there is no sample banner.
     expect(screen.queryByText(en.demoBanner)).toBeNull();

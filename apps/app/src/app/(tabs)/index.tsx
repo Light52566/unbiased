@@ -167,6 +167,7 @@ export default function FeedScreen() {
   const renderItem = ({ item }: { item: FeedItem }) => (
     <StoryCard
       article={item}
+      sourceName={item.source.name}
       locale={i18n.language}
       colors={colors}
       accessibilityHint={t('feed.openHint')}

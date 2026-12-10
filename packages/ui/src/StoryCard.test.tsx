@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
-import { formatPublishedAt, StoryCard } from './StoryCard';
+import { formatPublishedAt, StoryCard, SUMMARY_MAX_LINES } from './StoryCard';
 
 const colors = { surface: '#fff', text: '#000', textMuted: '#555', border: '#ddd' };
 
@@ -19,6 +19,27 @@ describe('StoryCard', () => {
     expect(screen.getByText(article.title)).toBeTruthy();
     expect(screen.getByText(article.summary)).toBeTruthy();
     expect(screen.getByText(/^TR · tr · /)).toBeTruthy();
+  });
+
+  it('names the outlet above the headline', async () => {
+    await render(
+      <StoryCard article={article} sourceName="Cumhuriyet" locale="tr" colors={colors} />,
+    );
+
+    expect(screen.getByTestId('story-card-source').props.children).toBe('Cumhuriyet');
+  });
+
+  it('shows no outlet line when the name is not given', async () => {
+    await render(<StoryCard article={article} locale="tr" colors={colors} />);
+
+    expect(screen.queryByTestId('story-card-source')).toBeNull();
+  });
+
+  it('clamps the summary to six lines, not three', async () => {
+    await render(<StoryCard article={article} locale="tr" colors={colors} />);
+
+    expect(SUMMARY_MAX_LINES).toBe(6);
+    expect(screen.getByText(article.summary).props.numberOfLines).toBe(SUMMARY_MAX_LINES);
   });
 
   it('leaves out the summary when there is none', async () => {

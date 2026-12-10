@@ -4,6 +4,7 @@ import { ArticleSchema } from './article.ts';
 import { AXIS_IDS, type AxisId } from './axis.ts';
 import { FilterSchema, type Filter } from './filter.ts';
 import { FeedAxisScoreSchema } from './score.ts';
+import { SourceSchema } from './source.ts';
 
 /** The filter `GET /feed` accepts as query params: every Filter field. */
 export type FeedFilter = Filter;
@@ -17,6 +18,8 @@ const formatBound = (value: number | undefined) =>
 
 /** One feed article with its global score per axis (score fields null when unscored). */
 export const FeedItemSchema = ArticleSchema.extend({
+  /** The outlet that published it, so a feed card can name it. */
+  source: SourceSchema.pick({ id: true, name: true, url: true }),
   /** One entry per axis, in the order of AXIS_IDS. */
   scores: z.array(FeedAxisScoreSchema),
 });

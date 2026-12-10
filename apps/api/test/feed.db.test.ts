@@ -104,6 +104,7 @@ describe.skipIf(!url)('GET /feed on Postgres', () => {
       country: 'TR',
       summary: null,
       publishedAt: at('18:00:00.000'),
+      source: { id: ids.tr, name: 'Feed test TR', url: `https://feed-test.example/${run}/TR` },
     });
   });
 
