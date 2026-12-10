@@ -1,7 +1,14 @@
-import { createApiClient, FeedPageSchema } from '@unbiased/shared';
+import { createApiClient, EventPageSchema, FeedPageSchema } from '@unbiased/shared';
 
 import { resolveDemoMode } from '@/api/client';
-import { DEMO_ARTICLE_COUNT, DEMO_SOURCES, demoArticle, demoArticles, demoFetch } from '@/api/demo';
+import {
+  DEMO_ARTICLE_COUNT,
+  DEMO_EVENTS,
+  DEMO_SOURCES,
+  demoArticle,
+  demoArticles,
+  demoFetch,
+} from '@/api/demo';
 
 describe('demo mode', () => {
   it('turns on for published phone builds without an API URL', () => {
@@ -140,6 +147,47 @@ describe('demo feed', () => {
     const failed = expect(bad).rejects.toMatchObject({ status: 422, code: 'invalid_url' });
     await jest.runAllTimersAsync();
     await failed;
+  });
+
+  it('pages through every sample event, most recently seen first, one untitled', async () => {
+    const seen: (string | null)[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = client.getEvents({ limit: 4, cursor });
+      await jest.runAllTimersAsync();
+      const { items, nextCursor } = await page;
+      expect(items.length).toBeLessThanOrEqual(4);
+      seen.push(...items.map((e) => e.title));
+      cursor = nextCursor ?? undefined;
+    } while (cursor);
+    expect(seen).toEqual(DEMO_EVENTS.map((e) => e.title));
+    expect(seen).toContain(null);
+    const times = DEMO_EVENTS.map((e) => Date.parse(e.lastSeenAt));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+  });
+
+  it('lists Turkish events for a Turkish reader, without the extra demo fields', async () => {
+    const page = client.getEvents({ countries: ['TR'], languages: ['tr'], limit: 20 });
+    await jest.runAllTimersAsync();
+    const { items, nextCursor } = await page;
+    expect(items.map((e) => e.title)).toEqual([
+      'Merkez Bankası faiz kararı',
+      'İstanbul metro hattı ihalesi',
+      'Anadolu’da kuraklık ve sulama desteği',
+      'Üniversite sınavı düzenlemesi',
+    ]);
+    expect(nextCursor).toBeNull();
+    expect(Object.keys(items[0]!).sort()).toEqual(
+      ['articleCount', 'firstSeenAt', 'id', 'lastSeenAt', 'title'].sort(),
+    );
+  });
+
+  it('falls back to the first page of events for bad limit and cursor', async () => {
+    const response = demoFetch('https://demo.invalid/events?limit=abc&cursor=-1');
+    await jest.runAllTimersAsync();
+    const page = EventPageSchema.parse(await (await response).json());
+    expect(page.items.map((e) => e.id)).toEqual(DEMO_EVENTS.map((e) => e.id));
+    expect(page.nextCursor).toBeNull();
   });
 
   it('answers 404 for an unknown id', async () => {
