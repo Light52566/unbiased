@@ -174,7 +174,7 @@ class LLMRubricScorer:
         else:
             output = _parse(raw)
 
-        evidence = _locate(text, output.evidence)
+        evidence = locate_quotes(text, output.evidence)
         return ScoreResult(
             axis, output.score, output.confidence, evidence, self.version, calibrated=False
         )
@@ -246,8 +246,11 @@ def _parse(raw: str) -> LLMOutput:
         raise LLMScoreError(f"invalid model output: {e}") from e
 
 
-def _locate(text: str, quotes: list[str]) -> tuple[EvidenceSpan, ...]:
-    """Spans of the quotes found verbatim in `text`, in text order; others are dropped."""
+def locate_quotes(
+    text: str, quotes: list[str], limit: int = MAX_QUOTES
+) -> tuple[EvidenceSpan, ...]:
+    """Spans of the first `limit` quotes found verbatim in `text`, in text order; quotes
+    not found are dropped."""
     spans: dict[int, EvidenceSpan] = {}
     for quote in quotes:
         quote = quote.strip()
@@ -256,7 +259,7 @@ def _locate(text: str, quotes: list[str]) -> tuple[EvidenceSpan, ...]:
             log.debug("dropping evidence quote not found in the text: %r", quote)
             continue
         spans.setdefault(start, EvidenceSpan(start, start + len(quote), quote))
-        if len(spans) == MAX_QUOTES:
+        if len(spans) == limit:
             break
     return tuple(spans[s] for s in sorted(spans))
 

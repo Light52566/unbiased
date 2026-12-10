@@ -7,6 +7,8 @@ with a band that is wider for low confidence and for short text. With no
 `ANTHROPIC_API_KEY` configured the endpoint answers 503, and so it does (with detail code
 `llm_budget_exhausted`) once LLM_DAILY_BUDGET_USD is spent for the current UTC day.
 With SCORER=dummy it scores with the placeholder `DummyScorer` instead, key or not.
+The response also carries loaded-language highlights and a frame tag (`worker.flags`), which
+are separate from the axis scores.
 """
 
 import asyncio
@@ -22,8 +24,18 @@ from worker import __version__
 from worker.budget import BudgetExhausted, PostgresSpendLedger, daily_budget
 from worker.config import get_settings
 from worker.extract import detect_language
+from worker.flags import DummyFlagger, Flagger, FlagResult, FrameId, LLMFlagger, build_llm_flagger
 from worker.llm_scorer import LLMRubricScorer, LLMScoreError, build_llm_scorer
-from worker.scoring import AXIS_IDS, AXIS_MAX, AXIS_MIN, AxisId, DummyScorer, Scorer, ScoreResult
+from worker.scoring import (
+    AXIS_IDS,
+    AXIS_MAX,
+    AXIS_MIN,
+    AxisId,
+    DummyScorer,
+    EvidenceSpan,
+    Scorer,
+    ScoreResult,
+)
 
 app = FastAPI(title="Unbiased worker", version=__version__)
 
@@ -72,11 +84,23 @@ class AxisScore(BaseModel):
     calibrated: bool
 
 
+class Flags(BaseModel):
+    """Non-ideological indicators (#31); never part of an axis score."""
+
+    #: Loaded-language highlights, in text order; same UTF-16 offsets as evidence.
+    loaded: list[Span]
+    #: Dominant frame (Media Frames Corpus codebook).
+    frame: FrameId
+    flagger_version: str
+
+
 class ScoreResponse(BaseModel):
     language: str
     country: str
     words: int
     scores: list[AxisScore]
+    #: Null when no flagger is configured.
+    flags: Flags | None = None
 
 
 @app.get("/health")
@@ -111,6 +135,25 @@ async def get_scorer() -> Scorer | None:
     return _configured_scorer()
 
 
+@lru_cache
+def _configured_flagger() -> LLMFlagger:
+    budget = daily_budget(get_settings(), PostgresSpendLedger(_spend_pool()))
+    return build_llm_flagger(budget=budget)
+
+
+async def get_flagger() -> Flagger | None:
+    """The dummy flagger when SCORER=dummy, else the LLM flagger, or None when no
+    ANTHROPIC_API_KEY is configured."""
+    settings = get_settings()
+    if settings.scorer == "dummy":
+        return DummyFlagger()
+    if not settings.anthropic_api_key:
+        return None
+    if settings.llm_daily_budget_usd is not None:
+        await _spend_pool().open()
+    return _configured_flagger()
+
+
 def count_words(text: str) -> int:
     return len(re.findall(r"\w+", text))
 
@@ -131,6 +174,21 @@ def utf16_offset(text: str, offset: int) -> int:
     return len(text[:offset].encode("utf-16-le")) // 2
 
 
+def _spans(spans: tuple[EvidenceSpan, ...], text: str) -> list[Span]:
+    return [
+        Span(start=utf16_offset(text, s.start), end=utf16_offset(text, s.end), quote=s.quote)
+        for s in spans
+    ]
+
+
+def _flags(result: FlagResult, text: str) -> Flags:
+    return Flags(
+        loaded=_spans(result.loaded, text),
+        frame=result.frame,
+        flagger_version=result.flagger_version,
+    )
+
+
 def _axis_score(result: ScoreResult, text: str, words: int) -> AxisScore:
     low, high = band(result.score, result.confidence, words)
     return AxisScore(
@@ -139,10 +197,7 @@ def _axis_score(result: ScoreResult, text: str, words: int) -> AxisScore:
         confidence=result.confidence,
         low=low,
         high=high,
-        evidence=[
-            Span(start=utf16_offset(text, s.start), end=utf16_offset(text, s.end), quote=s.quote)
-            for s in result.evidence
-        ],
+        evidence=_spans(result.evidence, text),
         scorer_version=result.scorer_version,
         calibrated=result.calibrated,
     )
@@ -161,6 +216,7 @@ def _axis_score(result: ScoreResult, text: str, words: int) -> AxisScore:
 async def score(
     request: ScoreRequest,
     scorer: Annotated[Scorer | None, Depends(get_scorer)],
+    flagger: Annotated[Flagger | None, Depends(get_flagger)],
 ) -> ScoreResponse:
     if scorer is None:
         raise HTTPException(503, "Scoring is unavailable: no ANTHROPIC_API_KEY is configured")
@@ -171,11 +227,14 @@ async def score(
     country = (request.country or UNKNOWN_COUNTRY).upper()
     words = count_words(text)
     try:
-        results = await asyncio.gather(
-            *(
-                scorer.score(text, language=language, country=country, axis=axis)
-                for axis in AXIS_IDS
-            )
+        results, flag_result = await asyncio.gather(
+            asyncio.gather(
+                *(
+                    scorer.score(text, language=language, country=country, axis=axis)
+                    for axis in AXIS_IDS
+                )
+            ),
+            _flag(flagger, text, language=language, country=country),
         )
     except LLMScoreError as e:
         raise HTTPException(502, "The scorer gave no usable answer; try again") from e
@@ -187,4 +246,13 @@ async def score(
         country=country,
         words=words,
         scores=[_axis_score(r, text, words) for r in results],
+        flags=None if flag_result is None else _flags(flag_result, text),
     )
+
+
+async def _flag(
+    flagger: Flagger | None, text: str, *, language: str, country: str
+) -> FlagResult | None:
+    if flagger is None:
+        return None
+    return await flagger.flag(text, language=language, country=country)

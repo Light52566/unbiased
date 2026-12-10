@@ -9,8 +9,9 @@ from fake_llm import FakeClient, fake_scorer
 from fastapi.testclient import TestClient
 
 from worker import __version__
-from worker.api import app, band, get_scorer, utf16_offset
+from worker.api import app, band, get_flagger, get_scorer, utf16_offset
 from worker.config import get_settings
+from worker.flags import DummyFlagger
 from worker.scoring import AXIS_IDS
 
 #: Made-up Turkish snippet (the fixture anchors know fictitious TR parties).
@@ -20,6 +21,14 @@ TURKISH = (
     "yükselişin gerisinde kaldığını, emeklilerin de benzer bir artış beklediğini belirtti."
 )
 ENGLISH = "The council voted to raise bus fares. Riders said the increase hurts the poor."
+
+
+@pytest.fixture(autouse=True)
+def dummy_flagger() -> Iterator[None]:
+    """Flags are tested in test_flags.py; never let these tests reach a real LLM flagger."""
+    app.dependency_overrides[get_flagger] = DummyFlagger
+    yield
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture
