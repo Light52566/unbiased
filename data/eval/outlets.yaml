@@ -1,0 +1,268 @@
+# Outlets sampled for the silver evaluation set (data/eval/README.md).
+#
+# Chosen for reach (the main titles, broadcasters and news agencies of each launch
+# country) and for spread across each country's political spectrum. No placement on an
+# axis is recorded here on purpose: labels are given per article, not per outlet.
+#
+# `feeds` are tried in order; section feeds (politics, economy) come first so the sample
+# leans towards articles that engage at least one axis.
+outlets:
+  # ── Türkiye ──────────────────────────────────────────────────────────────────────
+  - id: anadolu-ajansi
+    name: Anadolu Ajansı
+    country: TR
+    language: tr
+    kind: news_agency
+    feeds:
+      - https://www.aa.com.tr/tr/rss/default?cat=politika
+      - https://www.aa.com.tr/tr/rss/default?cat=ekonomi
+      - https://www.aa.com.tr/tr/rss/default?cat=guncel
+  - id: anadolu-agency-en
+    name: Anadolu Agency (English)
+    country: TR
+    language: en
+    kind: news_agency
+    feeds:
+      - https://www.aa.com.tr/en/rss/default?cat=turkiye
+      - https://www.aa.com.tr/en/rss/default?cat=economy
+      - https://www.aa.com.tr/en/rss/default?cat=guncel
+  - id: anka
+    name: ANKA Haber Ajansı
+    country: TR
+    language: tr
+    kind: news_agency
+    # No RSS and no news sitemap: the newest part of its plain sitemap, `/haber/` pages only.
+    article_path: /haber/
+    feeds:
+      - https://ankahaber.net/sitemap/1.xml
+  - id: hurriyet
+    name: Hürriyet
+    country: TR
+    language: tr
+    kind: newspaper
+    feeds:
+      - https://www.hurriyet.com.tr/rss/gundem
+      - https://www.hurriyet.com.tr/rss/ekonomi
+      - https://www.hurriyet.com.tr/rss/anasayfa
+  - id: sabah
+    name: Sabah
+    country: TR
+    language: tr
+    kind: newspaper
+    feeds:
+      - https://www.sabah.com.tr/rss/gundem.xml
+      - https://www.sabah.com.tr/rss/ekonomi.xml
+      - https://www.sabah.com.tr/rss/anasayfa.xml
+  - id: yeni-safak
+    name: Yeni Şafak
+    country: TR
+    language: tr
+    kind: newspaper
+    feeds:
+      - https://www.yenisafak.com/rss?xml=gundem
+      - https://www.yenisafak.com/rss
+  - id: sozcu
+    name: Sözcü
+    country: TR
+    language: tr
+    kind: newspaper
+    feeds:
+      - https://www.sozcu.com.tr/feeds-rss-category-gundem
+      - https://www.sozcu.com.tr/feeds-rss-category-ekonomi
+      - https://www.sozcu.com.tr/feeds-rss-category-sozcu
+  - id: cumhuriyet
+    name: Cumhuriyet
+    country: TR
+    language: tr
+    kind: newspaper
+    feeds:
+      - https://www.cumhuriyet.com.tr/rss/siyaset
+      - https://www.cumhuriyet.com.tr/rss/ekonomi
+      - https://www.cumhuriyet.com.tr/rss
+  - id: medyascope
+    name: Medyascope
+    country: TR
+    language: tr
+    kind: digital
+    feeds:
+      - https://medyascope.tv/feed/
+  - id: trt-haber
+    name: TRT Haber
+    country: TR
+    language: tr
+    kind: public_broadcaster
+    feeds:
+      - https://www.trthaber.com/gundem_articles.rss
+      - https://www.trthaber.com/ekonomi_articles.rss
+      - https://www.trthaber.com/sondakika.rss
+  # ── Germany ──────────────────────────────────────────────────────────────────────
+  - id: tagesschau
+    name: tagesschau
+    country: DE
+    language: de
+    kind: public_broadcaster
+    feeds:
+      - https://www.tagesschau.de/inland/innenpolitik/index~rss2.xml
+      - https://www.tagesschau.de/wirtschaft/index~rss2.xml
+      - https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml
+  - id: spiegel
+    name: Der Spiegel
+    country: DE
+    language: de
+    kind: magazine
+    feeds:
+      - https://www.spiegel.de/politik/deutschland/index.rss
+      - https://www.spiegel.de/wirtschaft/index.rss
+      - https://www.spiegel.de/schlagzeilen/index.rss
+  - id: welt
+    name: Die Welt
+    country: DE
+    language: de
+    kind: newspaper
+    feeds:
+      - https://www.welt.de/feeds/section/politik/deutschland.rss
+      - https://www.welt.de/feeds/section/wirtschaft.rss
+      - https://www.welt.de/feeds/latest.rss
+  - id: taz
+    name: taz
+    country: DE
+    language: de
+    kind: newspaper
+    feeds:
+      - https://taz.de/Politik/Deutschland/!p4616;rss/
+      - https://taz.de/!p4608;rss/
+  # ── France ───────────────────────────────────────────────────────────────────────
+  - id: le-monde
+    name: Le Monde
+    country: FR
+    language: fr
+    kind: newspaper
+    feeds:
+      - https://www.lemonde.fr/politique/rss_full.xml
+      - https://www.lemonde.fr/economie/rss_full.xml
+      - https://www.lemonde.fr/rss/une.xml
+  - id: le-figaro
+    name: Le Figaro
+    country: FR
+    language: fr
+    kind: newspaper
+    feeds:
+      - https://www.lefigaro.fr/rss/figaro_politique.xml
+      - https://www.lefigaro.fr/rss/figaro_economie.xml
+      - https://www.lefigaro.fr/rss/figaro_actualites.xml
+  - id: liberation
+    name: Libération
+    country: FR
+    language: fr
+    kind: newspaper
+    feeds:
+      - https://www.liberation.fr/arc/outboundfeeds/rss/category/politique/?outputType=xml
+      - https://www.liberation.fr/arc/outboundfeeds/rss/?outputType=xml
+  # ── Spain ────────────────────────────────────────────────────────────────────────
+  - id: el-pais
+    name: El País
+    country: ES
+    language: es
+    kind: newspaper
+    feeds:
+      - https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/espana/portada
+      - https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/economia/portada
+      - https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada
+  - id: eldiario
+    name: elDiario.es
+    country: ES
+    language: es
+    kind: digital
+    feeds:
+      - https://www.eldiario.es/rss/politica/
+      - https://www.eldiario.es/rss/economia/
+      - https://www.eldiario.es/rss/
+  - id: abc
+    name: ABC
+    country: ES
+    language: es
+    kind: newspaper
+    feeds:
+      - https://www.abc.es/rss/2.0/espana/
+      - https://www.abc.es/rss/2.0/economia/
+      - https://www.abc.es/rss/2.0/portada/
+  - id: la-vanguardia
+    name: La Vanguardia
+    country: ES
+    language: es
+    kind: newspaper
+    feeds:
+      - https://www.lavanguardia.com/rss/politica.xml
+      - https://www.lavanguardia.com/rss/economia.xml
+      - https://www.lavanguardia.com/rss/home.xml
+  # ── Italy ────────────────────────────────────────────────────────────────────────
+  - id: ansa
+    name: ANSA
+    country: IT
+    language: it
+    kind: news_agency
+    feeds:
+      - https://www.ansa.it/sito/notizie/politica/politica_rss.xml
+      - https://www.ansa.it/sito/notizie/economia/economia_rss.xml
+      - https://www.ansa.it/sito/ansait_rss.xml
+  - id: repubblica
+    name: la Repubblica
+    country: IT
+    language: it
+    kind: newspaper
+    feeds:
+      - https://www.repubblica.it/rss/politica/rss2.0.xml
+      - https://www.repubblica.it/rss/economia/rss2.0.xml
+      - https://www.repubblica.it/rss/homepage/rss2.0.xml
+  - id: corriere
+    name: Corriere della Sera
+    country: IT
+    language: it
+    kind: newspaper
+    feeds:
+      # Its RSS feeds stopped updating in 2024; these are its Google News sitemaps.
+      - https://www.corriere.it/dynamic-sitemap/sitemap-last-100/Interni.xml
+      - https://www.corriere.it/dynamic-sitemap/sitemap-last-100/Economia.xml
+  - id: il-fatto
+    name: Il Fatto Quotidiano
+    country: IT
+    language: it
+    kind: newspaper
+    feeds:
+      - https://www.ilfattoquotidiano.it/politica-palazzo/feed/
+      - https://www.ilfattoquotidiano.it/economia-lobby/feed/
+      - https://www.ilfattoquotidiano.it/feed/
+  # ── Poland ───────────────────────────────────────────────────────────────────────
+  - id: tvn24
+    name: TVN24
+    country: PL
+    language: pl
+    kind: broadcaster
+    feeds:
+      - https://tvn24.pl/polska.xml
+      - https://tvn24.pl/biznes.xml
+      - https://tvn24.pl/najnowsze.xml
+  - id: rzeczpospolita
+    name: Rzeczpospolita
+    country: PL
+    language: pl
+    kind: newspaper
+    feeds:
+      - https://www.rp.pl/rss/1019
+      - https://www.rp.pl/rss_main
+  - id: wyborcza
+    name: Gazeta Wyborcza
+    country: PL
+    language: pl
+    kind: newspaper
+    feeds:
+      - https://wyborcza.pl/pub/rss/najnowsze_wyborcza.xml
+  # ── Belgium / EU ─────────────────────────────────────────────────────────────────
+  - id: politico-eu
+    name: Politico Europe
+    country: BE
+    language: en
+    kind: digital
+    feeds:
+      - https://www.politico.eu/section/politics/feed/
+      - https://www.politico.eu/feed/

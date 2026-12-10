@@ -38,6 +38,8 @@ One JSON object per line, UTF-8. Blank lines are skipped.
 ```
 
 Gold labels use the same scale and sign as the scorer for that axis (see `docs/rubrics/`).
+How to turn a reading of an article into a label: [eval-annotation-guide.md](eval-annotation-guide.md).
+A model-labelled (silver) set in this format lives in [`data/eval/`](../data/eval/README.md).
 A row that is malformed, uses an unknown axis or has a label outside [-1, 1] stops the run
 with the file and line number.
 
