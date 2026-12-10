@@ -68,8 +68,10 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
   );
   const eventList = events.data?.pages.flatMap((page) => page.items) ?? [];
   // Titles of picked events, kept so a chip keeps its title when the list moves on.
-  const [eventTitles, setEventTitles] = useState<Record<string, string>>({});
-  const eventTitle = (event: EventSummary) => event.title ?? t('filters.untitledEvent');
+  // Untranslated (null when untitled) so the placeholder follows the UI language.
+  const [eventTitles, setEventTitles] = useState<Record<string, string | null>>({});
+  const eventTitle = (event: Pick<EventSummary, 'title'>) =>
+    event.title ?? t('filters.untitledEvent');
   const locale = i18n.language;
   const web = Platform.OS === 'web';
 
@@ -88,7 +90,10 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
         return languageName(chip.value, locale);
       case 'event': {
         const event = eventList.find((e) => e.id === chip.value);
-        return event ? eventTitle(event) : (eventTitles[chip.value] ?? t('filters.event'));
+        if (event) return eventTitle(event);
+        return chip.value in eventTitles
+          ? eventTitle({ title: eventTitles[chip.value] ?? null })
+          : t('filters.event');
       }
       case 'from':
         return t('filters.since', { date: date(chip.value) });
@@ -275,7 +280,7 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
                     t('filters.eventOption', { title, count: event.articleCount }),
                     filter.eventIds?.includes(event.id) ?? false,
                     () => {
-                      setEventTitles((titles) => ({ ...titles, [event.id]: title }));
+                      setEventTitles((titles) => ({ ...titles, [event.id]: event.title }));
                       onChange(toggleValue(filter, 'eventIds', event.id));
                     },
                     undefined,
