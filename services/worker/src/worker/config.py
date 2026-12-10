@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     #: USD per million tokens, only used to log the cost of each LLM call.
     llm_input_usd_per_mtok: float = Field(default=0.10, ge=0)
     llm_output_usd_per_mtok: float = Field(default=0.50, ge=0)
+    #: Most USD spent on LLM calls per UTC day (summed from the logged cost). Empty = no cap.
+    llm_daily_budget_usd: float | None = Field(default=None, ge=0)
+
+    @field_validator("llm_daily_budget_usd", mode="before")
+    @classmethod
+    def _empty_is_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 #: The repository root in a source checkout (services/worker/src/worker/config.py).

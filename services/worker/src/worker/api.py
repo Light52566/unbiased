@@ -4,18 +4,21 @@
 stored articles it gets no source prior: the snippet has no known outlet. The language is
 detected from the text (the caller's `language` is only a fallback), and each score comes
 with a band that is wider for low confidence and for short text. With no
-`ANTHROPIC_API_KEY` configured the endpoint answers 503.
+`ANTHROPIC_API_KEY` configured the endpoint answers 503, and so it does (with detail code
+`llm_budget_exhausted`) once LLM_DAILY_BUDGET_USD is spent for the current UTC day.
 """
 
 import asyncio
 import re
 from functools import lru_cache
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
+from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
 from worker import __version__
+from worker.budget import BudgetExhausted, PostgresSpendLedger, daily_budget
 from worker.config import get_settings
 from worker.extract import detect_language
 from worker.llm_scorer import LLMRubricScorer, LLMScoreError, build_llm_scorer
@@ -78,15 +81,26 @@ def health() -> Health:
 
 
 @lru_cache
+def _spend_pool() -> AsyncConnectionPool[Any]:
+    """Pool for the shared `llm_spend` ledger, opened on first use."""
+    return AsyncConnectionPool(get_settings().database_url, min_size=1, max_size=4, open=False)
+
+
+@lru_cache
 def _configured_scorer() -> LLMRubricScorer:
     # No response cache: snippets are arbitrary user text and should not pile up in memory.
-    return build_llm_scorer()
+    # Same daily budget as the score_articles job, read from the same ledger.
+    budget = daily_budget(get_settings(), PostgresSpendLedger(_spend_pool()))
+    return build_llm_scorer(budget=budget)
 
 
-def get_scorer() -> LLMRubricScorer | None:
+async def get_scorer() -> LLMRubricScorer | None:
     """The LLM scorer, or None when no ANTHROPIC_API_KEY is configured."""
-    if not get_settings().anthropic_api_key:
+    settings = get_settings()
+    if not settings.anthropic_api_key:
         return None
+    if settings.llm_daily_budget_usd is not None:
+        await _spend_pool().open()  # a no-op once open
     return _configured_scorer()
 
 
@@ -119,7 +133,10 @@ def _axis_score(result: ScoreResult, words: int) -> AxisScore:
     "/score",
     responses={
         502: {"description": "The model gave no usable answer"},
-        503: {"description": "No LLM API key"},
+        503: {
+            "description": "No LLM API key, or today's LLM budget is spent "
+            "(detail.code `llm_budget_exhausted`)"
+        },
     },
 )
 async def score(
@@ -143,6 +160,9 @@ async def score(
         )
     except LLMScoreError as e:
         raise HTTPException(502, "The scorer gave no usable answer; try again") from e
+    except BudgetExhausted as e:
+        detail = {"code": e.code, "message": "Today's LLM scoring budget is spent; try tomorrow"}
+        raise HTTPException(503, detail) from e
     return ScoreResponse(
         language=language,
         country=country,

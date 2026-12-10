@@ -8,6 +8,8 @@ evidence span satisfies `quote == text[start:end]`.
 `version` folds in the model, every rubric and every country's `CountryAnchors.digest`, so
 changing any of them yields a new `scorer_version` and never overwrites old scores. Responses
 are cached by a hash of the input plus `version`; each API call logs its tokens and cost.
+With a `DailyBudget`, each API call first checks the day's budget (raising `BudgetExhausted`
+once it is spent) and then adds its cost to the day's total; cache hits are free.
 """
 
 import hashlib
@@ -20,6 +22,7 @@ from anthropic import AsyncAnthropic
 from pydantic import BaseModel, Field, ValidationError
 
 from worker.anchors import ANCHORS_DIR, CountryAnchors, load_anchors, render_anchors
+from worker.budget import DailyBudget
 from worker.config import Settings, data_dir, get_settings
 from worker.scoring import AXIS_IDS, AxisId, EvidenceSpan, ScoreResult
 
@@ -117,8 +120,10 @@ class LLMRubricScorer:
         cache: ResponseCache | None = None,
         rubrics_dir: Path = RUBRICS_DIR,
         anchors_dir: Path = ANCHORS_DIR,
+        budget: DailyBudget | None = None,
     ) -> None:
         self._client = client
+        self._budget = budget
         self._model = model
         self._pricing = pricing
         self._cache = cache
@@ -171,6 +176,8 @@ class LLMRubricScorer:
                 country,
                 country.lower(),
             )
+        if self._budget is not None:
+            await self._budget.check()
         user = (
             f"{render_anchors(anchors, country, axis)}\n\n"
             f"Article language: {language}\nArticle country: {country}\n\n"
@@ -187,6 +194,7 @@ class LLMRubricScorer:
             },
         )
         usage = response.usage
+        cost = self._pricing.cost(usage.input_tokens, usage.output_tokens)
         log.info(
             "llm-rubric call model=%s axis=%s country=%s language=%s "
             "input_tokens=%d output_tokens=%d cost_usd=%.6f",
@@ -196,8 +204,10 @@ class LLMRubricScorer:
             language,
             usage.input_tokens,
             usage.output_tokens,
-            self._pricing.cost(usage.input_tokens, usage.output_tokens),
+            cost,
         )
+        if self._budget is not None:
+            await self._budget.record(cost)
         if response.stop_reason in ("refusal", "max_tokens"):
             raise LLMScoreError(f"{self.version} on {axis}: stop_reason {response.stop_reason}")
         return "".join(block.text for block in response.content if block.type == "text")
@@ -226,9 +236,13 @@ def _locate(text: str, quotes: list[str]) -> tuple[EvidenceSpan, ...]:
 
 
 def build_llm_scorer(
-    settings: Settings | None = None, cache: ResponseCache | None = None
+    settings: Settings | None = None,
+    cache: ResponseCache | None = None,
+    budget: DailyBudget | None = None,
 ) -> LLMRubricScorer:
     """The scorer configured from env vars; the client reads ANTHROPIC_API_KEY."""
     s = settings or get_settings()
     pricing = Pricing(s.llm_input_usd_per_mtok, s.llm_output_usd_per_mtok)
-    return LLMRubricScorer(AsyncAnthropic(), model=s.llm_model, pricing=pricing, cache=cache)
+    return LLMRubricScorer(
+        AsyncAnthropic(), model=s.llm_model, pricing=pricing, cache=cache, budget=budget
+    )

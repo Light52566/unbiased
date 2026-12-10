@@ -6,7 +6,8 @@ component `scorer_version` plus one blended row whose version names the componen
 Rows are only ever inserted, never updated, so re-running or changing a scorer adds new
 versions next to the old ones.
 
-An axis whose text scorer fails is left unblended and retried on a later run.
+An axis whose text scorer fails is left unblended and retried on a later run. Once the
+day's LLM budget is spent (`worker.budget`) the remaining axes are left pending too.
 """
 
 import asyncio
@@ -17,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from worker.blend import blend, blend_version
+from worker.budget import BudgetExhausted
 from worker.prior import SourceContext, SourcePriorScorer
 from worker.scoring import AXIS_IDS, AxisId, ScoreResult, ScorerRegistry, check_score
 
@@ -74,6 +76,8 @@ class ScoreRunResult:
     scored: int = 0
     #: (article, axis) pairs left for a later run because a scorer failed.
     failed: int = 0
+    #: (article, axis) pairs left for the next UTC day because the LLM budget is spent.
+    over_budget: int = 0
 
 
 def blend_versions(prior: SourcePriorScorer, registry: ScorerRegistry) -> dict[AxisId, str]:
@@ -95,6 +99,7 @@ async def score_pending(
     versions = blend_versions(prior, registry)
     articles = await store.pending_scores(versions, fetched_after=now - SCORE_WINDOW, limit=limit)
     gate = asyncio.Semaphore(concurrency)
+    over_budget: set[tuple[str, AxisId]] = set()
 
     async def run(article: PendingArticle, axis: AxisId) -> list[ScoreResult] | None:
         text = score_text(article)
@@ -107,6 +112,10 @@ async def score_pending(
                         text, language=article.language, country=article.country, axis=axis
                     )
                 check_score(r, text=text, axis=axis, scorer_version=scorer.version)
+            except BudgetExhausted:
+                # Left pending; scored on the next UTC day (pending_scores is newest first).
+                over_budget.add((article.id, axis))
+                return None
             except Exception:
                 log.exception("scoring article %s on %s with %s failed", article.id, axis,
                               scorer.version)  # fmt: skip
@@ -135,4 +144,9 @@ async def score_pending(
     for article_id, rows in by_article.items():
         await store.save_scores(article_id, rows)
     scored = sum(rows is not None for rows in outcomes)
-    return ScoreRunResult(articles=len(articles), scored=scored, failed=len(jobs) - scored)
+    return ScoreRunResult(
+        articles=len(articles),
+        scored=scored,
+        failed=len(jobs) - scored - len(over_budget),
+        over_budget=len(over_budget),
+    )

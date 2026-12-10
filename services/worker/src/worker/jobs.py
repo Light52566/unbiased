@@ -17,6 +17,7 @@ from arq.connections import RedisSettings
 from arq.cron import CronJob, cron
 from psycopg_pool import AsyncConnectionPool
 
+from worker.budget import MemorySpendLedger, PostgresSpendLedger, SpendLedger, daily_budget
 from worker.config import Settings, get_settings
 from worker.embed import BgeM3Embedder, Embedder, EmbedResult, embed_pending
 from worker.extract import Extractor, ExtractStatus, PageFetchError
@@ -136,11 +137,13 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
     return asdict(result)
 
 
-def build_scorers(settings: Settings) -> ScorerRegistry:
-    """Text scorers to run: the LLM rubric scorer only when an API key is set."""
+def build_scorers(settings: Settings, ledger: SpendLedger | None = None) -> ScorerRegistry:
+    """Text scorers to run: the LLM rubric scorer only when an API key is set, capped
+    by LLM_DAILY_BUDGET_USD when set (spend kept in `ledger`)."""
     registry = ScorerRegistry()
     if settings.anthropic_api_key:
-        registry.enable(build_llm_scorer(settings, cache=MemoryCache()))
+        budget = daily_budget(settings, ledger or MemorySpendLedger())
+        registry.enable(build_llm_scorer(settings, cache=MemoryCache(), budget=budget))
     else:
         log.warning("ANTHROPIC_API_KEY not set; scoring with the source prior only")
     return registry
@@ -187,7 +190,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     else:
         log.warning("sentence-transformers missing (uv group `embed`); articles stay unembedded")
     # One registry for the life of the worker keeps the LLM response cache warm.
-    ctx["scorers"] = build_scorers(settings)
+    ctx["scorers"] = build_scorers(settings, PostgresSpendLedger(pool))
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
