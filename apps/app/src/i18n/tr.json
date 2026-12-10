@@ -142,6 +142,7 @@
     "lastDays_other": "Son {{count}} gün",
     "clear": "Tümünü temizle",
     "done": "Tamam",
+    "close": "Filtreleri kapat",
     "remove": "Filtreyi kaldır: {{label}}",
     "since": "{{date}} tarihinden beri",
     "until": "{{date}} tarihine kadar",
