@@ -10,47 +10,47 @@ sources:
   - 0
   - 10
 parties:
-- name: CDU
+- name: "Christlich Demokratische Union Deutschlands"
   abbrev: CDU
   economic: 6.5789475
   social: 6.5555553
   source: ches-2024
-- name: SPD
+- name: "Sozialdemokratische Partei Deutschlands"
   abbrev: SPD
   economic: 3.4736843
   social: 3.6111112
   source: ches-2024
-- name: FDP
+- name: "Freie Demokratische Partei"
   abbrev: FDP
   economic: 7.5789475
   social: 3.2222223
   source: ches-2024
-- name: Grunen
+- name: "Bündnis 90/Die Grünen"
   abbrev: Grunen
   economic: 3.3684211
   social: 1.6111112
   source: ches-2024
-- name: DL
+- name: "Die Linke"
   abbrev: DL
   economic: 1.3684211
   social: 2.2941177
   source: ches-2024
-- name: CSU
+- name: "Christlich-Soziale Union in Bayern"
   abbrev: CSU
   economic: 6.7692308
   social: 7.5384617
   source: ches-2024
-- name: AfD
+- name: "Alternative für Deutschland"
   abbrev: AfD
   economic: 7.6315789
   social: 9.3888893
   source: ches-2024
-- name: BSW
+- name: "Bündnis Sahra Wagenknecht – Vernunft und Gerechtigkeit"
   abbrev: BSW
   economic: 2.7777777
   social: 7.0625
   source: ches-2024
-- name: FW
+- name: "Freie Wähler"
   abbrev: FW
   economic: 6.4545455
   social: 6.6999998

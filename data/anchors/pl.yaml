@@ -10,37 +10,37 @@ sources:
   - 0
   - 10
 parties:
-- name: Nowa Lewica
+- name: "Nowa Lewica"
   abbrev: Nowa Lewica
   economic: 2.3214285
   social: 1.75
   source: ches-2024
-- name: PO
+- name: "Platforma Obywatelska"
   abbrev: PO
   economic: 6.1724138
   social: 3.6551723
   source: ches-2024
-- name: PiS
+- name: "Prawo i Sprawiedliwość"
   abbrev: PiS
   economic: 2.5172415
   social: 8.4482756
   source: ches-2024
-- name: PSL
+- name: "Polskie Stronnictwo Ludowe"
   abbrev: PSL
   economic: 4.1724138
   social: 6.965517
   source: ches-2024
-- name: Konfederacja
+- name: "Konfederacja Wolność i Niepodległość"
   abbrev: Konfederacja
   economic: 8.9642859
   social: 8.4137936
   source: ches-2024
-- name: Razem
+- name: "Partia Razem"
   abbrev: Razem
   economic: .85185188
   social: 1
   source: ches-2024
-- name: Polska 2050
+- name: "Polska 2050 Szymona Hołowni"
   abbrev: Polska 2050
   economic: 6.3214288
   social: 4.8928571
