@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { createApp } from './app.js';
-import { makeGetArticle } from './articles.js';
+import { FEED_PEER_LIMIT_DEFAULT, makeGetArticle } from './articles.js';
 import { makeListAxes } from './axes.js';
 import { parseCorsOrigins } from './cors.js';
 import { connect, makeDbCheck } from './db.js';
@@ -14,7 +14,11 @@ const app = createApp({
   version: resolveVersion(),
   checkDb: makeDbCheck(sql),
   listFeed: sql ? makeListFeed(sql) : undefined,
-  getArticle: sql ? makeGetArticle(sql) : undefined,
+  getArticle: sql
+    ? makeGetArticle(sql, {
+        feedPeerLimit: envInt(process.env.FEED_PEER_LIMIT, FEED_PEER_LIMIT_DEFAULT),
+      })
+    : undefined,
   listAxes: sql ? makeListAxes(sql) : undefined,
   sources: sql ? createPgSourceStore(sql) : undefined,
   discoveryDeadlineMs: envInt(process.env.SOURCES_DISCOVERY_TIMEOUT_MS, 10_000),

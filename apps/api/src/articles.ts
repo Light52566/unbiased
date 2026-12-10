@@ -39,6 +39,14 @@ export const ArticleDetailSchema = SharedArticleDetailSchema.openapi('ArticleDet
 /** Days of the same source's articles, up to this one, that make the outlet peer set. */
 export const OUTLET_WINDOW_DAYS = 90;
 
+/** Default cap on the feed peer set: the newest this many articles matching the filter. */
+export const FEED_PEER_LIMIT_DEFAULT = 500;
+
+export interface GetArticleOptions {
+  /** Newest articles by published_at, other than this one, that make the feed peer set. */
+  feedPeerLimit?: number;
+}
+
 interface ArticleRow {
   id: string;
   source_id: string;
@@ -77,7 +85,13 @@ function readBlends(sql: Sql, id: string) {
 }
 
 /** Peer scores on the same axis and scorer version as `blends`, excluding the article itself. */
-function readPeers(sql: Sql, id: string, blends: readonly BlendRow[], feed?: FeedFilter) {
+function readPeers(
+  sql: Sql,
+  id: string,
+  blends: readonly BlendRow[],
+  feed: FeedFilter | undefined,
+  feedPeerLimit: number,
+) {
   const sets = [
     sql`select 'event'::text, other.article_id
       from event_articles mine join event_articles other on other.event_id = mine.event_id
@@ -89,7 +103,11 @@ function readPeers(sql: Sql, id: string, blends: readonly BlendRow[], feed?: Fee
   ];
   const conditions = feed ? feedConditions(sql, feed) : [];
   if (conditions.length > 0) {
-    sets.push(sql`select 'feed'::text, a.id from articles a where ${sql` and `.join(conditions)}`);
+    // Capped so a broad filter (one country, all time) does not join every article's scores.
+    sets.push(sql`(select 'feed'::text, a.id from articles a
+      where a.id <> ${id}::uuid and ${sql` and `.join(conditions)}
+      order by a.published_at desc, a.id desc
+      limit ${feedPeerLimit})`);
   }
   // distinct: an article in two of this article's events still counts once.
   return sql<PeerRow[]>`
@@ -107,9 +125,14 @@ function readPeers(sql: Sql, id: string, blends: readonly BlendRow[], feed?: Fee
 }
 
 /** One entry per axis: the global score, its band and the three relative values, or nulls. */
-async function readScores(sql: Sql, id: string, feed?: FeedFilter): Promise<ArticleAxisScore[]> {
+async function readScores(
+  sql: Sql,
+  id: string,
+  feed: FeedFilter | undefined,
+  feedPeerLimit: number,
+): Promise<ArticleAxisScore[]> {
   const blends = await readBlends(sql, id);
-  const peers = blends.length > 0 ? await readPeers(sql, id, blends, feed) : [];
+  const peers = blends.length > 0 ? await readPeers(sql, id, blends, feed, feedPeerLimit) : [];
   return AXIS_IDS.map((axis) => {
     const blend = blends.find((b) => b.axis_id === axis);
     if (!blend) {
@@ -145,7 +168,10 @@ async function readScores(sql: Sql, id: string, feed?: FeedFilter): Promise<Arti
 }
 
 /** Article lookup backed by Postgres. */
-export function makeGetArticle(sql: Sql): GetArticle {
+export function makeGetArticle(
+  sql: Sql,
+  { feedPeerLimit = FEED_PEER_LIMIT_DEFAULT }: GetArticleOptions = {},
+): GetArticle {
   return async (id, feed) => {
     const [row] = await sql<ArticleRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
@@ -165,7 +191,7 @@ export function makeGetArticle(sql: Sql): GetArticle {
       country: row.country,
       publishedAt: row.published_at.toISOString(),
       source: { id: row.source_id, name: row.source_name, url: row.source_url },
-      scores: await readScores(sql, id, feed),
+      scores: await readScores(sql, id, feed, feedPeerLimit),
     };
   };
 }

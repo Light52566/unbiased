@@ -91,6 +91,27 @@ describe('createApiClient().getArticle', () => {
     assert.deepEqual(urls, [`https://example.org/api/articles/${ARTICLE.id}`]);
   });
 
+  test('sends the feed filter as the same query params as /feed', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(ARTICLE));
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await client.getArticle(ARTICLE.id, {
+      filter: {
+        sourceIds: [ARTICLE.sourceId],
+        countries: ['TR', 'DE'],
+        languages: ['tr'],
+        dateRange: { from: '2026-12-01T00:00:00Z', to: '2026-12-08T00:00:00+03:00' },
+      },
+    });
+    await client.getArticle(ARTICLE.id, { filter: {} });
+    assert.deepEqual(urls, [
+      `http://localhost:3000/articles/${ARTICLE.id}?sourceIds=${ARTICLE.sourceId}` +
+        '&countries=TR%2CDE&languages=tr&from=2026-12-01T00%3A00%3A00Z' +
+        '&to=2026-12-08T00%3A00%3A00%2B03%3A00',
+      `http://localhost:3000/articles/${ARTICLE.id}`,
+    ]);
+  });
+
   test('encodes the id into one path segment', async () => {
     const { urls, fetchFn } = recordingFetch(() => Response.json(ARTICLE));
     const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });

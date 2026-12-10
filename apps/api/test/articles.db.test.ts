@@ -178,6 +178,50 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
     });
   });
 
+  it('compares with only the newest feedPeerLimit articles matching the filter', async () => {
+    // US articles up to 1 December: b (1 Dec, 0.75) and h (25 Nov, 0.5). A cap of 1 keeps b.
+    const capped = createApp({
+      version: 'test',
+      checkDb: async () => 'ok',
+      getArticle: makeGetArticle(sql, { feedPeerLimit: 1 }),
+    });
+    const query = `sourceIds=${ids.us}&to=2026-12-01T23:59:59Z`;
+
+    const all = ArticleDetailSchema.parse(
+      await (await app.request(`/articles/${ids.a}?${query}`)).json(),
+    );
+    expect(all.scores[0]!.relative.feed).toMatchObject({ median: 0.625, peerCount: 2 });
+
+    const res = await capped.request(`/articles/${ids.a}?${query}`);
+    expect(res.status).toBe(200);
+    const { scores } = ArticleDetailSchema.parse(await res.json());
+    expect(scores[0]!.relative.feed).toEqual({
+      relative: -0.5,
+      median: 0.75,
+      percentile: 0,
+      label: 'much_lower',
+      peerCount: 1,
+    });
+    // The cap applies to the feed only: event and outlet peers are unchanged.
+    expect(scores[0]!.relative.event).toMatchObject({ peerCount: 2 });
+    expect(scores[0]!.relative.outlet).toMatchObject({ peerCount: 2 });
+  });
+
+  it('does not count the article itself towards the feed cap', async () => {
+    // Turkish articles from November up to a (1 Dec 10:00 +03), newest first: a itself,
+    // plain (unscored), c (-0.25). A cap of 2 peers is plain and c, not a and plain.
+    const capped = createApp({
+      version: 'test',
+      checkDb: async () => 'ok',
+      getArticle: makeGetArticle(sql, { feedPeerLimit: 2 }),
+    });
+    const res = await capped.request(
+      `/articles/${ids.a}?sourceIds=${ids.tr}&from=2026-11-01T00:00:00Z&to=2026-12-01T07:00:00Z`,
+    );
+    const { scores } = ArticleDetailSchema.parse(await res.json());
+    expect(scores[0]!.relative.feed).toMatchObject({ median: -0.25, peerCount: 1 });
+  });
+
   it('returns a null feed comparison when no feed filter is given', async () => {
     const res = await app.request(`/articles/${ids.a}`);
     const { scores } = ArticleDetailSchema.parse(await res.json());
