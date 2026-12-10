@@ -35,6 +35,10 @@ HISTORY_CONFIDENCE = 0.4
 OPINION_WEIGHT = 0.5
 
 #: Known rater labels (lower case) mapped to a position on the axis the rating names.
+#: The values are hand-picked, not fitted. Changing any of them changes the prior's
+#: output, so it requires a `SourcePriorScorer.version` (`scorer_version`) bump.
+#: "least biased" / "center" map to 0.0 but keep `RATING_CONFIDENCE`: a rated centrist
+#: outlet is a confident 0, unlike the neutral prior (score 0, confidence 0).
 LABEL_SCORES: Mapping[str, Mapping[str, float]] = {
     "media bias/fact check": {
         "extreme left": -1.0,
@@ -95,6 +99,11 @@ def rating_score(rating: PriorRating) -> float | None:
     return labels.get(rating.label.strip().lower())
 
 
+def _require_aware(value: datetime, name: str) -> None:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{name} must be timezone-aware (UTC), got naive {value.isoformat()}")
+
+
 class SourcePriorScorer:
     version = "source-prior@1.0.0"
     axes: frozenset[AxisId] = frozenset(AXIS_IDS)
@@ -107,9 +116,16 @@ class SourcePriorScorer:
         article_kind: ArticleKind,
         now: datetime,
     ) -> ScoreResult:
-        """Prior for an article of `article_kind` from `source` on `axis`, as of `now`."""
+        """Prior for an article of `article_kind` from `source` on `axis`, as of `now`.
+
+        `now` and every `CalibratedScore.published_at` must be timezone-aware (UTC);
+        a naive datetime raises `ValueError` rather than a naive/aware `TypeError`.
+        """
         if axis not in self.axes:
             raise ValueError(f"{self.version} does not score {axis!r}")
+        _require_aware(now, "now")
+        for recent in source.recent_scores:
+            _require_aware(recent.published_at, "CalibratedScore.published_at")
         if article_kind == "wire" or source.kind == "news_agency":
             return self._result(axis, 0.0, 0.0)
 

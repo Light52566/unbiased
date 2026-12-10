@@ -147,6 +147,33 @@ def test_news_agency_source_gets_no_prior() -> None:
     assert (result.score, result.confidence) == (0.0, 0.0)
 
 
+@pytest.mark.parametrize(
+    ("rater", "label"), [("Media Bias/Fact Check", "Least Biased"), ("AllSides", "Center")]
+)
+def test_center_rating_is_a_confident_zero_unlike_neutral_prior(rater: str, label: str) -> None:
+    source = SourceContext(
+        country="TR", language="tr", prior_ratings=(PriorRating(rater, label, "economic"),)
+    )
+    result = prior(source)
+    assert (result.score, result.confidence) == (0.0, RATING_CONFIDENCE)
+
+
+def test_rejects_naive_now() -> None:
+    with pytest.raises(ValueError, match="now must be timezone-aware"):
+        scorer.prior(RATED_US, axis="economic", article_kind="news", now=NOW.replace(tzinfo=None))
+
+
+def test_rejects_naive_published_at() -> None:
+    naive = NOW.replace(tzinfo=None) - timedelta(days=1)
+    source = SourceContext(
+        country="TR",
+        language="tr",
+        recent_scores=[CalibratedScore("economic", 0.5, naive)] * MIN_HISTORY,
+    )
+    with pytest.raises(ValueError, match="published_at must be timezone-aware"):
+        scorer.prior(source, axis="economic", article_kind="news", now=NOW)
+
+
 def test_rejects_unsupported_axis() -> None:
     with pytest.raises(ValueError, match="does not score"):
         scorer.prior(RATED_US, axis="not_an_axis", article_kind="news", now=NOW)  # type: ignore[arg-type]
