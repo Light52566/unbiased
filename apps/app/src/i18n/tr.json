@@ -52,7 +52,34 @@
     "error": "Haber yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
     "retry": "Tekrar dene",
     "readOn": "{{source}} sitesinde oku",
-    "readHint": "Orijinal haberi tarayıcınızda açar"
+    "readHint": "Orijinal haberi tarayıcınızda açar",
+    "scores": {
+      "title": "Yanlılık",
+      "empty": "Bu haber henüz puanlanmadı. Yanlılık puanları haber incelendikten sonra görünür.",
+      "noAxes": "Tüm yanlılık eksenlerini kapattınız. Ayarlar'dan bazılarını açın.",
+      "noScore": "Bu eksende henüz puan yok.",
+      "noPeers": "Bu eksende karşılaştırılacak başka haber henüz yok.",
+      "uncalibratedNote": "Kalibre edilmemiş puanlar bu ülke ve dil için henüz etiketli haberlerle doğrulanmadı. Bunları kaba tahmin olarak değerlendirin.",
+      "scale": "Ölçek",
+      "scales": {
+        "global": "Küresel",
+        "event": "Bu olaya göre",
+        "feed": "Akışınıza göre",
+        "outlet": "Bu kaynağa göre"
+      },
+      "labels": {
+        "much_lower_one": "{{count}} başka habere göre belirgin şekilde {{pole}} yönünde",
+        "much_lower_other": "{{count}} başka habere göre belirgin şekilde {{pole}} yönünde",
+        "lower_one": "{{count}} başka habere göre biraz {{pole}} yönünde",
+        "lower_other": "{{count}} başka habere göre biraz {{pole}} yönünde",
+        "similar_one": "{{count}} başka haberle benzer",
+        "similar_other": "{{count}} başka haberin ortasına yakın",
+        "higher_one": "{{count}} başka habere göre biraz {{pole}} yönünde",
+        "higher_other": "{{count}} başka habere göre biraz {{pole}} yönünde",
+        "much_higher_one": "{{count}} başka habere göre belirgin şekilde {{pole}} yönünde",
+        "much_higher_other": "{{count}} başka habere göre belirgin şekilde {{pole}} yönünde"
+      }
+    }
   },
   "placeholder": {
     "events": "Aynı olayın farklı kaynaklardaki haberleri burada yan yana görünecek.",

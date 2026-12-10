@@ -52,7 +52,34 @@
     "error": "Couldn't load this story. Check your connection and try again.",
     "retry": "Try again",
     "readOn": "Read on {{source}}",
-    "readHint": "Opens the original article in your browser"
+    "readHint": "Opens the original article in your browser",
+    "scores": {
+      "title": "Bias",
+      "empty": "This story hasn't been scored yet. Bias scores appear once it has been analysed.",
+      "noAxes": "You've switched off every bias axis. Turn some on in Settings.",
+      "noScore": "No score on this axis yet.",
+      "noPeers": "No other articles to compare with on this axis yet.",
+      "uncalibratedNote": "Uncalibrated scores haven't been checked against labelled articles for this country and language yet. Treat them as rough estimates.",
+      "scale": "Scale",
+      "scales": {
+        "global": "Global",
+        "event": "Vs. this event",
+        "feed": "Vs. your feed",
+        "outlet": "Vs. this outlet"
+      },
+      "labels": {
+        "much_lower_one": "Well toward {{pole}} compared with {{count}} other article",
+        "much_lower_other": "Well toward {{pole}} compared with {{count}} other articles",
+        "lower_one": "Somewhat toward {{pole}} compared with {{count}} other article",
+        "lower_other": "Somewhat toward {{pole}} compared with {{count}} other articles",
+        "similar_one": "Close to {{count}} other article",
+        "similar_other": "Close to the middle of {{count}} other articles",
+        "higher_one": "Somewhat toward {{pole}} compared with {{count}} other article",
+        "higher_other": "Somewhat toward {{pole}} compared with {{count}} other articles",
+        "much_higher_one": "Well toward {{pole}} compared with {{count}} other article",
+        "much_higher_other": "Well toward {{pole}} compared with {{count}} other articles"
+      }
+    }
   },
   "placeholder": {
     "events": "Coverage of the same event, side by side, will appear here.",
