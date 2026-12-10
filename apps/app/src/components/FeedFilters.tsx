@@ -1,16 +1,24 @@
-import type { Filter, Source } from '@unbiased/shared';
+import type { Axis, Filter, Source } from '@unbiased/shared';
 import { localize } from '@unbiased/ui';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useAxes } from '@/axes/useAxisPrefs';
-import { filterChips, removeChip, toggleValue, type FilterChip } from '@/feed/urlFilter';
+import {
+  filterChips,
+  removeChip,
+  setAxisBound,
+  toggleValue,
+  type FilterChip,
+} from '@/feed/urlFilter';
 import { countryName } from '@/sources/region';
 import { useTheme } from '@/theme/useTheme';
 
 const DAY = 24 * 60 * 60 * 1000;
 const DATE_PRESETS = [1, 7, 30];
+/** Inner bounds offered on each axis; the poles (-1, +1) are the open ends. */
+const AXIS_STEPS = [-0.6, -0.3, 0, 0.3, 0.6];
 
 function languageName(code: string, locale: string) {
   try {
@@ -37,8 +45,8 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const [open, setOpen] = useState(false);
-  // Axis names (GET /axes) label axis-range chips (from a shared link); load them only then.
-  const axes = useAxes({ enabled: filter.axisRanges !== undefined }).data ?? [];
+  // Axes (GET /axes) label the range controls and axis chips; load them only when shown.
+  const axes = useAxes({ enabled: open || filter.axisRanges !== undefined }).data ?? [];
   const locale = i18n.language;
   const web = Platform.OS === 'web';
 
@@ -129,6 +137,44 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
     onChange(range.from || range.to ? { ...rest, dateRange: range } : rest);
   };
 
+  // One control per axis: "Any", then a lower and an upper bound. A pole is an open end.
+  const axisSection = (axis: Axis) => {
+    const name = localize(axis.name, locale);
+    const range = filter.axisRanges?.find((r) => r.axis === axis.id);
+    const bound = (end: 'min' | 'max', value: number | undefined, label: string) =>
+      pill(
+        label,
+        range !== undefined && range[end] === value,
+        () => onChange(setAxisBound(filter, axis.id, end, value)),
+        t('filters.bound', { axis: name, end: t(`filters.${end}`), value: label }),
+      );
+    const steps = (end: 'min' | 'max') =>
+      AXIS_STEPS.map((v) => bound(end, v, v.toLocaleString(locale)));
+    const pole = (text: Axis['negativePole']) =>
+      t('filters.poleEnd', { pole: localize(text, locale) });
+    const row = (end: 'min' | 'max', children: ReactNode[]) => (
+      <View style={[styles.row, { gap: spacing.sm }]}>
+        <Text style={{ color: colors.text, fontSize: fontSize.sm }}>{t(`filters.${end}`)}</Text>
+        {children}
+      </View>
+    );
+    return (
+      <View key={axis.id} style={{ gap: spacing.sm }}>
+        <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>{name}</Text>
+        <View style={styles.row}>
+          {pill(
+            t('filters.anyPosition'),
+            range === undefined,
+            () => onChange(removeChip(filter, { kind: 'axis', value: axis.id })),
+            t('filters.anyOn', { axis: name }),
+          )}
+        </View>
+        {row('min', [bound('min', undefined, pole(axis.negativePole)), ...steps('min')])}
+        {row('max', [...steps('max'), bound('max', undefined, pole(axis.positivePole))])}
+      </View>
+    );
+  };
+
   const chips = filterChips(filter);
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>
@@ -189,6 +235,7 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
                   ),
                 ),
               ])}
+              {axes.map(axisSection)}
             </ScrollView>
             <View style={[styles.row, { gap: spacing.sm }]}>
               {pill(t('filters.clear'), undefined, () => onChange({}))}
