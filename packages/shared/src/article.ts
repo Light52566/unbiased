@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { CountryCodeSchema, LanguageTagSchema, TimestampSchema } from './common.ts';
+import { ArticleAxisScoreSchema } from './score.ts';
 import { SourceSchema } from './source.ts';
 
 export const ArticleSchema = z.object({
@@ -17,9 +18,11 @@ export const ArticleSchema = z.object({
 });
 export type Article = z.infer<typeof ArticleSchema>;
 
-/** One article as `GET /articles/{id}` returns it: the article plus its source's name. */
+/** One article as `GET /articles/{id}` returns it: the article, its source and its scores. */
 export const ArticleDetailSchema = ArticleSchema.extend({
   source: SourceSchema.pick({ id: true, name: true, url: true }),
+  /** One entry per axis, in the order of AXIS_IDS (the API always sends every axis). */
+  scores: z.array(ArticleAxisScoreSchema),
 });
 export type ArticleDetail = z.infer<typeof ArticleDetailSchema>;
 

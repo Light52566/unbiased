@@ -1,6 +1,11 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { cors } from 'hono/cors';
-import { ArticleDetailSchema, ArticleParamsSchema, type GetArticle } from './articles.js';
+import {
+  ArticleDetailSchema,
+  ArticleParamsSchema,
+  ArticleQuerySchema,
+  type GetArticle,
+} from './articles.js';
 import { AxisListSchema, type ListAxes } from './axes.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
@@ -133,15 +138,19 @@ const articleRoute = createRoute({
   method: 'get',
   path: '/articles/{id}',
   tags: ['articles'],
-  summary: 'One article with the name of its source',
-  request: { params: ArticleParamsSchema },
+  summary: 'One article with its source and its scores on every axis',
+  description:
+    'Each axis has the global (blended) score, its uncertainty band and the score relative to ' +
+    'three peer sets: the same event, the reader feed (filter params as on GET /feed) and the ' +
+    'same source over the 90 days up to the article. Null when there is no score or no peer.',
+  request: { params: ArticleParamsSchema, query: ArticleQuerySchema },
   responses: {
     200: {
       description: 'The article',
       content: { 'application/json': { schema: ArticleDetailSchema } },
     },
     400: {
-      description: 'The id is not a uuid',
+      description: 'The id is not a uuid, or the feed filter is invalid',
       content: { 'application/json': { schema: ErrorSchema } },
     },
     404: {
@@ -234,10 +243,14 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(articleRoute, async (c) => {
     const { id } = c.req.valid('param');
+    const filter = feedFilterFromParams(c.req.valid('query'));
+    if (!filter.success) {
+      return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
+    }
     if (!deps.getArticle) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
-    const article = await deps.getArticle(id);
+    const article = await deps.getArticle(id, filter.data);
     if (!article) {
       return c.json({ error: 'not_found' as const, message: 'No article has this id' }, 404);
     }

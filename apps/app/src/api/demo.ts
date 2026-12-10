@@ -164,7 +164,7 @@ export function demoArticle(id: string): ArticleDetail | undefined {
   const article = demoArticles.find((a) => a.id === id);
   if (!article) return undefined;
   const { name, url } = DEMO_SOURCES.find((s) => s.id === article.sourceId)!;
-  return { ...article, source: { id: article.sourceId, name, url } };
+  return { ...article, source: { id: article.sourceId, name, url }, scores: [] };
 }
 
 /** Answers GET /sources like the API does: optional country/language, curated first. */

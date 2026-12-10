@@ -18,19 +18,22 @@ const article: ArticleDetail = {
   country: 'TR',
   publishedAt: '2026-12-01T06:00:00.000Z',
   source: { id: SOURCE, name: 'Örnek Haber', url: 'https://ornek.example/' },
+  scores: [],
 };
 
 function recordingApp() {
   const calls: string[] = [];
+  const feeds: unknown[] = [];
   const app = createApp({
     version: 'test',
     checkDb: async () => 'ok',
-    getArticle: async (id) => {
+    getArticle: async (id, feed) => {
       calls.push(id);
+      feeds.push(feed);
       return id === ID ? article : undefined;
     },
   });
-  return { app, calls };
+  return { app, calls, feeds };
 }
 
 describe('GET /articles/{id}', () => {
@@ -52,6 +55,21 @@ describe('GET /articles/{id}', () => {
   it('answers 400 for an id that is not a uuid, without reading', async () => {
     const { app, calls } = recordingApp();
     const res = await app.request('/articles/not-a-uuid');
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'invalid_request' });
+    expect(calls).toEqual([]);
+  });
+
+  it('passes the feed filter params on as the feed peer set', async () => {
+    const { app, feeds } = recordingApp();
+    const res = await app.request(`/articles/${ID}?sourceIds=${SOURCE}&countries=TR`);
+    expect(res.status).toBe(200);
+    expect(feeds).toEqual([{ sourceIds: [SOURCE], countries: ['TR'] }]);
+  });
+
+  it('answers 400 for an invalid feed filter, without reading', async () => {
+    const { app, calls } = recordingApp();
+    const res = await app.request(`/articles/${ID}?sourceIds=not-a-uuid`);
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: 'invalid_request' });
     expect(calls).toEqual([]);

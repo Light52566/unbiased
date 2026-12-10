@@ -30,6 +30,7 @@ const turkish: ArticleDetail = {
     name: 'Örnek Gazete',
     url: 'https://example.com.tr',
   },
+  scores: [],
 };
 
 function json(body: unknown, status = 200): Response {

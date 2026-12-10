@@ -2,30 +2,10 @@
 // on the same axis. Computed at read time; nothing here is stored. Pure, so it can be tested
 // on fixed fixtures without a database.
 
-/**
- * Coarse position of the article among its peers, as an i18n key the app translates.
- * Bands are by percentile: <20 much_lower, <40 lower, 40 to 60 similar, >60 higher, >80 much_higher.
- */
-export const PERCENTILE_LABELS = [
-  'much_lower',
-  'lower',
-  'similar',
-  'higher',
-  'much_higher',
-] as const;
-export type PercentileLabel = (typeof PERCENTILE_LABELS)[number];
+import type { PercentileLabel, RelativeScore } from '@unbiased/shared';
 
-export interface RelativeScore {
-  /** Article score minus the peer median, from -2 to 2. */
-  relative: number;
-  /** Median of the peer scores. */
-  median: number;
-  /** Share of peers below the article, ties counted as half, 0 to 100 (rounded). */
-  percentile: number;
-  label: PercentileLabel;
-  /** How many peers the figures are based on, so the app can hide thin comparisons. */
-  peerCount: number;
-}
+// The labels and the response shape live in @unbiased/shared so the app can use them too.
+export { PERCENTILE_LABELS, type PercentileLabel, type RelativeScore } from '@unbiased/shared';
 
 /** Median of `values`; undefined when empty. Even counts take the mean of the middle two. */
 export function median(values: readonly number[]): number | undefined {

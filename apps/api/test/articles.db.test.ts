@@ -1,19 +1,61 @@
 // GET /articles/{id} against a real Postgres (CI service, or the compose database),
 // migrated by @unbiased/db. Skipped when DATABASE_URL is not set.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import { createApp } from '../src/app.js';
 import { ArticleDetailSchema, makeGetArticle } from '../src/articles.js';
 import { connect, type Sql } from '../src/db.js';
+import { AXIS_IDS, type ArticleAxisScore } from '@unbiased/shared';
 
 const url = process.env.DATABASE_URL;
+
+// The newer blend sorts *before* the older one as a string, so only created_at picks it.
+const NEW = 'blend@1.0.0+000000000000';
+const OLD = 'blend@1.0.0+ffffffffffff';
+
+const noScore = (axis: ArticleAxisScore['axis']): ArticleAxisScore => ({
+  axis,
+  score: null,
+  confidence: null,
+  low: null,
+  high: null,
+  scorerVersion: null,
+  calibrated: null,
+  relative: { event: null, feed: null, outlet: null },
+});
 
 describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
   let sql: Sql;
   let app: ReturnType<typeof createApp>;
   const run = `${process.pid}-${Date.now()}`;
   const base = `https://article-test.example/${run}`;
-  let sourceId = '';
-  let articleId = '';
+  const ids: Record<string, string> = {};
+  let eventId = '';
+
+  async function source(key: string, name: string, country: string, language: string) {
+    const [row] = await sql<{ id: string }[]>`
+      insert into sources (name, url, country, language)
+      values (${name}, ${`${base}/${key}/`}, ${country}, ${language})
+      returning id`;
+    ids[key] = row!.id;
+  }
+
+  async function article(key: string, src: string, title: string, publishedAt: string) {
+    const [s] = await sql<{ country: string; language: string }[]>`
+      select country, language from sources where id = ${ids[src]!}::uuid`;
+    const [row] = await sql<{ id: string }[]>`
+      insert into articles (source_id, url, title, summary, language, country, published_at)
+      values (${ids[src]!}, ${`${base}/${src}/${key}`}, ${title}, null, ${s!.language},
+        ${s!.country}, ${publishedAt})
+      returning id`;
+    ids[key] = row!.id;
+  }
+
+  async function score(key: string, axis: string, version: string, value: number, at: string) {
+    await sql`
+      insert into article_scores (article_id, axis_id, scorer_version, value, confidence, created_at)
+      values (${ids[key]!}, ${axis}, ${version}, ${value}, 0.8, ${at})`;
+  }
 
   beforeAll(async () => {
     sql = connect(url)!;
@@ -22,39 +64,125 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
       checkDb: async () => 'ok',
       getArticle: makeGetArticle(sql),
     });
-    const [source] = await sql<{ id: string }[]>`
-      insert into sources (name, url, country, language)
-      values ('Örnek Haber', ${`${base}/`}, 'TR', 'tr')
-      returning id`;
-    sourceId = source!.id;
-    const [article] = await sql<{ id: string }[]>`
-      insert into articles (source_id, url, title, summary, language, country, published_at)
-      values (${sourceId}, ${`${base}/haber/1`}, 'Merkez Bankası faiz kararını açıkladı',
-        'Kurul politika faizini sabit tuttu.', 'tr', 'TR', '2026-12-01T09:00:00+03:00')
-      returning id`;
-    articleId = article!.id;
+    // Scores reference bias_axes, which the test database may not have seeded yet.
+    for (const id of AXIS_IDS) {
+      const text = sql.json({ en: id, tr: id });
+      await sql`
+        insert into bias_axes (id, name, description, negative_pole, positive_pole)
+        values (${id}, ${text}, ${text}, ${text}, ${text})
+        on conflict (id) do nothing`;
+    }
+    await source('tr', 'Örnek Haber', 'TR', 'tr');
+    await source('us', 'Example Times', 'US', 'en');
+    await article(
+      'plain',
+      'tr',
+      'Merkez Bankası faiz kararını açıkladı',
+      '2026-12-01T09:00:00+03:00',
+    );
+    await article('a', 'tr', 'Asgari ücrete ara zam yok', '2026-12-01T10:00:00+03:00');
+    await article('b', 'us', 'No mid-year minimum wage rise in Türkiye', '2026-12-01T12:00:00Z');
+    await article('c', 'tr', 'Sendikalar zam talebini yineledi', '2026-11-20T10:00:00+03:00');
+    await article('d', 'us', 'Turkish wages stay frozen', '2026-12-02T12:00:00Z');
+    await article('h', 'us', 'Lira slips after rate decision', '2026-11-25T12:00:00Z');
+    await article('i', 'tr', 'Enflasyon beklentileri yükseldi', '2026-10-15T10:00:00+03:00');
+    await article('f', 'tr', 'Yaz dönemi ekonomi özeti', '2026-08-01T10:00:00+03:00');
+    await article('g', 'tr', 'Yeni yıl bütçesi açıklandı', '2026-12-05T10:00:00+03:00');
+
+    const [event] = await sql<{ id: string }[]>`
+      insert into events (title, first_seen_at, last_seen_at)
+      values (${`wage ${run}`}, '2026-11-20T00:00:00Z', '2026-12-02T12:00:00Z') returning id`;
+    eventId = event!.id;
+    for (const key of ['a', 'b', 'c', 'd']) {
+      await sql`insert into event_articles (event_id, article_id) values (${eventId}, ${ids[key]!})`;
+    }
+
+    // a: latest economic blend is NEW at 0.25; an older blend and a newer non-blend row are ignored.
+    await score('a', 'economic', OLD, 0.9, '2026-12-01T11:00:00Z');
+    await score('a', 'economic', NEW, 0.25, '2026-12-02T11:00:00Z');
+    await score('a', 'economic', 'llm-rubric@1.0.0', -0.9, '2026-12-03T11:00:00Z');
+    await score('a', 'government_alignment', NEW, 0.5, '2026-12-02T11:00:00Z');
+    await score('b', 'economic', NEW, 0.75, '2026-12-02T11:00:00Z'); // event, feed
+    await score('c', 'economic', NEW, -0.25, '2026-12-02T11:00:00Z'); // event, outlet
+    await score('d', 'economic', OLD, -1, '2026-12-02T11:00:00Z'); // event, other version
+    await score('h', 'economic', NEW, 0.5, '2026-12-02T11:00:00Z'); // feed
+    await score('i', 'economic', NEW, -0.5, '2026-12-02T11:00:00Z'); // outlet
+    await score('f', 'economic', NEW, 1, '2026-12-02T11:00:00Z'); // same source, > 90 days before
+    await score('g', 'economic', NEW, 1, '2026-12-06T11:00:00Z'); // same source, after a
   });
 
   afterAll(async () => {
     if (!sql) return;
+    if (eventId) await sql`delete from events where id = ${eventId}::uuid`;
     await sql`delete from sources where url like ${`${base}/%`}`;
     await sql.end({ timeout: 1 });
   });
 
-  it('returns the article and its source name', async () => {
-    const res = await app.request(`/articles/${articleId}`);
+  it('returns the article and its source, with null scores when there are no blend rows', async () => {
+    const res = await app.request(`/articles/${ids.plain}?sourceIds=${ids.us}`);
     expect(res.status).toBe(200);
     expect(ArticleDetailSchema.parse(await res.json())).toEqual({
-      id: articleId,
-      sourceId,
-      url: `${base}/haber/1`,
+      id: ids.plain,
+      sourceId: ids.tr,
+      url: `${base}/tr/plain`,
       title: 'Merkez Bankası faiz kararını açıkladı',
-      summary: 'Kurul politika faizini sabit tuttu.',
+      summary: null,
       language: 'tr',
       country: 'TR',
       publishedAt: '2026-12-01T06:00:00.000Z',
-      source: { id: sourceId, name: 'Örnek Haber', url: `${base}/` },
+      source: { id: ids.tr, name: 'Örnek Haber', url: `${base}/tr/` },
+      scores: AXIS_IDS.map(noScore),
     });
+  });
+
+  it('returns the latest blend, its band and the score relative to each peer set', async () => {
+    const res = await app.request(`/articles/${ids.a}?sourceIds=${ids.us}`);
+    expect(res.status).toBe(200);
+    const { scores } = ArticleDetailSchema.parse(await res.json());
+    expect(scores.map((s) => s.axis)).toEqual([...AXIS_IDS]);
+    const [economic, social, government] = scores;
+
+    expect(economic).toMatchObject({ score: 0.25, scorerVersion: NEW, calibrated: false });
+    expect(economic!.low).toBeCloseTo(-0.25, 6);
+    expect(economic!.high).toBeCloseTo(0.75, 6);
+    // Event: b 0.75 and c -0.25 (d is on another blend version).
+    expect(economic!.relative.event).toEqual({
+      relative: 0,
+      median: 0.25,
+      percentile: 50,
+      label: 'similar',
+      peerCount: 2,
+    });
+    // Feed (the US source): b 0.75 and h 0.5.
+    expect(economic!.relative.feed).toEqual({
+      relative: -0.375,
+      median: 0.625,
+      percentile: 0,
+      label: 'much_lower',
+      peerCount: 2,
+    });
+    // Outlet: c -0.25 and i -0.5 (f is more than 90 days earlier, g is later).
+    expect(economic!.relative.outlet).toEqual({
+      relative: 0.625,
+      median: -0.375,
+      percentile: 100,
+      label: 'much_higher',
+      peerCount: 2,
+    });
+
+    expect(social).toEqual(noScore('social'));
+    // A score with no peers on its axis: values, but null relative scores.
+    expect(government).toMatchObject({
+      score: 0.5,
+      relative: { event: null, feed: null, outlet: null },
+    });
+  });
+
+  it('returns a null feed comparison when no feed filter is given', async () => {
+    const res = await app.request(`/articles/${ids.a}`);
+    const { scores } = ArticleDetailSchema.parse(await res.json());
+    expect(scores[0]!.relative.feed).toBeNull();
+    expect(scores[0]!.relative.event).not.toBeNull();
   });
 
   it('answers 404 for an id with no article', async () => {

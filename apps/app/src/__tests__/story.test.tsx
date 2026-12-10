@@ -42,6 +42,7 @@ function makeDetail(n: number, overrides: Partial<ArticleDetail> = {}): ArticleD
     ...article,
     summary: `Summary ${n}`,
     source: { id: article.sourceId, name: 'Example Times', url: 'https://example.com' },
+    scores: [],
     ...overrides,
   };
 }
