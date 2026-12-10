@@ -33,8 +33,16 @@ function axisScore(
   };
 }
 
-/** A fake API: GET /axes, and POST /score answering `status` with `body` and `headers`. */
-function mockScore(status: number, body: unknown, headers: Record<string, string> = {}) {
+/**
+ * A fake API: POST /score answering `status` with `body` and `headers`, and GET /axes
+ * answering with the demo axes, or with `axes()` when given (to make it hang or fail).
+ */
+function mockScore(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+  axes?: () => Promise<Response>,
+) {
   const respond = (code: number, json: unknown, h: Record<string, string> = {}) =>
     ({
       ok: code < 400,
@@ -44,7 +52,7 @@ function mockScore(status: number, body: unknown, headers: Record<string, string
     }) as Response;
   const fetchMock = jest.fn(async (url: string) =>
     url === `${apiBaseUrl}/axes`
-      ? respond(200, { axes: DEMO_AXES })
+      ? (axes?.() ?? respond(200, { axes: DEMO_AXES }))
       : respond(status, body, headers),
   );
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -151,5 +159,36 @@ describe('score screen', () => {
     await scoreText('Vergiler düşecek.', tr);
 
     expect(await screen.findByText(tr.unavailable)).toBeTruthy();
+  });
+
+  const scoredOnce = { language: 'en', country: 'ZZ', words: 4, scores: [axisScore('economic')] };
+
+  it('shows a spinner while the axes are still loading after scoring', async () => {
+    mockScore(200, scoredOnce, {}, () => new Promise<Response>(() => {}));
+    await scoreText('Taxes will be cut.', en);
+
+    expect(await screen.findByLabelText(en.axesLoading)).toBeTruthy();
+    expect(screen.queryByTestId('score-result')).toBeNull();
+  });
+
+  it('says so when the axes fail to load after scoring', async () => {
+    mockScore(200, scoredOnce, {}, async () => {
+      throw new TypeError('fetch failed');
+    });
+    await scoreText('Taxes will be cut.', en);
+
+    expect(await screen.findByText(en.axesError, {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByLabelText(en.axesLoading)).toBeNull();
+    expect(screen.queryByTestId('score-result')).toBeNull();
+  });
+
+  it('says so in Turkish when the axes fail to load after scoring', async () => {
+    await act(() => setLocale('tr'));
+    mockScore(200, { ...scoredOnce, language: 'tr', country: 'TR' }, {}, async () => {
+      throw new TypeError('fetch failed');
+    });
+    await scoreText('Vergiler düşecek.', tr);
+
+    expect(await screen.findByText(tr.axesError, {}, { timeout: 5000 })).toBeTruthy();
   });
 });

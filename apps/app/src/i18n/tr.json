@@ -102,7 +102,9 @@
     "rateLimitedIn_other": "Kısa sürede çok fazla metin puanladınız. Lütfen {{count}} saniye sonra tekrar deneyin.",
     "unavailable": "Puanlama şu anda bu sunucuda kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
     "invalid": "Bu metin puanlanamadı. Daha kısa bir metin deneyin.",
-    "error": "Metin puanlanamadı. Bağlantınızı kontrol edip tekrar deneyin."
+    "error": "Metin puanlanamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+    "axesLoading": "Yanlılık eksenleri yükleniyor",
+    "axesError": "Metin puanlandı ama yanlılık eksenleri yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin."
   },
   "settings": {
     "title": "Ayarlar",

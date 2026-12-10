@@ -108,6 +108,14 @@ export default function ScoreScreen() {
           {errorMessage(score.error)}
         </Text>
       ) : null}
+      {score.data && axes.isPending ? (
+        <ActivityIndicator accessibilityLabel={t('score.axesLoading')} color={colors.primary} />
+      ) : null}
+      {score.data && !axes.data && axes.isError ? (
+        <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.md }}>
+          {t('score.axesError')}
+        </Text>
+      ) : null}
       {score.data && axes.data ? (
         <View testID="score-result" style={{ gap: spacing.md }}>
           {score.data.scores.map((s) => {

@@ -102,7 +102,9 @@
     "rateLimitedIn_other": "You've scored a lot of text in a short time. Please try again in {{count}} seconds.",
     "unavailable": "Scoring isn't available on this server right now. Please try again later.",
     "invalid": "This text couldn't be scored. Try a shorter passage.",
-    "error": "Couldn't score this text. Check your connection and try again."
+    "error": "Couldn't score this text. Check your connection and try again.",
+    "axesLoading": "Loading the bias axes",
+    "axesError": "Your text was scored, but the bias axes couldn't load. Check your connection and try again."
   },
   "settings": {
     "title": "Settings",
