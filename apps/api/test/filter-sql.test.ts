@@ -53,6 +53,7 @@ describe('Filter-to-SQL (property)', () => {
         },
       }),
       ...(f.eventIds && { eventIds: f.eventIds.map(() => ID) }),
+      ...(f.topics && { topics: f.topics.map(() => 'zz') }),
       ...(f.axisRanges && {
         axisRanges: f.axisRanges.map((r) => ({
           axis: r.axis,
@@ -72,7 +73,7 @@ describe('Filter-to-SQL (property)', () => {
     );
   });
 
-  it('balances parentheses and quotes, with one subquery per event list and axis range', () => {
+  it('balances parentheses and quotes, with one subquery per list of events or topics and axis range', () => {
     fc.assert(
       fc.property(filterArb, (filter) => {
         const text = withoutLiterals(render(filter).text);
@@ -83,7 +84,8 @@ describe('Filter-to-SQL (property)', () => {
           expect(depth).toBeGreaterThanOrEqual(0);
         }
         expect(depth).toBe(0);
-        const subqueries = (filter.eventIds ? 1 : 0) + (filter.axisRanges?.length ?? 0);
+        const subqueries =
+          (filter.eventIds ? 1 : 0) + (filter.topics ? 1 : 0) + (filter.axisRanges?.length ?? 0);
         expect(text.match(/\bexists \(/g)?.length ?? 0).toBe(subqueries);
       }),
     );
@@ -97,6 +99,15 @@ describe('Filter-to-SQL (property)', () => {
     expect(text).toMatch(/b\.value >= \$2::real and b\.value <= \$3::real/);
     expect(text).toMatch(/scorer_version like 'blend@%'/);
     expect(parameters).toEqual(['government_alignment', -0.25, Math.fround(0.1)]);
+  });
+});
+
+describe('Filter-to-SQL topics', () => {
+  it('binds the whole topic list as one text array, ANDed with the other fields', () => {
+    const { text, parameters } = render({ languages: ['tr'], topics: ['economy', 'migration'] });
+    expect(text).toMatch(/a\.language = any\(\$1::text\[\]\) and exists \(/);
+    expect(text).toMatch(/t\.article_id = a\.id and t\.topic_id = any\(\$2::text\[\]\)/);
+    expect(parameters).toEqual([['tr'], ['economy', 'migration']]);
   });
 });
 

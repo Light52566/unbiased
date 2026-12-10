@@ -1,4 +1,4 @@
-// Axis-range and event filters against a real Postgres, plus the property that every parsed
+// Axis-range, event and topic filters against a real Postgres, plus the property that every parsed
 // Filter runs as valid SQL. Skipped when DATABASE_URL is not set. Rows live on a random
 // day no other suite uses, and every query is limited to that day.
 import fc from 'fast-check';
@@ -21,6 +21,11 @@ describe.skipIf(!url)('Filter-to-SQL on Postgres', () => {
     .slice(0, 10);
   const dateRange = { from: `${day}T00:00:00Z`, to: `${day}T23:59:59Z` };
   const ids = { source: '', event: '', low: '', mid: '', high: '' };
+  const topic = {
+    economy: `economy-${run}`,
+    budget: `budget-${run}`,
+    migration: `migration-${run}`,
+  };
 
   /** Titles in the window matching `filter`, newest first. */
   const titles = async (filter: Omit<FeedFilter, 'dateRange'>) => {
@@ -66,11 +71,25 @@ describe.skipIf(!url)('Filter-to-SQL on Postgres', () => {
     ids.event = event!.id;
     await sql`insert into event_articles (event_id, article_id)
       values (${ids.event}, ${ids.low}), (${ids.event}, ${ids.high})`;
+    // Topic ids are language-neutral; readers see the Turkish label.
+    for (const [id, en, tr] of [
+      [topic.economy, 'Economy', 'Ekonomi'],
+      [topic.budget, 'Budget', 'Bütçe'],
+      [topic.migration, 'Migration', 'Göç'],
+    ] as const) {
+      await sql`insert into topics (id, name) values (${id}, ${sql.json({ en, tr })})`;
+    }
+    await sql`insert into article_topics (article_id, topic_id, assigned_by) values
+      (${ids.low}, ${topic.budget}, 'test@0'),
+      (${ids.mid}, ${topic.economy}, 'test@0'),
+      (${ids.high}, ${topic.economy}, 'test@0'),
+      (${ids.high}, ${topic.budget}, 'test@0')`;
   });
 
   afterAll(async () => {
     if (!sql) return;
     if (ids.event) await sql`delete from events where id = ${ids.event}`;
+    await sql`delete from topics where id = any(${Object.values(topic)}::text[])`;
     await sql`delete from sources where url = ${`https://filter-test.example/${run}`}`;
     await sql.end({ timeout: 1 });
   });
@@ -120,6 +139,26 @@ describe.skipIf(!url)('Filter-to-SQL on Postgres', () => {
     ).toEqual(['Muhalefet bütçeyi eleştirdi']);
   });
 
+  it('keeps articles with any listed topic, combined with other fields by AND', async () => {
+    expect(await titles({ topics: [topic.economy] })).toEqual([
+      'Bakan yeni yatırımları övdü',
+      'Merkez Bankası faizi sabit tuttu',
+    ]);
+    // OR across topics; an article with both topics appears once.
+    expect(await titles({ topics: [topic.economy, topic.budget] })).toHaveLength(3);
+    expect(await titles({ topics: [topic.migration] })).toEqual([]);
+    expect(
+      await titles({ topics: [topic.economy], eventIds: [ids.event], languages: ['tr'] }),
+    ).toEqual(['Bakan yeni yatırımları övdü']);
+    expect(
+      await titles({
+        topics: [topic.budget],
+        axisRanges: [{ axis: 'government_alignment', max: 0 }],
+      }),
+    ).toEqual(['Muhalefet bütçeyi eleştirdi']);
+    expect(await titles({ topics: [topic.economy], languages: ['en'] })).toEqual([]);
+  });
+
   it('applies axis.<id> and eventIds query params on GET /feed', async () => {
     const app = createApp({
       version: 'test',
@@ -140,6 +179,10 @@ describe.skipIf(!url)('Filter-to-SQL on Postgres', () => {
       'Muhalefet bütçeyi eleştirdi',
     ]);
     expect(await feed('axis.economic=,')).toEqual([]);
+    expect(await feed(`topics=${topic.migration},${topic.budget}`)).toEqual([
+      'Bakan yeni yatırımları övdü',
+      'Muhalefet bütçeyi eleştirdi',
+    ]);
   });
 
   it('runs every parsed filter (with or without a cursor) as valid SQL', async () => {

@@ -20,7 +20,14 @@ describe('Filter: empty', () => {
     assert.equal(parsed.axisRanges, undefined);
   });
 
-  for (const field of ['sourceIds', 'countries', 'languages', 'eventIds', 'axisRanges'] as const) {
+  for (const field of [
+    'sourceIds',
+    'countries',
+    'languages',
+    'eventIds',
+    'topics',
+    'axisRanges',
+  ] as const) {
     test(`an empty "${field}" list is rejected with a message that says to omit it`, () => {
       const result = FilterSchema.safeParse({ [field]: [] });
       assert.equal(result.success, false);
@@ -138,6 +145,24 @@ describe('Filter: events', () => {
 
   test('rejects ids that are not UUIDs', () => {
     rejects({ eventIds: ['merkez-bankasi-faiz'] });
+  });
+});
+
+describe('Filter: topics', () => {
+  test('accepts language-neutral topic slugs', () => {
+    const topics = ['economy', 'climate-energy', 'g20'];
+    assert.deepEqual(parseFilter({ topics }).topics, topics);
+  });
+
+  test('rejects localized labels and malformed slugs', () => {
+    // Readers see "Ekonomi" or "Göç"; the filter takes the id, never a label.
+    rejects({ topics: ['Ekonomi'] });
+    rejects({ topics: ['göç'] });
+    rejects({ topics: ['climate energy'] });
+    rejects({ topics: ['climate--energy'] });
+    rejects({ topics: ['-economy'] });
+    rejects({ topics: [''] });
+    rejects({ topics: ['a'.repeat(65)] });
   });
 });
 

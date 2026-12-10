@@ -85,6 +85,13 @@
       "when": 1796920172028,
       "tag": "0011_article_score_attempts",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796934970783,
+      "tag": "0012_topics",
+      "breakpoints": true
     }
   ]
 }

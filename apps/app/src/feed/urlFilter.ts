@@ -27,6 +27,7 @@ const PARAM_GROUPS: (keyof FeedFilterSearchParams)[][] = [
   ['languages'],
   ['from', 'to'],
   ['eventIds'],
+  ['topics'],
   ...AXIS_IDS.map((axis) => [`${AXIS_PARAM_PREFIX}${axis}` as const]),
 ];
 

@@ -298,6 +298,52 @@ export const eventArticles = pgTable(
   ],
 );
 
+/**
+ * Topics readers can filter on. The id is a language-neutral slug (TopicIdSchema in
+ * @unbiased/shared); `name` holds the label per UI locale. See docs/decisions/0002-topics.md.
+ */
+export const topics = pgTable(
+  'topics',
+  {
+    id: text('id').primaryKey(),
+    name: jsonb('name').$type<LocalizedText>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('topics_id_check', sql`${t.id} ~ '^[a-z0-9]+(-[a-z0-9]+)*$' AND length(${t.id}) <= 64`),
+  ],
+);
+
+/**
+ * Topics of an article, in any language. An article may have several topics. Rows written
+ * by an assigner record its version in `assigned_by`, e.g. `topic-embed@1.0.0`.
+ */
+export const articleTopics = pgTable(
+  'article_topics',
+  {
+    articleId: uuid('article_id')
+      .notNull()
+      .references(() => articles.id, { onDelete: 'cascade' }),
+    topicId: text('topic_id')
+      .notNull()
+      .references(() => topics.id, { onDelete: 'cascade' }),
+    /** Assigner and version that tagged the article, e.g. `topic-embed@1.0.0`. */
+    assignedBy: text('assigned_by').notNull(),
+    /** Assigner confidence, 0 to 1, when it has one. */
+    confidence: real('confidence'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: 'article_topics_pkey', columns: [t.articleId, t.topicId] }),
+    /** The topic filter: `exists (… where article_id = a.id and topic_id = any(…))`. */
+    index('article_topics_topic_article_idx').on(t.topicId, t.articleId),
+    check(
+      'article_topics_confidence_check',
+      sql`${t.confidence} IS NULL OR ${t.confidence} BETWEEN 0 AND 1`,
+    ),
+  ],
+);
+
 /** Text pasted by a reader for scoring (POST /score). */
 export const snippets = pgTable('snippets', {
   id: uuid('id').primaryKey().defaultRandom(),
