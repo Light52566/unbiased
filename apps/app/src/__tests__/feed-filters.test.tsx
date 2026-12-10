@@ -2,6 +2,7 @@ import type { Filter } from '@unbiased/shared';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 
 import { apiBaseUrl } from '@/api/client';
+import { DEMO_AXES } from '@/api/demo';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
@@ -215,6 +216,58 @@ describe('feed filters on screen', () => {
     // The unfiltered feed comes back from the query cache, so only the URL changes.
     expect(urlParams().has('axis.economic')).toBe(false);
     expect(screen.queryByLabelText(/^Filtreyi kaldır: Ekonomik/)).toBeNull();
+  });
+
+  describe('axis controls while GET /axes is pending or failing', () => {
+    // GET /axes answers through `axes`; everything else goes to the feed mock.
+    const mockAxes = (axes: () => Promise<Response>) => {
+      const feedFetch = global.fetch;
+      let calls = 0;
+      global.fetch = (async (url: string) => {
+        if (!new URL(url, 'http://test.invalid').pathname.endsWith('/axes')) return feedFetch(url);
+        calls++;
+        return axes();
+      }) as typeof fetch;
+      return () => calls;
+    };
+
+    it('shows a Turkish loading indicator in place of the axis controls', async () => {
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      mockAxes(() => new Promise<Response>(() => {})); // never answers
+      view = await renderRouter(routes, { initialUrl: '/' });
+      await screen.findByText('Story 1');
+
+      await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+      expect(screen.getByLabelText(tr.axesLoading)).toBeTruthy();
+      expect(tr.axesLoading).toBe('Yanlılık eksenleri yükleniyor');
+      expect(screen.queryByText('Ekonomik')).toBeNull();
+      expect(screen.queryByText(tr.axesError)).toBeNull();
+    });
+
+    it('shows a Turkish error with a retry that refetches the axes', async () => {
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      let fail = true;
+      const axesCalls = mockAxes(async () => {
+        if (fail) throw new TypeError('fetch failed');
+        return { ok: true, status: 200, json: async () => ({ axes: DEMO_AXES }) } as Response;
+      });
+      view = await renderRouter(routes, { initialUrl: '/' });
+      await screen.findByText('Story 1');
+
+      await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+      // The query client retries once before giving up.
+      expect(await screen.findByText(tr.axesError, {}, { timeout: 5000 })).toBeTruthy();
+      expect(tr.axesError).toBe('Yanlılık eksenleri yüklenemedi');
+      expect(screen.queryByText('Ekonomik')).toBeNull();
+      expect(screen.queryByLabelText(tr.axesLoading)).toBeNull();
+      const before = axesCalls();
+
+      fail = false;
+      await act(async () => fireEvent.press(screen.getByRole('button', { name: tr.retry })));
+      expect(await screen.findByText('Ekonomik')).toBeTruthy();
+      expect(axesCalls()).toBe(before + 1);
+      expect(screen.queryByText(tr.axesError)).toBeNull();
+    });
   });
 
   describe('event picker', () => {

@@ -56,7 +56,8 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
   const { colors, spacing, fontSize, radius } = useTheme();
   const [open, setOpen] = useState(false);
   // Axes (GET /axes) label the range controls and axis chips; load them only when shown.
-  const axes = useAxes({ enabled: open || filter.axisRanges !== undefined }).data ?? [];
+  const axesQuery = useAxes({ enabled: open || filter.axisRanges !== undefined });
+  const axes = axesQuery.data ?? [];
   // Recent events for the countries and languages picked here, else for the reader's sources.
   const events = useEvents(
     {
@@ -296,7 +297,21 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
                   </Text>
                 ) : null,
               ])}
-              {axes.map(axisSection)}
+              {axesQuery.data ? (
+                axes.map(axisSection)
+              ) : axesQuery.isError && !axesQuery.isFetching ? (
+                <View style={{ gap: spacing.sm, alignItems: 'flex-start' }}>
+                  <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+                    {t('filters.axesError')}
+                  </Text>
+                  {pill(t('filters.retry'), undefined, () => void axesQuery.refetch())}
+                </View>
+              ) : (
+                <ActivityIndicator
+                  accessibilityLabel={t('filters.axesLoading')}
+                  color={colors.primary}
+                />
+              )}
             </ScrollView>
             <View style={[styles.row, { gap: spacing.sm }]}>
               {pill(t('filters.clear'), undefined, () => onChange({}))}
