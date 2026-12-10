@@ -21,6 +21,7 @@ const noScore = (axis: ArticleAxisScore['axis']): ArticleAxisScore => ({
   high: null,
   scorerVersion: null,
   calibrated: null,
+  evidence: [],
   relative: { event: null, feed: null, outlet: null },
 });
 
@@ -51,11 +52,21 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
     ids[key] = row!.id;
   }
 
-  async function score(key: string, axis: string, version: string, value: number, at: string) {
+  async function score(
+    key: string,
+    axis: string,
+    version: string,
+    value: number,
+    at: string,
+    evidence: { start: number; end: number; quote: string }[] = [],
+  ) {
     await sql`
-      insert into article_scores (article_id, axis_id, scorer_version, value, confidence, created_at)
-      values (${ids[key]!}, ${axis}, ${version}, ${value}, 0.8, ${at})`;
+      insert into article_scores
+        (article_id, axis_id, scorer_version, value, confidence, evidence, created_at)
+      values (${ids[key]!}, ${axis}, ${version}, ${value}, 0.8, ${sql.json(evidence)}, ${at})`;
   }
+
+  const ZAM = { start: 0, end: 25, quote: 'Asgari ücrete ara zam yok' };
 
   beforeAll(async () => {
     sql = connect(url)!;
@@ -98,9 +109,11 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
     }
 
     // a: latest economic blend is NEW at 0.25; an older blend and a newer non-blend row are ignored.
-    await score('a', 'economic', OLD, 0.9, '2026-12-01T11:00:00Z');
-    await score('a', 'economic', NEW, 0.25, '2026-12-02T11:00:00Z');
-    await score('a', 'economic', 'llm-rubric@1.0.0', -0.9, '2026-12-03T11:00:00Z');
+    // Evidence comes from the latest blend row only, not older blends or per-scorer rows.
+    const stale = [{ start: 0, end: 6, quote: 'Asgari' }];
+    await score('a', 'economic', OLD, 0.9, '2026-12-01T11:00:00Z', stale);
+    await score('a', 'economic', NEW, 0.25, '2026-12-02T11:00:00Z', [ZAM]);
+    await score('a', 'economic', 'llm-rubric@1.0.0', -0.9, '2026-12-03T11:00:00Z', stale);
     await score('a', 'government_alignment', NEW, 0.5, '2026-12-02T11:00:00Z');
     await score('b', 'economic', NEW, 0.75, '2026-12-02T11:00:00Z'); // event, feed
     await score('c', 'economic', NEW, -0.25, '2026-12-02T11:00:00Z'); // event, outlet
@@ -142,7 +155,12 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
     expect(scores.map((s) => s.axis)).toEqual([...AXIS_IDS]);
     const [economic, social, government] = scores;
 
-    expect(economic).toMatchObject({ score: 0.25, scorerVersion: NEW, calibrated: false });
+    expect(economic).toMatchObject({
+      score: 0.25,
+      scorerVersion: NEW,
+      calibrated: false,
+      evidence: [ZAM],
+    });
     expect(economic!.low).toBeCloseTo(-0.25, 6);
     expect(economic!.high).toBeCloseTo(0.75, 6);
     // Event: b 0.75 and c -0.25 (d is on another blend version).
@@ -174,6 +192,7 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
     // A score with no peers on its axis: values, but null relative scores.
     expect(government).toMatchObject({
       score: 0.5,
+      evidence: [],
       relative: { event: null, feed: null, outlet: null },
     });
   });

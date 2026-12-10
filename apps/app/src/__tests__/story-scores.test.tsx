@@ -41,6 +41,7 @@ function axisScore(
     high: 0.6,
     scorerVersion: 'blend@1.0.0+abc',
     calibrated: true,
+    evidence: [],
     relative: { event: null, feed: null, outlet: null },
     ...overrides,
   };
@@ -239,6 +240,57 @@ describe('story screen scores', () => {
     await fireEvent.press(screen.getByRole('radio', { name: tr.scales.outlet }));
 
     expect(screen.getByText('1 başka habere göre biraz Muhalif yönünde')).toBeTruthy();
+  });
+
+  it('lists the quotes behind each axis score, and nothing for an axis without them', async () => {
+    mockStory(
+      makeDetail(1, {
+        scores: [
+          axisScore('economic', {
+            evidence: [
+              { start: 0, end: 18, quote: 'Taxes will be cut.' },
+              { start: 40, end: 63, quote: 'Unions oppose the plan.' },
+            ],
+          }),
+          axisScore('social'),
+        ],
+      }),
+    );
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    expect(await screen.findByText('Quotes behind the Economic score')).toBeTruthy();
+    expect(screen.getByText('“Taxes will be cut.”')).toBeTruthy();
+    expect(screen.getByText('“Unions oppose the plan.”')).toBeTruthy();
+    expect(screen.queryByTestId('evidence-social')).toBeNull();
+  });
+
+  it('shows a Turkish story’s stored quotes under the meter in Turkish', async () => {
+    await act(() => setLocale('tr'));
+    // Offsets are the worker's (Python code points); the app shows the stored quote as is.
+    const quote = 'Muhalefet bütçeyi “halkı yoksullaştıran” bir plan olarak niteledi.';
+    mockStory(
+      makeDetail(2, {
+        title: 'Meclis bütçeyi kabul etti',
+        language: 'tr',
+        country: 'TR',
+        source: { id: makeArticle(2).sourceId, name: 'Örnek Haber', url: 'https://example.com.tr' },
+        scores: [
+          axisScore('government_alignment', {
+            evidence: [{ start: 120, end: 120 + quote.length, quote }],
+            relative: { event: null, feed: null, outlet: peers({ label: 'lower', peerCount: 1 }) },
+          }),
+        ],
+      }),
+    );
+    await act(() => updateAxisPrefs(() => ({ hidden: ['economic', 'social'] })));
+    await renderRouter(routes, { initialUrl: storyUrl(2) });
+
+    expect(await screen.findByText('Hükümete yakınlık puanının dayandığı alıntılar')).toBeTruthy();
+    expect(screen.getByText(`“${quote}”`)).toBeTruthy();
+
+    // The quotes stay when the reader switches to a relative scale.
+    await fireEvent.press(screen.getByRole('radio', { name: tr.scales.outlet }));
+    expect(screen.getByText(`“${quote}”`)).toBeTruthy();
   });
 
   it('shows the story first, then asks again with the feed sources and offers the feed scale', async () => {

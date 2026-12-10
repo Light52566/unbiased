@@ -119,6 +119,7 @@ function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
                 {localize(axis.name, i18n.language)}
               </Text>
               {muted(t(score.score === null ? 'story.scores.noScore' : 'story.scores.noPeers'))}
+              <Evidence score={score} axisName={localize(axis.name, i18n.language)} />
             </View>
           );
         }
@@ -133,6 +134,7 @@ function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
               colors={meterColors}
             />
             {meter.relative ? muted(describe(axis, meter.relative)) : null}
+            <Evidence score={score} axisName={localize(axis.name, i18n.language)} />
           </View>
         );
       })}
@@ -143,7 +145,40 @@ function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
   );
 }
 
+/**
+ * The quotes the axis score rests on. Shows the stored `quote` text: the offsets count Python
+ * code points, which do not match JavaScript string indices for every script (#375).
+ */
+function Evidence({ score, axisName }: { score: ArticleAxisScore; axisName: string }) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize } = useTheme();
+  if (score.evidence.length === 0) return null;
+  return (
+    <View
+      testID={`evidence-${score.axis}`}
+      accessibilityLabel={t('story.scores.evidence', { axis: axisName })}
+      style={{ gap: spacing.xs }}
+    >
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, fontWeight: '600' }}>
+        {t('story.scores.evidence', { axis: axisName })}
+      </Text>
+      {score.evidence.map((span) => (
+        <Text
+          key={`${span.start}-${span.end}`}
+          style={[
+            styles.quote,
+            { color: colors.text, borderColor: colors.border, fontSize: fontSize.sm },
+          ]}
+        >
+          {t('story.scores.quote', { quote: span.quote })}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  quote: { borderLeftWidth: 2, fontStyle: 'italic', paddingLeft: 8 },
   row: { flexDirection: 'row', flexWrap: 'wrap' },
   option: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 4 },
 });

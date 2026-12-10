@@ -60,6 +60,8 @@
       "noScore": "Bu eksende henüz puan yok.",
       "noPeers": "Bu eksende karşılaştırılacak başka haber henüz yok.",
       "uncalibratedNote": "Kalibre edilmemiş puanlar bu ülke ve dil için henüz etiketli haberlerle doğrulanmadı. Bunları kaba tahmin olarak değerlendirin.",
+      "evidence": "{{axis}} puanının dayandığı alıntılar",
+      "quote": "“{{quote}}”",
       "scale": "Ölçek",
       "scales": {
         "global": "Küresel",

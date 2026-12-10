@@ -60,6 +60,8 @@
       "noScore": "No score on this axis yet.",
       "noPeers": "No other articles to compare with on this axis yet.",
       "uncalibratedNote": "Uncalibrated scores haven't been checked against labelled articles for this country and language yet. Treat them as rough estimates.",
+      "evidence": "Quotes behind the {{axis}} score",
+      "quote": "“{{quote}}”",
       "scale": "Scale",
       "scales": {
         "global": "Global",

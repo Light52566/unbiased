@@ -2,9 +2,11 @@ import { z } from '@hono/zod-openapi';
 import {
   ArticleDetailSchema as SharedArticleDetailSchema,
   AXIS_IDS,
+  EvidenceSpanSchema,
   type ArticleAxisScore,
   type ArticleDetail,
   type AxisId,
+  type EvidenceSpan,
 } from '@unbiased/shared';
 
 import { globalScore, type BlendRow } from './blend.js';
@@ -66,10 +68,31 @@ interface PeerRow {
   value: number;
 }
 
+/** A blend row with its stored evidence: the union of its scorers' spans. */
+interface BlendEvidenceRow extends BlendRow {
+  evidence: unknown;
+}
+
+/**
+ * Stored spans that satisfy the API contract, ordered by start. Stored offsets are Python code
+ * points (#375), so they are passed through as they are and clients show `quote`.
+ */
+export function evidenceSpans(stored: unknown): EvidenceSpan[] {
+  if (!Array.isArray(stored)) return [];
+  return stored
+    .map((span: unknown) => EvidenceSpanSchema.safeParse(span))
+    .flatMap((parsed) =>
+      parsed.success
+        ? [{ start: parsed.data.start, end: parsed.data.end, quote: parsed.data.quote }]
+        : [],
+    )
+    .sort((a, b) => a.start - b.start);
+}
+
 /** Latest blend row per axis (by created_at: blend versions carry a hash and do not sort). */
 function readBlends(sql: Sql, id: string) {
-  return sql<BlendRow[]>`
-    select distinct on (axis_id) axis_id, scorer_version, value, confidence, calibrated
+  return sql<BlendEvidenceRow[]>`
+    select distinct on (axis_id) axis_id, scorer_version, value, confidence, calibrated, evidence
     from article_scores
     where article_id = ${id}::uuid and scorer_version like 'blend@%'
     order by axis_id, created_at desc, scorer_version desc
@@ -128,11 +151,14 @@ async function readScores(
   return AXIS_IDS.map((axis) => {
     const blend = blends.find((b) => b.axis_id === axis);
     const global = globalScore(axis, blend);
-    if (!blend) return { ...global, relative: { event: null, feed: null, outlet: null } };
+    if (!blend) {
+      return { ...global, evidence: [], relative: { event: null, feed: null, outlet: null } };
+    }
     const values = (set: keyof PeerSets) =>
       peers.filter((p) => p.axis_id === axis && p.peer_set === set).map((p) => p.value);
     return {
       ...global,
+      evidence: evidenceSpans(blend.evidence),
       relative: relativeScores(blend.value, {
         event: values('event'),
         feed: values('feed'),
