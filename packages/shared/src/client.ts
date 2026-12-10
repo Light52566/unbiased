@@ -2,7 +2,13 @@ import type { z } from 'zod';
 
 import { ArticleDetailSchema, type ArticleDetail } from './article.ts';
 import { AxisListSchema, type Axis } from './axis.ts';
-import { FeedPageSchema, feedSearchParams, type FeedPage, type FeedPageRequest } from './feed.ts';
+import {
+  FeedPageSchema,
+  feedSearchParams,
+  type FeedFilter,
+  type FeedPage,
+  type FeedPageRequest,
+} from './feed.ts';
 import {
   SourceListSchema,
   SourceSchema,
@@ -35,8 +41,15 @@ export interface ApiClientOptions {
 
 export interface ApiClient {
   getFeed(request?: FeedPageRequest & { signal?: AbortSignal }): Promise<FeedPage>;
-  /** One article with its source. A missing article throws ApiError with status 404. */
-  getArticle(id: string, options?: { signal?: AbortSignal }): Promise<ArticleDetail>;
+  /**
+   * One article with its source and scores. Pass the reader's feed `filter` to get
+   * `relative.feed`; without it that comparison is null. A missing article throws ApiError
+   * with status 404.
+   */
+  getArticle(
+    id: string,
+    options?: { filter?: FeedFilter; signal?: AbortSignal },
+  ): Promise<ArticleDetail>;
   /** Sources, curated first, optionally narrowed to one country and/or language. */
   getSources(query?: SourceQuery, options?: { signal?: AbortSignal }): Promise<Source[]>;
   /**
@@ -114,9 +127,11 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
       return parse(FeedPageSchema, await requestJson(path, { signal }), '/feed');
     },
 
-    async getArticle(id, { signal } = {}) {
+    async getArticle(id, { filter, signal } = {}) {
       const path = `/articles/${encodeURIComponent(id)}`;
-      return parse(ArticleDetailSchema, await requestJson(path, { signal }), path);
+      const query = feedSearchParams({ filter }).toString();
+      const body = await requestJson(query ? `${path}?${query}` : path, { signal });
+      return parse(ArticleDetailSchema, body, path);
     },
 
     async getSources(query = {}, { signal } = {}) {
