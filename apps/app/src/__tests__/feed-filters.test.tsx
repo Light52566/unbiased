@@ -69,6 +69,31 @@ describe('filter in the URL', () => {
     });
     expect(filter).toEqual({ languages: ['tr', 'en'], axisRanges: [{ axis: 'social', max: 0 }] });
   });
+
+  // A shared link is read as strictly as GET /feed reads it: one bad group is dropped whole
+  // and the rest of the filter survives.
+  describe('strict decoding of a shared link', () => {
+    const rest = { countries: 'TR', languages: 'tr', 'axis.social': ',0' };
+    const restFilter: Filter = {
+      countries: ['TR'],
+      languages: ['tr'],
+      axisRanges: [{ axis: 'social', max: 0 }],
+    };
+
+    it('drops a source list with an empty entry', () => {
+      expect(filterFromParams({ ...rest, sourceIds: `${SOURCE},,${SOURCE}` })).toEqual(restFilter);
+    });
+
+    it('drops an axis bound that is not a plain decimal', () => {
+      expect(filterFromParams({ ...rest, 'axis.economic': '0x1,' })).toEqual(restFilter);
+      expect(filterFromParams({ ...rest, 'axis.economic': ',0x1' })).toEqual(restFilter);
+    });
+
+    it('drops the whole date range when one end is empty', () => {
+      const to = '2026-12-08T00:00:00+03:00';
+      expect(filterFromParams({ ...rest, from: '', to })).toEqual(restFilter);
+    });
+  });
 });
 
 describe('filter chips', () => {
