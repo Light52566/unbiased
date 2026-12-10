@@ -157,6 +157,296 @@ exports[`BiasMeter renders a calibrated score with its band (snapshot, en) 1`] =
 </View>
 `;
 
+exports[`BiasMeter renders a relative band that straddles the centre (snapshot, tr) 1`] = `
+<View
+  style={
+    {
+      "gap": 8,
+    }
+  }
+>
+  <View
+    accessibilityLabel="Hükümete yakınlık: Hükümete yakın yönünde 0,20. Olası aralık: merkezin iki yanında, Muhalefet yönünde 0,05 ile Hükümete yakın yönünde 0,45 arası. Türkiye ortalaması ile karşılaştırıldığında."
+    accessibilityRole="text"
+    accessible={true}
+    style={
+      {
+        "gap": 6,
+      }
+    }
+    testID="bias-meter"
+  >
+    <View
+      style={
+        {
+          "alignItems": "center",
+          "flexDirection": "row",
+          "gap": 8,
+        }
+      }
+    >
+      <Text
+        style={
+          [
+            {
+              "fontSize": 15,
+              "fontWeight": "600",
+            },
+            {
+              "color": "#000",
+            },
+          ]
+        }
+      >
+        Hükümete yakınlık
+      </Text>
+    </View>
+    <View
+      style={
+        [
+          {
+            "borderRadius": 4,
+            "height": 8,
+            "justifyContent": "center",
+          },
+          {
+            "backgroundColor": "#eee",
+          },
+        ]
+      }
+    >
+      <View
+        style={
+          [
+            {
+              "height": 12,
+              "left": "50%",
+              "position": "absolute",
+              "width": 1,
+            },
+            {
+              "backgroundColor": "#ccc",
+            },
+          ]
+        }
+      />
+      <View
+        style={
+          [
+            {
+              "borderRadius": 4,
+              "height": 8,
+              "position": "absolute",
+            },
+            {
+              "backgroundColor": "#bcd",
+              "left": "47.5%",
+              "width": "25%",
+            },
+          ]
+        }
+        testID="bias-meter-band"
+      />
+      <View
+        style={
+          [
+            {
+              "borderRadius": 7,
+              "borderWidth": 2,
+              "height": 14,
+              "marginLeft": -7,
+              "position": "absolute",
+              "width": 14,
+            },
+            {
+              "borderColor": "#036",
+              "left": "60%",
+            },
+            {
+              "backgroundColor": "#036",
+            },
+          ]
+        }
+        testID="bias-meter-marker"
+      />
+    </View>
+    <View
+      style={
+        {
+          "flexDirection": "row",
+          "justifyContent": "space-between",
+        }
+      }
+    >
+      <Text
+        style={
+          [
+            {
+              "fontSize": 12,
+            },
+            {
+              "color": "#555",
+            },
+          ]
+        }
+      >
+        Muhalefet
+      </Text>
+      <Text
+        style={
+          [
+            {
+              "fontSize": 12,
+            },
+            {
+              "textAlign": "right",
+            },
+            {
+              "color": "#555",
+            },
+          ]
+        }
+      >
+        Hükümete yakın
+      </Text>
+    </View>
+  </View>
+  <View
+    accessibilityLabel="Ölçek"
+    accessibilityRole="radiogroup"
+    style={
+      {
+        "alignSelf": "flex-start",
+        "flexDirection": "row",
+      }
+    }
+  >
+    <View
+      accessibilityRole="radio"
+      accessibilityState={
+        {
+          "busy": undefined,
+          "checked": false,
+          "disabled": undefined,
+          "expanded": undefined,
+          "selected": undefined,
+        }
+      }
+      accessibilityValue={
+        {
+          "max": undefined,
+          "min": undefined,
+          "now": undefined,
+          "text": undefined,
+        }
+      }
+      accessible={true}
+      collapsable={false}
+      focusable={true}
+      onBlur={[Function]}
+      onClick={[Function]}
+      onFocus={[Function]}
+      onResponderGrant={[Function]}
+      onResponderMove={[Function]}
+      onResponderRelease={[Function]}
+      onResponderTerminate={[Function]}
+      onResponderTerminationRequest={[Function]}
+      onStartShouldSetResponder={[Function]}
+      style={
+        [
+          {
+            "borderWidth": 0.5,
+            "paddingHorizontal": 10,
+            "paddingVertical": 4,
+          },
+          {
+            "borderColor": "#ccc",
+          },
+          null,
+        ]
+      }
+    >
+      <Text
+        style={
+          [
+            {
+              "fontSize": 13,
+            },
+            {
+              "color": "#555",
+            },
+          ]
+        }
+      >
+        Küresel
+      </Text>
+    </View>
+    <View
+      accessibilityRole="radio"
+      accessibilityState={
+        {
+          "busy": undefined,
+          "checked": true,
+          "disabled": undefined,
+          "expanded": undefined,
+          "selected": undefined,
+        }
+      }
+      accessibilityValue={
+        {
+          "max": undefined,
+          "min": undefined,
+          "now": undefined,
+          "text": undefined,
+        }
+      }
+      accessible={true}
+      collapsable={false}
+      focusable={true}
+      onBlur={[Function]}
+      onClick={[Function]}
+      onFocus={[Function]}
+      onResponderGrant={[Function]}
+      onResponderMove={[Function]}
+      onResponderRelease={[Function]}
+      onResponderTerminate={[Function]}
+      onResponderTerminationRequest={[Function]}
+      onStartShouldSetResponder={[Function]}
+      style={
+        [
+          {
+            "borderWidth": 0.5,
+            "paddingHorizontal": 10,
+            "paddingVertical": 4,
+          },
+          {
+            "borderColor": "#ccc",
+          },
+          {
+            "backgroundColor": "#eee",
+          },
+        ]
+      }
+    >
+      <Text
+        style={
+          [
+            {
+              "fontSize": 13,
+            },
+            {
+              "color": "#000",
+            },
+          ]
+        }
+      >
+        Göreli
+      </Text>
+    </View>
+  </View>
+</View>
+`;
+
 exports[`BiasMeter renders an uncalibrated score in Turkish (snapshot, tr) 1`] = `
 <View
   style={

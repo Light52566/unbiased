@@ -16,6 +16,8 @@ const en = {
   toward: '{{amount}} toward {{pole}}',
   centre: 'centre',
   band: 'Likely range: {{low}} to {{high}}.',
+  /** Used instead of `band` when the range has one end on each side of the centre. */
+  bandAcrossCentre: 'Likely range: across the centre, from {{low}} to {{high}}.',
   /** `{{reference}}` is already translated by the caller, e.g. "the Türkiye average". */
   relativeTo: 'Compared with {{reference}}.',
 };
@@ -32,6 +34,7 @@ const tr: BiasMeterStrings = {
   toward: '{{pole}} yönünde {{amount}}',
   centre: 'merkezde',
   band: 'Olası aralık: {{low}} ile {{high}} arası.',
+  bandAcrossCentre: 'Olası aralık: merkezin iki yanında, {{low}} ile {{high}} arası.',
   relativeTo: '{{reference}} ile karşılaştırıldığında.',
 };
 
