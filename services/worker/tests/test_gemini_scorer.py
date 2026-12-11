@@ -145,6 +145,23 @@ def test_thought_parts_are_skipped_and_thinking_tokens_bill_as_output() -> None:
     assert (response.input_tokens, response.output_tokens, response.failure) == (1000, 200, None)
 
 
+@pytest.mark.parametrize(
+    ("reply", "failure"),
+    [
+        ({"candidates": []}, "no candidates"),
+        ({"usageMetadata": {}}, "no candidates"),
+        ({"promptFeedback": {}, "candidates": []}, "no candidates"),
+        ({"promptFeedback": {"blockReason": "OTHER"}}, "prompt blocked (OTHER)"),
+        (gemini_reply("{}", promptFeedback={"blockReason": "SAFETY"}), "prompt blocked (SAFETY)"),
+    ],
+)
+def test_missing_candidates_are_not_reported_as_a_block(
+    reply: dict[str, Any], failure: str
+) -> None:
+    response = parse_response(reply)
+    assert (response.text, response.failure) == ("", failure)
+
+
 async def test_call_cost_goes_to_the_daily_budget() -> None:
     ledger = MemorySpendLedger()
     budget = DailyBudget(ledger, 1.0, now=lambda: NOW)
