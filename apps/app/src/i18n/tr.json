@@ -46,6 +46,18 @@
     "languageRequired": "Bu akış dilini belirtmiyor. Bir dil kodu girip tekrar deneyin.",
     "rateLimited": "Çok fazla deneme yapıldı. Bir dakika bekleyip tekrar deneyin."
   },
+  "sourceLists": {
+    "title": "Kaynak listeleriniz",
+    "defaultName": "Kaynaklarım",
+    "new": "Yeni liste",
+    "create": "Oluştur",
+    "nameLabel": "Liste adı",
+    "namePlaceholder": "Örneğin: İş ya da yalnızca Türkiye",
+    "rename": "Yeniden adlandır",
+    "renameNamed": "{{name}} listesini yeniden adlandır",
+    "delete": "Sil",
+    "deleteNamed": "{{name}} listesini sil"
+  },
   "story": {
     "loading": "Haber yükleniyor",
     "notFound": "Bu habere ulaşılamıyor. Kaldırılmış olabilir.",

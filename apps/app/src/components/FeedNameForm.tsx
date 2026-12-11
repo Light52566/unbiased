@@ -10,12 +10,22 @@ interface Props {
   initial?: string;
   /** Label of the confirm button. */
   submitLabel: string;
+  /** Label and placeholder of the field; a saved feed's name by default. */
+  label?: string;
+  placeholder?: string;
   onSubmit: (name: string) => void;
   onCancel: () => void;
 }
 
-/** A name field with confirm and cancel, for saving or renaming a feed. */
-export function FeedNameForm({ initial = '', submitLabel, onSubmit, onCancel }: Props) {
+/** A name field with confirm and cancel, for saving or renaming a feed or source list. */
+export function FeedNameForm({
+  initial = '',
+  submitLabel,
+  label,
+  placeholder,
+  onSubmit,
+  onCancel,
+}: Props) {
   const { t } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const [name, setName] = useState(initial);
@@ -39,8 +49,8 @@ export function FeedNameForm({ initial = '', submitLabel, onSubmit, onCancel }: 
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>
       <TextInput
-        accessibilityLabel={t('savedFeeds.nameLabel')}
-        placeholder={t('savedFeeds.namePlaceholder')}
+        accessibilityLabel={label ?? t('savedFeeds.nameLabel')}
+        placeholder={placeholder ?? t('savedFeeds.namePlaceholder')}
         placeholderTextColor={colors.textMuted}
         value={name}
         onChangeText={setName}

@@ -264,6 +264,71 @@ describe('Source picker', () => {
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 
+  it('creates, switches, renames and deletes named source lists', async () => {
+    mockApi();
+    await renderRouter(routes, { initialUrl: '/sources' });
+    await screen.findByText('Örnek Haber');
+    const sl = en.sourceLists;
+    const list = (name: string) => screen.getByRole('radio', { name });
+    const turkish = () => screen.getByRole('switch', { name: 'Örnek Haber' }).props.value;
+
+    // Create a list: it starts from the predefined list and is the one in use.
+    await fireEvent(screen.getByRole('switch', { name: 'Örnek Haber' }), 'valueChange', true);
+    await fireEvent.press(screen.getByRole('button', { name: sl.new }));
+    await fireEvent.changeText(screen.getByLabelText(sl.nameLabel), 'Work');
+    await fireEvent.press(screen.getByRole('button', { name: sl.create }));
+    expect(list('Work').props.accessibilityState.checked).toBe(true);
+    expect(list(sl.defaultName).props.accessibilityState.checked).toBe(false);
+    expect(turkish()).toBe(false);
+
+    // Switching brings back that list's sources.
+    await fireEvent.press(list(sl.defaultName));
+    expect(turkish()).toBe(true);
+    expect((await saved()).active).toBe('main');
+
+    // Rename.
+    await fireEvent.press(
+      screen.getByRole('button', { name: sl.renameNamed.replace('{{name}}', 'Work') }),
+    );
+    await fireEvent.changeText(screen.getByLabelText(sl.nameLabel), 'Office');
+    await fireEvent.press(screen.getByRole('button', { name: sl.rename }));
+    expect(list('Office')).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'Work' })).toBeNull();
+
+    // Deleting the list in use falls back to the first one left.
+    await fireEvent.press(list('Office'));
+    expect(turkish()).toBe(false);
+    await fireEvent.press(
+      screen.getByRole('button', { name: sl.deleteNamed.replace('{{name}}', 'Office') }),
+    );
+    expect(screen.queryByRole('radio', { name: 'Office' })).toBeNull();
+    expect(turkish()).toBe(true);
+    // The last list can't be deleted.
+    const name = sl.deleteNamed.replace('{{name}}', sl.defaultName);
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(await saved()).toEqual({ off: [], on: [haber.id], custom: [] });
+  });
+
+  it("the feed uses the active list's sources, falling back to the first for an unknown id", async () => {
+    await writeStored(
+      JSON.stringify({
+        version: 2,
+        active: 'gone',
+        lists: [
+          { id: 'work', name: 'Work', off: [], on: [wire.id] },
+          { id: 'main', off: [], on: [] },
+        ],
+        custom: [],
+      }),
+    );
+    const fetchMock = mockApi();
+    await renderRouter(routes, { initialUrl: '/' });
+
+    expect(await screen.findByText('Story 1')).toBeTruthy();
+    const sourceIds = [daily.id, wire.id].sort().join('%2C');
+    expect(feedUrls(fetchMock)).toEqual([`${apiBaseUrl}/feed?sourceIds=${sourceIds}&limit=20`]);
+  });
+
   it('with every source off, the feed says so instead of loading', async () => {
     await save({ off: [daily.id], on: [], custom: [] });
     const fetchMock = mockApi();

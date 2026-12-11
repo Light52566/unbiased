@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 
+import { SourceLists } from '@/components/SourceLists';
 import {
   groupByCountry,
   isPredefined,
@@ -85,6 +86,11 @@ export default function SourcesScreen() {
   const header = (
     <View style={{ gap: spacing.sm, marginBottom: spacing.md }}>
       <Text style={text}>{t('sources.intro')}</Text>
+      <SourceLists
+        prefs={prefs}
+        enabled={canToggle && !prefs.legacySelectedIds}
+        onChange={updateSourcePrefs}
+      />
       <Text style={muted}>
         {predefined
           ? t('sources.predefinedOn')

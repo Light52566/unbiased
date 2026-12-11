@@ -46,6 +46,18 @@
     "languageRequired": "This feed doesn't say its language. Enter a language code and try again.",
     "rateLimited": "Too many attempts. Wait a minute and try again."
   },
+  "sourceLists": {
+    "title": "Your source lists",
+    "defaultName": "My sources",
+    "new": "New list",
+    "create": "Create",
+    "nameLabel": "List name",
+    "namePlaceholder": "For example: Work, or Türkiye only",
+    "rename": "Rename",
+    "renameNamed": "Rename {{name}}",
+    "delete": "Delete",
+    "deleteNamed": "Delete {{name}}"
+  },
   "story": {
     "loading": "Loading story",
     "notFound": "This story isn't available. It may have been removed.",
