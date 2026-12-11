@@ -7,7 +7,7 @@ import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
 import SourcesScreen from '@/app/sources';
 import { resources } from '@/i18n';
-import { parsePrefs, serializePrefs, type SourcePrefs } from '@/sources/prefs';
+import { parsePrefs, serializePrefs, sourceLists, type SourcePrefs } from '@/sources/prefs';
 import { readStored, writeStored } from '@/sources/storage';
 import { makeArticle } from '@/test-utils/mockFeed';
 
@@ -307,6 +307,45 @@ describe('Source picker', () => {
     const name = sl.deleteNamed.replace('{{name}}', sl.defaultName);
     expect(screen.queryByRole('button', { name })).toBeNull();
     expect(await saved()).toEqual({ off: [], on: [haber.id], custom: [] });
+  });
+
+  it('refuses a list name already in use, on create and on rename', async () => {
+    mockApi();
+    await renderRouter(routes, { initialUrl: '/sources' });
+    await screen.findByText('Örnek Haber');
+    const sl = en.sourceLists;
+    const taken = (name: string) => sl.nameTaken.replace('{{name}}', name);
+    const create = async (name: string) => {
+      await fireEvent.changeText(screen.getByLabelText(sl.nameLabel), name);
+      await fireEvent.press(screen.getByRole('button', { name: sl.create }));
+    };
+
+    await fireEvent.press(screen.getByRole('button', { name: sl.new }));
+    await create('Work');
+    // A second "work" (trimmed, any case) is refused and the form stays open.
+    await fireEvent.press(screen.getByRole('button', { name: sl.new }));
+    await create('  WORK ');
+    expect(screen.getByRole('alert')).toHaveTextContent(taken('WORK'));
+    expect(screen.getAllByRole('radio', { name: 'Work' })).toHaveLength(1);
+    // The default list's shown name is taken too.
+    await create(sl.defaultName.toLowerCase());
+    expect(screen.getByRole('alert')).toHaveTextContent(taken(sl.defaultName.toLowerCase()));
+    await create('Travel');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Travel' })).toBeTruthy();
+
+    // Renaming to another list's name is refused; recasing its own name is fine.
+    await fireEvent.press(
+      screen.getByRole('button', { name: sl.renameNamed.replace('{{name}}', 'Travel') }),
+    );
+    await fireEvent.changeText(screen.getByLabelText(sl.nameLabel), 'work');
+    await fireEvent.press(screen.getByRole('button', { name: sl.rename }));
+    expect(screen.getByRole('alert')).toHaveTextContent(taken('work'));
+    await fireEvent.changeText(screen.getByLabelText(sl.nameLabel), 'TRAVEL');
+    await fireEvent.press(screen.getByRole('button', { name: sl.rename }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'TRAVEL' })).toBeTruthy();
+    expect(sourceLists(await saved()).map((l) => l.name)).toEqual([undefined, 'Work', 'TRAVEL']);
   });
 
   it("the feed uses the active list's sources, falling back to the first for an unknown id", async () => {

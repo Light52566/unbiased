@@ -11,6 +11,7 @@ import {
   groupByCountry,
   isPredefined,
   isSelected,
+  listNameTaken,
   parsePrefs,
   pickerSources,
   pruneChoice,
@@ -286,6 +287,26 @@ describe('named source lists', () => {
     // The last list can't go.
     expect(deleteList(prefs, 'main')).toBe(prefs);
     expect(deleteList(prefs, 'gone')).toBe(prefs);
+  });
+
+  it('refuses a name another list has, trimmed and ignoring case', () => {
+    const prefs = createList(work(DEFAULT_PREFS), 'Şehir', 'city');
+    expect(listNameTaken(prefs, '  work ')).toBe(true);
+    expect(listNameTaken(prefs, 'şehir')).toBe(true);
+    expect(listNameTaken(prefs, 'ŞEHİR')).toBe(true); // Turkish dotted capital İ
+    expect(listNameTaken(prefs, 'Şehir')).toBe(true); // decomposed Ş
+    expect(listNameTaken(prefs, 'Travel')).toBe(false);
+    // The list being renamed may keep or recase its own name.
+    expect(listNameTaken(prefs, 'WORK', { except: 'work' })).toBe(false);
+    // The unnamed first list counts under the name it is shown with.
+    expect(listNameTaken(prefs, 'my sources')).toBe(false);
+    expect(listNameTaken(prefs, 'my sources', { defaultName: 'My sources' })).toBe(true);
+
+    expect(createList(prefs, ' WORK ', 'other')).toBe(prefs);
+    expect(createList(prefs, 'ŞEHİR', 'other')).toBe(prefs);
+    expect(renameList(prefs, 'city', 'work')).toBe(prefs);
+    const recased = renameList(prefs, 'work', 'WORK');
+    expect(sourceLists(recased).map((l) => l.name)).toEqual([undefined, 'WORK', 'Şehir']);
   });
 
   it('leaves a first-format choice alone until it is converted', () => {
