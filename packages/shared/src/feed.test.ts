@@ -4,12 +4,15 @@ import { describe, test } from 'node:test';
 import fc from 'fast-check';
 
 import {
+  balanceTargets,
+  DEFAULT_BALANCE_WEIGHTS,
   feedQueryKey,
   feedSearchParams,
   filterFromSearchParams,
   orderFromSearchParams,
   type FeedFilterSearchParams,
   type FeedOrder,
+  type FeedOrderSearchParams,
   type Filter,
 } from './index.ts';
 import { filterArb } from './testing.ts';
@@ -123,9 +126,47 @@ describe('feed order in the query string', () => {
       { sort: 'balanced', balance: '1' },
       { sort: 'balanced', balance: '-1,1,1' },
       { balance: '1,1,1' },
+      { 'balance.economic': '1,1,1' },
+      { sort: 'balanced', 'balance.social': '1' },
+      { sort: 'balanced', 'balance.social': '1,1,1,1,1,1' },
+      { sort: 'balanced', 'balance.government_alignment': '0,0' },
+      { sort: 'balanced', 'balance.economic': '1,x' },
     ]) {
       assert.equal(orderFromSearchParams(params).success, false, JSON.stringify(params));
     }
+  });
+
+  test('a per-axis target round-trips and overrides balance on its axis only', () => {
+    const order: FeedOrder = {
+      sort: 'balanced',
+      balance: [1, 1, 1],
+      axisBalance: { economic: [1, 2, 1], government_alignment: [2, 1] },
+    };
+    const query = feedSearchParams({ order });
+    assert.equal(query.get('balance.economic'), '1,2,1');
+    assert.equal(query.get('balance.government_alignment'), '2,1');
+    assert.equal(query.has('balance.social'), false);
+    const decoded = orderFromSearchParams(
+      Object.fromEntries(query) as FeedOrderSearchParams,
+      query.keys(),
+    );
+    assert.deepEqual(decoded.data, order);
+    assert.deepEqual(balanceTargets(order), {
+      economic: [1, 2, 1],
+      social: [1, 1, 1],
+      government_alignment: [2, 1],
+    });
+    assert.deepEqual(balanceTargets({ sort: 'balanced' }).social, DEFAULT_BALANCE_WEIGHTS);
+  });
+
+  test('rejects an unknown axis in balance.<axis> among the query keys', () => {
+    const query = new URLSearchParams({ sort: 'balanced', 'balance.ekonomik': '1,1,1' });
+    const decoded = orderFromSearchParams(
+      Object.fromEntries(query) as FeedOrderSearchParams,
+      query.keys(),
+    );
+    assert.ok(!decoded.success);
+    assert.deepEqual(decoded.error.issues[0]?.path, ['balance.ekonomik']);
   });
 
   test('a balanced order gets its own cache key; the default keeps the filter key', () => {

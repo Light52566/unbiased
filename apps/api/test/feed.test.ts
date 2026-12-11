@@ -195,6 +195,7 @@ describe('GET /feed', () => {
       ...AXIS_IDS.map((axis) => `axis.${axis}`),
       'sort',
       'balance',
+      ...AXIS_IDS.map((axis) => `balance.${axis}`),
       'limit',
       'cursor',
     ]);
@@ -308,11 +309,54 @@ describe('feed sort and balance', () => {
     expect(centreInTop(centre, 6)).toBeGreaterThan(centreInTop(edges, 6));
   });
 
+  it('ranks each axis toward its own balance.<axis> target', async () => {
+    // Each article is scored on economic and social; social leans the other way.
+    const twoAxes: FeedPage = {
+      ...seeded,
+      items: seeded.items.map((item, i) => ({
+        ...item,
+        scores: [
+          item.scores[0]!,
+          { ...item.scores[0]!, axis: 'social' as const, score: i % 3 === 0 ? 0 : -0.8 },
+        ],
+      })),
+    };
+    const readTwo = async (query: string) => {
+      const { app } = recordingApp(twoAxes);
+      const res = await app.request(`/feed${query}`);
+      expect(res.status).toBe(200);
+      return FeedPageSchema.parse(await res.json());
+    };
+    const economicCentre = await readTwo(
+      '?sort=balanced&balance.economic=1,8,1&balance.social=8,1,8',
+    );
+    const socialCentre = await readTwo(
+      '?sort=balanced&balance.economic=8,1,8&balance.social=1,8,1',
+    );
+    expect(ids(economicCentre)).not.toEqual(ids(socialCentre));
+    expect(centreInTop(economicCentre, 6)).toBeGreaterThan(centreInTop(socialCentre, 6));
+  });
+
+  it('uses balance on axes without their own balance.<axis>', async () => {
+    const overridden = await read('?sort=balanced&balance=4,1,4&balance.economic=1,4,1');
+    expect(ids(overridden)).toEqual(ids(await read('?sort=balanced&balance=1,4,1')));
+    expect(ids(overridden)).not.toEqual(ids(await read('?sort=balanced&balance=4,1,4')));
+    const otherAxis = await read('?sort=balanced&balance=1,4,1&balance.social=4,1,4');
+    expect(ids(otherAxis)).toEqual(ids(await read('?sort=balanced&balance=1,4,1')));
+  });
+
   it.each([
     'sort=oldest',
     'balance=1,1,1',
     'sort=balanced&balance=0,0,0',
     'sort=balanced&balance=x',
+    'balance.economic=1,1,1',
+    'sort=balanced&balance.economic=1',
+    'sort=balanced&balance.economic=1,1,1,1,1,1',
+    'sort=balanced&balance.social=0,0',
+    'sort=balanced&balance.social=1,,1',
+    'sort=balanced&balance.social=-1,1',
+    'sort=balanced&balance.ekonomik=1,1,1',
   ])('rejects %s', async (query) => {
     const { app, calls } = recordingApp(seeded);
     const res = await app.request(`/feed?${query}`);
