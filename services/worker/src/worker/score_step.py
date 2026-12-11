@@ -179,7 +179,7 @@ async def score_pending(
                 check_score(r, text=text, axis=axis, scorer_version=scorer.version)
             except BudgetExhausted:
                 # Scored in full on the next UTC day (pending_scores is newest first); a
-                # blend of the scorers that did answer stands until then (#521).
+                # blend of the scorers that did answer stands until then (#523).
                 over_budget.add((article.id, axis))
                 complete = False
                 continue

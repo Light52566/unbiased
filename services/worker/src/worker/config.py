@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     gemini_output_usd_per_mtok: float = Field(default=2.50, ge=0)
     #: Share of LLM_DAILY_BUDGET_USD the Gemini scorer may use in the score step: Gemini
     #: calls stop once the day's total spend reaches this share, so the rest stays for
-    #: Claude, and articles get a Claude-only blend until the next UTC day (#521).
+    #: Claude, and articles get a Claude-only blend until the next UTC day (#523).
     gemini_budget_share: float = Field(default=0.5, gt=0, le=1)
     #: Most USD spent on LLM calls (Claude and Gemini together) per UTC day, summed from
     #: the logged cost. Empty = no cap.
