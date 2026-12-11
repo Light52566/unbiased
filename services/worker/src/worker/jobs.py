@@ -18,7 +18,13 @@ from arq.connections import RedisSettings
 from arq.cron import CronJob, cron
 from psycopg_pool import AsyncConnectionPool
 
-from worker.budget import MemorySpendLedger, PostgresSpendLedger, SpendLedger, daily_budget
+from worker.budget import (
+    MemorySpendLedger,
+    PostgresSpendLedger,
+    SpendLedger,
+    daily_budget,
+    secondary_budget,
+)
 from worker.cluster import cluster_pending
 from worker.config import Settings, get_settings
 from worker.embed import MODEL_VERSION, BgeM3Embedder, Embedder, EmbedResult, embed_pending
@@ -193,7 +199,8 @@ def build_scorers(
         log.warning("SCORER=dummy; articles get placeholder scores, not real bias measures")
         registry.enable(DummyScorer())
         return registry
-    budget = daily_budget(settings, ledger or MemorySpendLedger())
+    ledger = ledger or MemorySpendLedger()
+    budget = daily_budget(settings, ledger)
     # Keys start with the scorer version, so both families can share one cache.
     cache: ResponseCache = RedisCache(redis) if redis is not None else MemoryCache()
     if settings.anthropic_api_key:
@@ -201,7 +208,9 @@ def build_scorers(
     else:
         log.warning("ANTHROPIC_API_KEY not set; no Claude rubric scorer")
     if settings.gemini_api_key:
-        registry.enable(build_gemini_scorer(settings, cache=cache, budget=budget))
+        # Stops at GEMINI_BUDGET_SHARE of the cap; Claude-only blends fill the rest of the day.
+        gemini_budget = secondary_budget(settings, ledger)
+        registry.enable(build_gemini_scorer(settings, cache=cache, budget=gemini_budget))
     if not (settings.anthropic_api_key or settings.gemini_api_key):
         log.warning("no LLM API key set; scoring with the source prior only")
     return registry

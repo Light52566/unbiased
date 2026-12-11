@@ -11,8 +11,10 @@ failure (`SCORE_RETRY_DELAY`). Until then, if another text scorer did answer, th
 components are blended under the blend version of that smaller set (#500), so one failing
 provider does not leave articles unscored; a later full blend is newer and replaces it in
 the API. With no text scorer answering, the axis stays unblended. After `max_attempts` failures with
-the same blend version the axis is no longer retried (#374). Once the day's LLM budget is
-spent (`worker.budget`) the remaining axes are left pending too; that is not a failure.
+the same blend version the axis is no longer retried (#374). A scorer over its
+budget (`worker.budget`) is not a failure: the axis is tried again later, and until then
+the scorers that did answer are blended as above. With the whole budget spent nothing
+answers and the axis waits for the next UTC day.
 """
 
 import asyncio
@@ -100,7 +102,8 @@ class ScoreRunResult:
     scored: int = 0
     #: (article, axis) pairs left for a later run because a scorer failed.
     failed: int = 0
-    #: Of `failed`, pairs that got a blend of the scorers that did answer meanwhile.
+    #: Pairs that got a blend of the scorers that did answer, because another failed or
+    #: was over its budget; they are tried again for the full blend.
     partial: int = 0
     #: (article, axis) pairs left for the next UTC day because the LLM budget is spent.
     over_budget: int = 0
@@ -175,9 +178,11 @@ async def score_pending(
                     )
                 check_score(r, text=text, axis=axis, scorer_version=scorer.version)
             except BudgetExhausted:
-                # Left pending; scored on the next UTC day (pending_scores is newest first).
+                # Scored in full on the next UTC day (pending_scores is newest first); a
+                # blend of the scorers that did answer stands until then (#521).
                 over_budget.add((article.id, axis))
-                return None
+                complete = False
+                continue
             except Exception:
                 log.exception("scoring article %s on %s with %s failed", article.id, axis,
                               scorer.version)  # fmt: skip
