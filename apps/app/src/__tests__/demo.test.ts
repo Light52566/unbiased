@@ -1,4 +1,10 @@
-import { createApiClient, EventPageSchema, FeedPageSchema } from '@unbiased/shared';
+import {
+  AXIS_IDS,
+  createApiClient,
+  EventDetailSchema,
+  EventPageSchema,
+  FeedPageSchema,
+} from '@unbiased/shared';
 
 import { resolveDemoMode } from '@/api/client';
 import {
@@ -188,6 +194,57 @@ describe('demo feed', () => {
     const page = EventPageSchema.parse(await (await response).json());
     expect(page.items.map((e) => e.id)).toEqual(DEMO_EVENTS.map((e) => e.id));
     expect(page.nextCursor).toBeNull();
+  });
+
+  it('opens every sample event, with scored members from its countries and languages', async () => {
+    for (const summary of DEMO_EVENTS) {
+      const response = demoFetch(`https://demo.invalid/events/${summary.id}`);
+      await jest.runAllTimersAsync();
+      const event = EventDetailSchema.parse(await (await response).json());
+      expect(event).toMatchObject({ id: summary.id, title: summary.title });
+      expect(event.articleCount).toBe(summary.articleCount);
+      expect(event.articles).toHaveLength(summary.articleCount);
+      for (const a of event.articles) {
+        expect(summary.countries).toContain(a.country);
+        expect(summary.languages).toContain(a.language);
+        expect(a.scores.map((s) => s.axis)).toEqual([...AXIS_IDS]);
+        expect(a.scores.every((s) => s.score !== null)).toBe(true);
+      }
+      expect(event.spread.map((s) => s.axis)).toEqual([...AXIS_IDS]);
+      expect(event.spread.every((s) => s.scoredCount === summary.articleCount)).toBe(true);
+      expect(event.blindspot).toBe(event.spread.some((s) => s.blindspot !== null));
+    }
+  });
+
+  it('gives at least one event a blindspot, and a Turkish one through the client', async () => {
+    const turkish = DEMO_EVENTS.find((e) => e.languages.includes('tr'))!;
+    const pending = client.getEvent(turkish.id);
+    await jest.runAllTimersAsync();
+    const event = await pending;
+    expect(event.articles.every((a) => a.language === 'tr')).toBe(true);
+    expect(event.blindspot).toBe(true);
+  });
+
+  it('pages through an event’s members by limit and cursor', async () => {
+    const big = DEMO_EVENTS.find((e) => e.articleCount > 5)!;
+    const first = client.getEvent(big.id, { limit: 5 });
+    await jest.runAllTimersAsync();
+    const page = await first;
+    expect(page.articles).toHaveLength(5);
+    expect(page.nextCursor).toBe('5');
+    const second = client.getEvent(big.id, { limit: 5, cursor: '5' });
+    await jest.runAllTimersAsync();
+    const rest = await second;
+    expect(rest.articles).toHaveLength(big.articleCount - 5);
+    expect(rest.nextCursor).toBeNull();
+    expect(rest.spread).toEqual(page.spread);
+  });
+
+  it('answers 404 for an unknown event', async () => {
+    const pending = client.getEvent('00000000-0000-4000-b000-999999999999');
+    const failed = expect(pending).rejects.toMatchObject({ name: 'ApiError', status: 404 });
+    await jest.runAllTimersAsync();
+    await failed;
   });
 
   it('answers 404 for an unknown id', async () => {
