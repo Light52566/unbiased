@@ -23,6 +23,8 @@ import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js
 import { registerListRoutes } from './lists/routes.js';
 import type { ListStore } from './lists/store.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
+import { registerSettingsRoutes } from './settings/routes.js';
+import type { SettingsStore } from './settings/store.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
 import type { SourceStore } from './sources/store.js';
@@ -76,6 +78,8 @@ export interface AppDeps {
   auth?: AuthService;
   /** Readers' lists; omit when there is no database (list routes then answer 503). */
   lists?: ListStore;
+  /** Readers' synced settings; omit when there is no database (/me/settings then answers 503). */
+  settings?: SettingsStore;
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
@@ -468,6 +472,7 @@ export function createApp(deps: AppDeps) {
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScore(c, next) : next()));
   registerScoreRoute(app, deps.score ?? {});
   registerListRoutes(app, { lists: deps.lists });
+  registerSettingsRoutes(app, { settings: deps.settings });
   registerAdminRoutes(
     app,
     deps.admin ?? {

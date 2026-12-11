@@ -9,6 +9,7 @@ export * from './filter.ts';
 export * from './list.ts';
 export * from './savedFeed.ts';
 export * from './score.ts';
+export * from './settings.ts';
 export * from './source.ts';
 export * from './spread.ts';
 export * from './topic.ts';
