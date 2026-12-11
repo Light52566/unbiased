@@ -57,6 +57,12 @@ export function renameSavedFeed(feeds: readonly SavedFeed[], id: string, name: s
 export const removeSavedFeed = (feeds: readonly SavedFeed[], id: string) =>
   feeds.filter((feed) => feed.id !== id);
 
+/**
+ * True for a feed saved under "all sources": it stores no `sourceIds`, so opening it
+ * uses whatever the reader's source choice is at that point, not a fixed list.
+ */
+export const followsSourceChoice = (feed: SavedFeed) => !feed.filter.sourceIds;
+
 /** The feed screen's route params for a saved feed: its filter and order, nothing else. */
 export const savedFeedParams = (feed: SavedFeed): Record<string, string> => ({
   ...filterToParams(feed.filter),

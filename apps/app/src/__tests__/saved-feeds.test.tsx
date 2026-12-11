@@ -1,6 +1,6 @@
 import { renderHook } from '@testing-library/react-native';
 import { feedSearchParams, savedFeedOrder, type SavedFeed } from '@unbiased/shared';
-import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 
 import { apiBaseUrl } from '@/api/client';
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -10,6 +10,7 @@ import RootLayout from '@/app/_layout';
 import { FEED_PAGE_SIZE } from '@/feed/useFeed';
 import { resources } from '@/i18n';
 import {
+  followsSourceChoice,
   makeSavedFeed,
   parseSavedFeeds,
   removeSavedFeed,
@@ -51,6 +52,7 @@ const turkish: SavedFeed = {
   sort: 'balanced',
   balance: [1, 2, 1],
 };
+const SRC = '00000000-0000-4000-8000-000000000001';
 const newest: SavedFeed = { id: 'us-1', name: 'US', filter: { countries: ['US'] }, sort: 'newest' };
 
 /** What the device holds right now, read the way a fresh app start reads it. */
@@ -145,6 +147,28 @@ describe('saved feeds on screen', () => {
 
     expect(view).toHavePathnameWithParams(`/?${new URLSearchParams(savedFeedParams(turkish))}`);
     expect(feedUrls(fetchMock)).toEqual([firstPage(turkish)]);
+  });
+
+  it('labels a feed saved under "all sources" as following the source choice', async () => {
+    const pinned: SavedFeed = {
+      ...newest,
+      id: 'src-1',
+      name: 'Wire',
+      filter: { sourceIds: [SRC] },
+    };
+    expect(followsSourceChoice(turkish)).toBe(true);
+    expect(followsSourceChoice(pinned)).toBe(false);
+
+    await loadSavedFeeds();
+    updateSavedFeeds(() => [turkish, pinned]);
+    mockFeedPages({ items: [], nextCursor: null });
+    await renderRouter(routes, { initialUrl: '/saved' });
+
+    const allSources = await screen.findByLabelText(named(tr.open, turkish.name));
+    expect(within(allSources).getByText(tr.followsSourceChoice)).toBeTruthy();
+    const fixed = screen.getByLabelText(named(tr.open, pinned.name));
+    expect(within(fixed).queryByText(tr.followsSourceChoice)).toBeNull();
+    expect(resources.en.savedFeeds.followsSourceChoice).toBeTruthy();
   });
 
   it('renames and deletes feeds in the Saved tab', async () => {
