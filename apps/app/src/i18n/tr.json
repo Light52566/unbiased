@@ -100,8 +100,30 @@
       }
     }
   },
-  "placeholder": {
-    "saved": "Kaydettiğiniz haberler burada görünecek."
+  "lists": {
+    "title": "Listeler",
+    "defaultName": "Kaydedilenler",
+    "save": "Kaydet",
+    "saved": "Kaydedildi ✓",
+    "saveTo": "{{name}} listesine kaydet",
+    "count_one": "{{count}} haber",
+    "count_other": "{{count}} haber",
+    "empty": "Henüz boş. Bir haberde “Kaydet”e dokunarak buraya ekleyin.",
+    "new": "Yeni liste",
+    "create": "Oluştur",
+    "rename": "Yeniden adlandır",
+    "renameNamed": "{{name}} listesini yeniden adlandır",
+    "nameLabel": "Liste adı",
+    "namePlaceholder": "Örneğin: Seçimler",
+    "addNote": "Not ekle",
+    "addNoteFor": "{{title}} haberine not ekle",
+    "editNote": "Notu düzenle",
+    "editNoteFor": "{{title}} haberindeki notu düzenle",
+    "noteLabel": "{{title}} notu",
+    "notePlaceholder": "Neden kaydettiniz",
+    "saveNote": "Notu kaydet",
+    "remove": "Kaldır",
+    "removeFrom": "{{title}} haberini {{name}} listesinden kaldır"
   },
   "events": {
     "loading": "Olaylar yükleniyor",

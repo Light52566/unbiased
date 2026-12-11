@@ -82,6 +82,12 @@ const app = createApp({
   },
   recordClient: adminStore?.recordClient,
   auth,
+  magicLinkRateLimit: {
+    limit: envInt(process.env.MAGIC_LINK_RATE_LIMIT, 10),
+    emailLimit: envInt(process.env.MAGIC_LINK_EMAIL_RATE_LIMIT, 3),
+    windowMs: envInt(process.env.MAGIC_LINK_RATE_WINDOW_SECONDS, 900) * 1000,
+    clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
+  },
   lists: listStore,
   settings: sql ? createPgSettingsStore(sql) : undefined,
 });

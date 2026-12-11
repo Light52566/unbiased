@@ -2,7 +2,7 @@ import { memoryAdapter } from 'better-auth/adapters/memory';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createApp } from '../src/app.js';
+import { createApp, type AppDeps } from '../src/app.js';
 import {
   authConfigFromEnv,
   createAuth,
@@ -13,6 +13,7 @@ import {
   type MagicLinkEmail,
 } from '../src/auth.js';
 import { emailLanguage, MAGIC_LINK_TEXT } from '../src/auth-email.js';
+import { clientAddress } from '../src/rate-limit.js';
 
 const SECRET = 'test-secret-that-is-long-enough-for-better-auth';
 const BASE_ENV = { BETTER_AUTH_SECRET: SECRET, BETTER_AUTH_URL: 'http://api.test/api' };
@@ -94,25 +95,44 @@ describe('requireUser', () => {
 });
 
 /** A real Better Auth on an in-memory database, behind the real app. */
-function authApp(config: AuthConfig) {
+function authApp(config: AuthConfig, magicLinkRateLimit?: AppDeps['magicLinkRateLimit']) {
   const sent: MagicLinkEmail[] = [];
+  const db: Record<'user' | 'session' | 'account' | 'verification', Record<string, unknown>[]> = {
+    user: [],
+    session: [],
+    account: [],
+    verification: [],
+  };
   const { service } = createAuth({
     config,
-    database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+    database: memoryAdapter(db),
     sendMagicLink: async (email) => {
       sent.push(email);
     },
   });
-  const app = createApp({ version: 't', checkDb: async () => 'ok', auth: service });
+  const app = createApp({
+    version: 't',
+    checkDb: async () => 'ok',
+    auth: service,
+    magicLinkRateLimit,
+  });
   // A gated route, as the bookmark and list routes will be.
   app.get('/me', requireUser, (c) => c.json({ email: c.get('user')?.email }));
-  return { app, sent };
+  return { app, sent, db };
 }
 
-const askForLink = (app: ReturnType<typeof authApp>['app'], email: string) =>
+const askForLink = (
+  app: ReturnType<typeof authApp>['app'],
+  email: string,
+  headers: Record<string, string> = {},
+) =>
   app.request('http://api.test/auth/sign-in/magic-link', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'accept-language': 'tr-TR,tr;q=0.9' },
+    headers: {
+      'content-type': 'application/json',
+      'accept-language': 'tr-TR,tr;q=0.9',
+      ...headers,
+    },
     body: JSON.stringify({ email }),
   });
 
@@ -143,7 +163,11 @@ describe('/auth/*', () => {
 
     expect((await askForLink(app, 'okur@example.org')).status).toBe(200);
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ email: 'okur@example.org', acceptLanguage: 'tr-TR,tr;q=0.9' });
+    expect(sent[0]).toMatchObject({
+      email: 'okur@example.org',
+      acceptLanguage: 'tr-TR,tr;q=0.9',
+      expiresIn: 300,
+    });
     // The link points at the public path, behind Caddy's /api prefix.
     const link = new URL(sent[0]!.url);
     expect(link.pathname).toBe('/api/auth/magic-link/verify');
@@ -182,6 +206,65 @@ describe('/auth/*', () => {
   });
 });
 
+describe('POST /auth/sign-in/magic-link rate limit', () => {
+  const CONFIG: AuthConfig = {
+    secret: SECRET,
+    apiUrl: 'http://api.test/api',
+    magicLink: { smtpUrl: 'smtp://unused', from: 'noreply@example.org' },
+  };
+  // As in production behind Caddy (TRUST_PROXY=1).
+  const behindProxy = (limit: number, emailLimit: number) =>
+    authApp(CONFIG, { limit, emailLimit, windowMs: 60_000, clientKey: clientAddress(true) });
+  const from = (ip: string) => ({ 'x-forwarded-for': ip });
+
+  it('answers 429 after the limit for one client address', async () => {
+    const { app, sent } = behindProxy(2, 100);
+    expect((await askForLink(app, 'a@example.org', from('203.0.113.1'))).status).toBe(200);
+    expect((await askForLink(app, 'b@example.org', from('203.0.113.1'))).status).toBe(200);
+    const res = await askForLink(app, 'c@example.org', from('203.0.113.1'));
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBeTruthy();
+    expect(await res.json()).toMatchObject({ error: 'rate_limited' });
+    expect(sent).toHaveLength(2);
+    // Another visitor has their own budget.
+    expect((await askForLink(app, 'c@example.org', from('203.0.113.2'))).status).toBe(200);
+  });
+
+  it('keys on the address the proxy appended, not hops the visitor prepends', async () => {
+    const { app } = behindProxy(1, 100);
+    expect((await askForLink(app, 'a@example.org', from('203.0.113.1'))).status).toBe(200);
+    const spoofed = from('198.51.100.7, 203.0.113.1');
+    expect((await askForLink(app, 'b@example.org', spoofed)).status).toBe(429);
+  });
+
+  it('answers 429 after the limit for one email address, from any client', async () => {
+    const { app, sent } = behindProxy(100, 2);
+    expect((await askForLink(app, 'okur@example.org', from('203.0.113.1'))).status).toBe(200);
+    expect((await askForLink(app, 'OKUR@Example.org', from('203.0.113.2'))).status).toBe(200);
+    expect((await askForLink(app, 'okur@example.org', from('203.0.113.3'))).status).toBe(429);
+    expect(sent).toHaveLength(2);
+    expect((await askForLink(app, 'diger@example.org', from('203.0.113.3'))).status).toBe(200);
+  });
+
+  it('hands Better Auth the real client address', async () => {
+    const { app, sent, db } = behindProxy(100, 100);
+    // Two hops: on its own, Better Auth does not trust this header and sees no address.
+    const headers = from('198.51.100.7, 203.0.113.9');
+    expect((await askForLink(app, 'okur@example.org', headers)).status).toBe(200);
+    const link = new URL(sent[0]!.url);
+    await app.request(`http://api.test/auth/magic-link/verify${link.search}`, { headers });
+    expect(db.session).toHaveLength(1);
+    expect(db.session[0]).toMatchObject({ ipAddress: '203.0.113.9' });
+  });
+
+  it('limits per email by default', async () => {
+    const { app } = authApp(CONFIG);
+    const codes: number[] = [];
+    for (let i = 0; i < 4; i++) codes.push((await askForLink(app, 'okur@example.org')).status);
+    expect(codes).toEqual([200, 200, 200, 429]);
+  });
+});
+
 describe('GET /auth/providers', () => {
   it('reports every method off when auth is off', async () => {
     const app = createApp({ version: 't', checkDb: async () => 'ok' });
@@ -212,7 +295,15 @@ describe('magic link email', () => {
 
   it('puts the link in every language', () => {
     for (const text of Object.values(MAGIC_LINK_TEXT)) {
-      expect(text.body('https://x.test/l')).toContain('https://x.test/l');
+      expect(text.body('https://x.test/l', 300)).toContain('https://x.test/l');
     }
+  });
+
+  it('states the configured expiry', () => {
+    expect(MAGIC_LINK_TEXT.en.body('https://x.test/l', 300)).toContain('expires in 5 minutes');
+    expect(MAGIC_LINK_TEXT.en.body('https://x.test/l', 600)).toContain('expires in 10 minutes');
+    expect(MAGIC_LINK_TEXT.en.body('https://x.test/l', 60)).toContain('expires in 1 minute.');
+    expect(MAGIC_LINK_TEXT.tr.body('https://x.test/l', 300)).toContain('5 dakika içinde');
+    expect(MAGIC_LINK_TEXT.tr.body('https://x.test/l', 900)).toContain('15 dakika içinde');
   });
 });

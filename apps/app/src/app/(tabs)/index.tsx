@@ -13,8 +13,10 @@ import { useFeed } from '@/feed/useFeed';
 import { filterFromParams, filterToParams, orderFromParams, orderToParams } from '@/feed/urlFilter';
 import { FeedFilters } from '@/components/FeedFilters';
 import { useRegionName } from '@/components/RegionPicker';
+import { SaveButton } from '@/components/SaveButton';
 import { SaveFeed } from '@/components/SaveFeed';
 import { refreshSettings } from '@/settings/sync';
+import { toSavedArticle } from '@/lists/model';
 import { feedFilterFor, pickerSources, setRegion } from '@/sources/prefs';
 import { useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
@@ -180,15 +182,18 @@ export default function FeedScreen() {
   };
 
   const renderItem = ({ item }: { item: FeedItem }) => (
-    <StoryCard
-      article={item}
-      sourceName={item.source.name}
-      locale={i18n.language}
-      colors={colors}
-      accessibilityHint={t('feed.openHint')}
-      onPress={() => router.push({ pathname: '/story/[id]', params: { id: item.id } })}
-      bias={biasFor(item)}
-    />
+    <View style={{ gap: spacing.xs }}>
+      <StoryCard
+        article={item}
+        sourceName={item.source.name}
+        locale={i18n.language}
+        colors={colors}
+        accessibilityHint={t('feed.openHint')}
+        onPress={() => router.push({ pathname: '/story/[id]', params: { id: item.id } })}
+        bias={biasFor(item)}
+      />
+      <SaveButton article={toSavedArticle(item)} />
+    </View>
   );
 
   return (

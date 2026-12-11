@@ -6,6 +6,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 
 import { AxisBalanceEditor } from '@/components/AxisBalanceEditor';
 import { FeedNameForm } from '@/components/FeedNameForm';
+import { SavedLists } from '@/components/SavedLists';
 import {
   followsSourceChoice,
   removeSavedFeed,
@@ -16,7 +17,7 @@ import {
 import { updateSavedFeeds, useSavedFeeds } from '@/savedFeeds/useSavedFeeds';
 import { useTheme } from '@/theme/useTheme';
 
-/** The reader's saved feeds: open one in the Feed tab, rename it or delete it. */
+/** The reader's lists of saved stories, then their saved feeds (open, rename, delete). */
 export default function SavedScreen() {
   const { t } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
@@ -132,18 +133,16 @@ export default function SavedScreen() {
       keyExtractor={(feed) => feed.id}
       renderItem={renderItem}
       ListHeaderComponent={
-        <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.lg }}>
-          {t('savedFeeds.title')}
-        </Text>
+        <>
+          <SavedLists />
+          <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.lg }}>
+            {t('savedFeeds.title')}
+          </Text>
+        </>
       }
       ListEmptyComponent={
         <Text style={{ color: colors.textMuted, fontSize: fontSize.md }}>
           {t('savedFeeds.empty')}
-        </Text>
-      }
-      ListFooterComponent={
-        <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, marginTop: spacing.lg }}>
-          {t('placeholder.saved')}
         </Text>
       }
     />

@@ -13,8 +13,11 @@ export interface RateLimitOptions {
   limit: number;
   /** Window length in milliseconds. */
   windowMs: number;
-  /** Identifies the client; requests with the same key share one budget. */
-  clientKey: (c: Context) => string;
+  /**
+   * Identifies the client; requests with the same key share one budget. May be async, e.g.
+   * to key on a field of the request body.
+   */
+  clientKey: (c: Context) => string | Promise<string>;
   /** Clock; injectable for tests. */
   now?: () => number;
   /** Most clients tracked at once; at the cap the oldest window is evicted. */
@@ -52,8 +55,8 @@ export function rateLimit(options: RateLimitOptions): RateLimitMiddleware {
   const windows = new Map<string, { count: number; resetAt: number }>();
 
   const handler: MiddlewareHandler = async (c, next) => {
+    const key = await options.clientKey(c);
     const t = now();
-    const key = options.clientKey(c);
     let entry = windows.get(key);
     if (!entry || entry.resetAt <= t) {
       windows.delete(key);

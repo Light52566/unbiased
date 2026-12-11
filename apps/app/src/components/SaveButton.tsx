@@ -1,0 +1,72 @@
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import {
+  DEFAULT_LIST_ID,
+  isSaved,
+  toggleSaved,
+  type LocalList,
+  type SavedArticle,
+} from '@/lists/model';
+import { updateLists, useLists } from '@/lists/useLists';
+import { useTheme } from '@/theme/useTheme';
+
+/** A list's name as shown: the default list is named in the reader's language until renamed. */
+export const listName = (list: LocalList, t: TFunction) => list.name ?? t('lists.defaultName');
+
+interface Props {
+  article: SavedArticle;
+  /** Show one toggle per list (story screen) instead of just the Saved list (feed cards). */
+  allLists?: boolean;
+}
+
+/** Save or unsave a story. Works offline; the change syncs when the API can take it. */
+export function SaveButton({ article, allLists = false }: Props) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const { loaded, state } = useLists();
+  if (!loaded) return null;
+  const lists = allLists ? state.lists : state.lists.filter((l) => l.id === DEFAULT_LIST_ID);
+  return (
+    <View style={[styles.row, { gap: spacing.sm }]}>
+      {lists.map((list) => {
+        const saved = isSaved(list, article.id);
+        const name = listName(list, t);
+        const label =
+          list.id === DEFAULT_LIST_ID && !allLists
+            ? t(saved ? 'lists.saved' : 'lists.save')
+            : `${saved ? '✓ ' : ''}${name}`;
+        return (
+          <Pressable
+            key={list.id}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: saved }}
+            accessibilityLabel={t('lists.saveTo', { name })}
+            onPress={() => updateLists((s) => toggleSaved(s, list.id, article))}
+            style={[
+              styles.pill,
+              {
+                borderColor: colors.primary,
+                backgroundColor: saved ? colors.primary : colors.surface,
+                borderRadius: radius.lg,
+                paddingHorizontal: spacing.sm,
+              },
+            ]}
+          >
+            <Text
+              style={{ color: saved ? colors.background : colors.primary, fontSize: fontSize.sm }}
+            >
+              {label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  pill: { borderWidth: 1, paddingVertical: 4 },
+});
