@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+import { AxisIdSchema } from './axis.ts';
+import { FeedItemSchema } from './feed.ts';
+
 /** A group of articles (in any language) covering the same real-world event. */
 export const EventSummarySchema = z.object({
   id: z.uuid(),
@@ -18,6 +21,44 @@ export const EventPageSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 export type EventPage = z.infer<typeof EventPageSchema>;
+
+/** Number of equal-width bins from -1 to 1 that a spread counts articles in. */
+export const SPREAD_BINS = 5;
+
+/** A side is a blindspot when it holds under this share of an axis's scored coverage. */
+export const BLINDSPOT_SHARE = 0.1;
+
+/** How an event's member articles spread over one axis. */
+export const EventAxisSpreadSchema = z.object({
+  axis: AxisIdSchema,
+  /** Member articles with a score on this axis. */
+  scoredCount: z.number().int().nonnegative(),
+  /**
+   * Share of the scored articles in each fifth of the axis, from -1 to 1. Each fifth holds
+   * [low, high) and the last one also holds 1. All 0 when nothing is scored.
+   */
+  shares: z.array(z.number().min(0).max(1)).length(SPREAD_BINS),
+  /**
+   * The side (its two outer fifths: below -0.2 or from 0.2 up) holding under 10% of the
+   * scored articles, `both` when coverage sits in the centre fifth; null when neither side
+   * does, or nothing is scored.
+   */
+  blindspot: z.enum(['negative', 'positive', 'both']).nullable(),
+});
+export type EventAxisSpread = z.infer<typeof EventAxisSpreadSchema>;
+
+/** One event with every member article and its coverage spread, for the event view. */
+export const EventDetailSchema = EventSummarySchema.extend({
+  /** Every member article; 0 for an event the clusterer has emptied. */
+  articleCount: z.number().int().nonnegative(),
+  /** Member articles, newest first, each with its outlet and global score per axis. */
+  articles: z.array(FeedItemSchema),
+  /** One entry per axis, in the order of AXIS_IDS. */
+  spread: z.array(EventAxisSpreadSchema),
+  /** True when any axis has a blindspot. */
+  blindspot: z.boolean(),
+});
+export type EventDetail = z.infer<typeof EventDetailSchema>;
 
 export interface EventPageRequest {
   /** Only events with an article for one of these countries / in one of these languages. */

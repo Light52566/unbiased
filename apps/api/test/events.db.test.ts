@@ -6,7 +6,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import { createApp } from '../src/app.js';
 import { connect, type Sql } from '../src/db.js';
-import { EventPageSchema, makeListEvents, type EventPage } from '../src/events.js';
+import {
+  EventDetailSchema,
+  EventPageSchema,
+  makeGetEvent,
+  makeListEvents,
+  type EventPage,
+} from '../src/events.js';
 
 const url = process.env.DATABASE_URL;
 
@@ -24,6 +30,8 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     rates: 'Faiz kararı / Rate decision',
   };
 
+  const eventIds: Record<string, string> = {};
+
   const get = async (query: string): Promise<EventPage> => {
     const res = await app.request(`/events?${query}`);
     expect(res.status).toBe(200);
@@ -37,6 +45,7 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
       version: 'test',
       checkDb: async () => 'ok',
       listEvents: makeListEvents(sql),
+      getEvent: makeGetEvent(sql),
     });
     const [source] = await sql<{ id: string }[]>`
       insert into sources (name, url, country, language)
@@ -48,6 +57,7 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
         values (${title}, ${at('00:00:00')}::timestamptz, ${at(lastSeen)}::timestamptz)
         returning id`;
       inserted.events.push(row!.id);
+      eventIds[title] = row!.id;
       for (const [language, country] of articles) {
         const [link] = await sql<{ article_id: string }[]>`
           with a as (
@@ -100,5 +110,46 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     const first = await get('limit=2');
     const second = await get(`limit=1&cursor=${first.nextCursor}`);
     expect(summary(second)).toEqual([[titles.storm, 1]]);
+  });
+
+  it('returns one event with its articles, outlet scores, spread and blindspot', async () => {
+    // The rates event's three articles, inserted first.
+    const [left, nearLeft, centre] = inserted.articles;
+    const score = (articleId: string, version: string, value: number, at: string) =>
+      sql`insert into article_scores
+          (article_id, axis_id, scorer_version, value, confidence, created_at)
+        values (${articleId}, 'economic', ${version}, ${value}, 0.8, ${at}::timestamptz)`;
+    // The older blend sits on the right; only the latest one counts.
+    await score(left!, 'blend@1.0.0+old', 0.9, '2026-01-01T00:00:00Z');
+    await score(left!, 'blend@1.0.0+new', -0.8, '2026-02-01T00:00:00Z');
+    await score(nearLeft!, 'blend@1.0.0+new', -0.5, '2026-02-01T00:00:00Z');
+    await score(centre!, 'blend@1.0.0+new', 0.1, '2026-02-01T00:00:00Z');
+
+    const res = await app.request(`/events/${eventIds[titles.rates]}`);
+    expect(res.status).toBe(200);
+    const event = EventDetailSchema.parse(await res.json());
+    expect(event.title).toBe(titles.rates);
+    expect(event.articleCount).toBe(3);
+    expect(event.articles.map((a) => a.id).sort()).toEqual([left, nearLeft, centre].sort());
+    expect(event.articles.every((a) => a.source.name === 'Events test')).toBe(true);
+    const leftScore = event.articles
+      .find((a) => a.id === left)!
+      .scores.find((s) => s.axis === 'economic');
+    expect(leftScore).toMatchObject({ score: -0.8, scorerVersion: 'blend@1.0.0+new' });
+
+    const economic = event.spread.find((s) => s.axis === 'economic')!;
+    expect(economic.scoredCount).toBe(3);
+    expect(economic.shares.map((x) => Math.round(x * 3))).toEqual([1, 1, 1, 0, 0]);
+    expect(economic.blindspot).toBe('positive');
+    expect(event.spread.find((s) => s.axis === 'social')).toMatchObject({
+      scoredCount: 0,
+      blindspot: null,
+    });
+    expect(event.blindspot).toBe(true);
+  });
+
+  it('answers 404 for an unknown event', async () => {
+    const res = await app.request(`/events/${crypto.randomUUID()}`);
+    expect(res.status).toBe(404);
   });
 });

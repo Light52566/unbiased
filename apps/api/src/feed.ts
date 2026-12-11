@@ -213,7 +213,8 @@ export function feedConditions(sql: Sql, filter: FeedFilter, cursor?: FeedCursor
   return conditions;
 }
 
-interface FeedRow {
+/** An article row joined with its source, as GET /feed and GET /events/{id} read it. */
+export interface ArticleSourceRow {
   id: string;
   source_id: string;
   url: string;
@@ -224,15 +225,42 @@ interface FeedRow {
   published_at: Date;
   source_name: string;
   source_url: string;
+}
+
+interface FeedRow extends ArticleSourceRow {
   cursor_at: string;
 }
 
 /** Latest blend row per (article, axis) for one page of articles, in a single query. */
-function readPageBlends(sql: Sql, ids: readonly string[]) {
+export function readPageBlends(sql: Sql, ids: readonly string[]) {
   return sql<(BlendRow & { article_id: string })[]>`
     select article_id, axis_id, scorer_version, value, confidence, calibrated
     from (${latestBlends(sql, sql`article_id = any(${ids}::uuid[])`)}) b
   `;
+}
+
+/** A feed item from its row and the blends read with it (score fields null where none). */
+export function toFeedItem(
+  row: ArticleSourceRow,
+  blends: readonly (BlendRow & { article_id: string })[],
+): FeedItem {
+  return {
+    id: row.id,
+    sourceId: row.source_id,
+    url: row.url,
+    title: row.title,
+    summary: row.summary,
+    language: row.language,
+    country: row.country,
+    publishedAt: row.published_at.toISOString(),
+    source: { id: row.source_id, name: row.source_name, url: row.source_url },
+    scores: AXIS_IDS.map((axis) =>
+      globalScore(
+        axis,
+        blends.find((b) => b.article_id === row.id && b.axis_id === axis),
+      ),
+    ),
+  };
 }
 
 /** Feed backed by Postgres: newest first, keyset paging on (published_at, id). */
@@ -260,23 +288,7 @@ export function makeListFeed(sql: Sql): ListFeed {
           )
         : [];
     return {
-      items: page.map((row) => ({
-        id: row.id,
-        sourceId: row.source_id,
-        url: row.url,
-        title: row.title,
-        summary: row.summary,
-        language: row.language,
-        country: row.country,
-        publishedAt: row.published_at.toISOString(),
-        source: { id: row.source_id, name: row.source_name, url: row.source_url },
-        scores: AXIS_IDS.map((axis) =>
-          globalScore(
-            axis,
-            blends.find((b) => b.article_id === row.id && b.axis_id === axis),
-          ),
-        ),
-      })),
+      items: page.map((row) => toFeedItem(row, blends)),
       nextCursor:
         rows.length > limit && last
           ? encodeCursor({ publishedAt: last.cursor_at, id: last.id })
