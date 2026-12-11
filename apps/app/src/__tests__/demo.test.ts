@@ -14,6 +14,7 @@ import {
   DEMO_SOURCES,
   demoArticle,
   demoArticles,
+  demoEvent,
   demoFetch,
 } from '@/api/demo';
 
@@ -219,7 +220,20 @@ describe('demo feed', () => {
     }
   });
 
+  it('gives every sample event a lean between -1 and 1 on every axis', () => {
+    for (const e of DEMO_EVENTS) {
+      expect(Object.keys(e.leans).sort()).toEqual([...AXIS_IDS].sort());
+      for (const axis of AXIS_IDS) {
+        expect(Number.isFinite(e.leans[axis])).toBe(true);
+        expect(Math.abs(e.leans[axis])).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
   it('gives at least one event a blindspot, and a Turkish one through the client', async () => {
+    const url = new URL('https://demo.invalid/events');
+    expect(DEMO_EVENTS.some((e) => demoEvent(e.id, url)?.blindspot)).toBe(true);
+
     const turkish = DEMO_EVENTS.find((e) => e.languages.includes('tr'))!;
     const pending = client.getEvent(turkish.id);
     await jest.runAllTimersAsync();
