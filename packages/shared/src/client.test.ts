@@ -17,6 +17,7 @@ import {
   type EventDetail,
   type EventPage,
   type FeedPage,
+  type SharedList,
   type Source,
 } from './index.ts';
 
@@ -503,5 +504,46 @@ describe('source error codes', () => {
     assert.equal(isSourceErrorCode(undefined), false);
     assert.ok(SOURCE_ERROR_CODES.includes('rate_limited'));
     assert.ok(SOURCE_ERROR_CODES.includes('discovery_timeout'));
+  });
+});
+
+describe('createApiClient().getSharedList', () => {
+  const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz012-_9';
+  const SHARED: SharedList = {
+    name: 'Seçim haberleri',
+    isDefault: false,
+    updatedAt: '2026-12-07T09:00:00.000Z',
+    items: [
+      {
+        article: {
+          id: '3f2b8c1e-5d4a-4c6b-9e7f-1a2b3c4d5e6f',
+          url: 'https://example.com.tr/haber/1',
+          title: 'Meclis bütçeyi kabul etti',
+          language: 'tr',
+          country: 'TR',
+          publishedAt: '2026-12-07T09:00:00.000Z',
+          source: { id: '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10', name: 'Örnek Haber' },
+        },
+        addedAt: '2026-12-07T10:00:00.000Z',
+      },
+    ],
+  };
+
+  test('reads /shared/lists/{token} without credentials', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(SHARED));
+    const client = createApiClient({ baseUrl: 'http://localhost:3000/', fetch: fetchFn });
+    assert.deepEqual(await client.getSharedList(TOKEN), SHARED);
+    assert.deepEqual(urls, [`http://localhost:3000/shared/lists/${TOKEN}`]);
+  });
+
+  test('a revoked link throws ApiError 404', async () => {
+    const { fetchFn } = recordingFetch(() =>
+      Response.json({ error: 'not_found', message: 'No shared list' }, { status: 404 }),
+    );
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+    await assert.rejects(
+      client.getSharedList(TOKEN),
+      (err) => err instanceof ApiError && err.status === 404 && err.code === 'not_found',
+    );
   });
 });

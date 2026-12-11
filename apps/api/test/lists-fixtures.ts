@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_LIST_NAME, type List, type ListDetail } from '@unbiased/shared';
 
 import { NO_AUTH_METHODS, type AuthService, type AuthUser } from '../src/auth.js';
-import type { ListStore } from '../src/lists/store.js';
+import { newShareToken, type ListStore } from '../src/lists/store.js';
 
 /** Auth whose session is the reader named by `Authorization: Bearer <id>`. */
 export function bearerAuth(): AuthService {
@@ -34,6 +34,7 @@ interface MemList {
   name: string;
   isDefault: boolean;
   createdAt: string;
+  shareToken?: string;
   items: Map<string, { note: string | null; addedAt: string }>;
 }
 
@@ -117,6 +118,24 @@ export function memoryListStore(articleIds: readonly string[]): ListStore {
     },
     async removeItem(userId, id, articleId) {
       return own(userId, id)?.items.delete(articleId) ?? false;
+    },
+    async share(userId, id) {
+      const l = own(userId, id);
+      if (!l) return undefined;
+      l.shareToken ??= newShareToken();
+      return l.shareToken;
+    },
+    async unshare(userId, id) {
+      const l = own(userId, id);
+      if (!l) return false;
+      delete l.shareToken;
+      return true;
+    },
+    async getShared(token) {
+      const l = lists.find((x) => x.shareToken === token);
+      if (!l) return undefined;
+      const { name, isDefault, updatedAt, items } = detail(l);
+      return { name, isDefault, updatedAt, items: items.map(({ note: _, ...item }) => item) };
     },
   };
 }

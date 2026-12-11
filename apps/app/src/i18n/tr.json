@@ -123,7 +123,15 @@
     "notePlaceholder": "Neden kaydettiniz",
     "saveNote": "Notu kaydet",
     "remove": "Kaldır",
-    "removeFrom": "{{title}} haberini {{name}} listesinden kaldır"
+    "removeFrom": "{{title}} haberini {{name}} listesinden kaldır",
+    "shared": {
+      "heading": "Unbiased'da paylaşılan bir liste",
+      "updated": "Güncellendi: {{date}}",
+      "empty": "Bu listede henüz haber yok.",
+      "notFound": "Bu bağlantı çalışmıyor. Liste artık paylaşılmıyor olabilir.",
+      "unavailable": "Liste yüklenemedi. Biraz sonra tekrar deneyin.",
+      "openApp": "Unbiased'ı aç"
+    }
   },
   "events": {
     "loading": "Olaylar yükleniyor",

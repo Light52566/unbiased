@@ -141,6 +141,13 @@
       "when": 1797014045078,
       "tag": "0019_user_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797027464212,
+      "tag": "0020_lists_share_token",
+      "breakpoints": true
     }
   ]
 }

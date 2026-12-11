@@ -139,6 +139,71 @@ describe('/lists', () => {
   });
 });
 
+describe('sharing a list by link', () => {
+  it('shows the list to anyone with the link, without the notes, until it is revoked', async () => {
+    const app = listApp();
+    const list = await createList(app, 'ayse', 'Seçim haberleri');
+    await call(app, 'ayse', 'PUT', `/lists/${list.id}/items/${ARTICLE}`, { note: 'gizli not' });
+
+    const shared = await call(app, 'ayse', 'PUT', `/lists/${list.id}/share`);
+    expect(shared.status).toBe(200);
+    const { token } = (await shared.json()) as { token: string };
+    expect(token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    // Sharing again keeps the link.
+    const again = await call(app, 'ayse', 'PUT', `/lists/${list.id}/share`);
+    expect(await again.json()).toEqual({ token });
+
+    // No session needed.
+    const read = await app.request(`/shared/lists/${token}`);
+    expect(read.status).toBe(200);
+    expect(read.headers.get('cache-control')).toBe('no-store');
+    const body = await read.json();
+    expect(body).toMatchObject({
+      name: 'Seçim haberleri',
+      isDefault: false,
+      items: [{ article: { id: ARTICLE, language: 'tr' } }],
+    });
+    expect(JSON.stringify(body)).not.toContain('gizli not');
+    expect(JSON.stringify(body)).not.toContain('ayse');
+
+    // Revoking stops access, and a new share gives a new link.
+    expect((await call(app, 'ayse', 'DELETE', `/lists/${list.id}/share`)).status).toBe(204);
+    const revoked = await app.request(`/shared/lists/${token}`);
+    expect(revoked.status).toBe(404);
+    expect(await revoked.json()).toMatchObject({ error: 'not_found' });
+    const reshared = await call(app, 'ayse', 'PUT', `/lists/${list.id}/share`);
+    const { token: next } = (await reshared.json()) as { token: string };
+    expect(next).not.toBe(token);
+    expect((await app.request(`/shared/lists/${token}`)).status).toBe(404);
+    expect((await app.request(`/shared/lists/${next}`)).status).toBe(200);
+  });
+
+  it("does not let a reader share or revoke another reader's list", async () => {
+    const app = listApp();
+    const mine = await createList(app, 'ayse', 'Özel');
+    const { token } = (await (
+      await call(app, 'ayse', 'PUT', `/lists/${mine.id}/share`)
+    ).json()) as {
+      token: string;
+    };
+    for (const method of ['PUT', 'DELETE']) {
+      const res = await call(app, 'mehmet', method, `/lists/${mine.id}/share`);
+      expect(res.status, method).toBe(404);
+    }
+    expect((await app.request(`/shared/lists/${token}`)).status).toBe(200);
+    for (const method of ['PUT', 'DELETE']) {
+      expect((await app.request(`/lists/${mine.id}/share`, { method })).status).toBe(401);
+    }
+  });
+
+  it('answers 404 to unknown tokens and 400 to malformed ones', async () => {
+    const app = listApp();
+    expect((await app.request(`/shared/lists/${'a'.repeat(32)}`)).status).toBe(404);
+    expect((await app.request('/shared/lists/short')).status).toBe(400);
+    expect((await app.request(`/shared/lists/${'a'.repeat(31)}%2F`)).status).toBe(400);
+  });
+});
+
 describe('sign-up', () => {
   it('runs onUserCreated once for a new reader', async () => {
     const sent: MagicLinkEmail[] = [];
