@@ -15,6 +15,7 @@ import { connect, makeDbCheck } from './db.js';
 import { makeGetEvent, makeListEvents } from './events.js';
 import { makeListFeed } from './feed.js';
 import { clientAddress, envInt } from './rate-limit.js';
+import { createPgListStore } from './lists/store.js';
 import { createPgSourceStore } from './sources/store.js';
 import { resolveVersion } from './version.js';
 
@@ -24,8 +25,9 @@ const budgetEnv = process.env.LLM_DAILY_BUDGET_USD?.trim();
 const corsOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
 // Auth needs the database too; without one every request stays anonymous.
 const authConfig = sql ? authConfigFromEnv() : undefined;
+const listStore = sql ? createPgListStore(sql) : undefined;
 const auth =
-  sql && authConfig
+  sql && authConfig && listStore
     ? createAuth({
         config: authConfig,
         database: drizzleAdapter(drizzle(sql), {
@@ -36,6 +38,7 @@ const auth =
           authConfig.magicLink &&
           smtpMagicLinkSender(authConfig.magicLink.smtpUrl, authConfig.magicLink.from),
         trustedOrigins: corsOrigins,
+        onUserCreated: (userId) => listStore.ensureDefault(userId),
       }).service
     : undefined;
 const app = createApp({
@@ -78,6 +81,7 @@ const app = createApp({
   },
   recordClient: adminStore?.recordClient,
   auth,
+  lists: listStore,
 });
 const port = Number(process.env.PORT ?? 3000);
 

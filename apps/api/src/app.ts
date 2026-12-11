@@ -20,6 +20,8 @@ import { AUTH_MOUNT, sessionMiddleware, type AuthService } from './auth.js';
 import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
 import type { AdminStore } from './admin-store.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
+import { registerListRoutes } from './lists/routes.js';
+import type { ListStore } from './lists/store.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
@@ -72,6 +74,8 @@ export interface AppDeps {
   recordClient?: AdminStore['recordClient'];
   /** Accounts (Better Auth). Omit and /auth/* answers 503 and every request is anonymous. */
   auth?: AuthService;
+  /** Readers' lists; omit when there is no database (list routes then answer 503). */
+  lists?: ListStore;
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
@@ -305,7 +309,13 @@ export function createApp(deps: AppDeps) {
 
   // Only for local dev (Expo web on another port); production serves the app on the same origin.
   if (deps.corsOrigins?.length) {
-    app.use('*', cors({ origin: [...deps.corsOrigins], allowMethods: ['GET', 'HEAD', 'POST'] }));
+    app.use(
+      '*',
+      cors({
+        origin: [...deps.corsOrigins],
+        allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'],
+      }),
+    );
   }
 
   // Sign-in (/api/auth/* behind Caddy). Better Auth answers these itself, outside OpenAPI.
@@ -457,6 +467,7 @@ export function createApp(deps: AppDeps) {
   });
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScore(c, next) : next()));
   registerScoreRoute(app, deps.score ?? {});
+  registerListRoutes(app, { lists: deps.lists });
   registerAdminRoutes(
     app,
     deps.admin ?? {

@@ -96,10 +96,12 @@ export interface CreateAuthOptions {
   sendMagicLink?: (email: MagicLinkEmail) => Promise<void>;
   /** Browser origins allowed to call the auth routes (CORS_ORIGINS). */
   trustedOrigins?: readonly string[];
+  /** Runs once a new reader's row is stored, e.g. to make their default list. */
+  onUserCreated?: (userId: string) => Promise<void>;
 }
 
 export function createAuth(options: CreateAuthOptions) {
-  const { config } = options;
+  const { config, onUserCreated } = options;
   const baseURL = `${config.apiUrl.replace(/\/+$/, '')}${AUTH_MOUNT}`;
   const basePath = new URL(baseURL).pathname;
   const plugins: BetterAuthPlugin[] = [];
@@ -130,6 +132,21 @@ export function createAuth(options: CreateAuthOptions) {
     socialProviders,
     trustedOrigins,
     telemetry: { enabled: false },
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (created) => {
+            if (!onUserCreated) return;
+            // Sign-up must not fail over this; GET /lists makes a missing default list later.
+            try {
+              await onUserCreated(created.id);
+            } catch (error) {
+              console.warn('onUserCreated failed', error);
+            }
+          },
+        },
+      },
+    },
   });
 
   const service: AuthService = {
