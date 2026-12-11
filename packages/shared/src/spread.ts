@@ -1,11 +1,13 @@
+// Coverage spread of an event. GET /events/{id} (apps/api) and the app's demo mode both
+// use this one implementation, so the demo cannot drift from the API.
+import { AXIS_IDS } from './axis.ts';
 import {
-  AXIS_IDS,
   BLINDSPOT_MIN_SCORED,
   BLINDSPOT_SHARE,
   SPREAD_BINS,
   type EventAxisSpread,
-  type FeedItem,
-} from '@unbiased/shared';
+} from './event.ts';
+import type { FeedItem } from './feed.ts';
 
 /**
  * Inner edges of the fifths of [-1, 1]. Compared directly rather than computed with
