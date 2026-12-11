@@ -115,11 +115,19 @@ export interface EventArticlesQuery {
   cursor?: FeedCursor;
 }
 
+/** An event the nightly merge absorbed: `movedTo` is the id of the event that survives. */
+export interface EventMoved {
+  movedTo: string;
+}
+
 /**
  * Reads one event with a page of its member articles and the spread over all of them;
- * undefined when no event has this id.
+ * `{ movedTo }` when the event was merged into another, undefined when no event has this id.
  */
-export type GetEvent = (id: string, query: EventArticlesQuery) => Promise<EventDetail | undefined>;
+export type GetEvent = (
+  id: string,
+  query: EventArticlesQuery,
+) => Promise<EventDetail | EventMoved | undefined>;
 
 export const EventParamsSchema = z.object({
   id: z.uuid().openapi({
@@ -165,7 +173,13 @@ export function makeGetEvent(sql: Sql): GetEvent {
     const [event] = await sql<EventHeadRow[]>`
       select id, title, first_seen_at, last_seen_at from events where id = ${id}::uuid
     `;
-    if (!event) return undefined;
+    if (!event) {
+      // The worker collapses merge chains when it writes, so one hop reaches the final event.
+      const [redirect] = await sql<{ to_event_id: string }[]>`
+        select to_event_id from event_redirects where from_event_id = ${id}::uuid
+      `;
+      return redirect ? { movedTo: redirect.to_event_id } : undefined;
+    }
     const memberIds = (
       await sql<{ article_id: string }[]>`
         select article_id from event_articles where event_id = ${id}::uuid

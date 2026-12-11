@@ -176,6 +176,18 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     expect(second.spread.find((s) => s.axis === 'economic')?.scoredCount).toBe(3);
   });
 
+  it('redirects an event the merge absorbed to the surviving event', async () => {
+    // Deleted with the surviving event in afterAll (on delete cascade).
+    const absorbed = crypto.randomUUID();
+    const kept = eventIds[titles.rates]!;
+    await sql`insert into event_redirects (from_event_id, to_event_id) values (${absorbed}, ${kept})`;
+    const res = await app.request(`/events/${absorbed}?limit=2`);
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe(`${kept}?limit=2`);
+    const followed = await app.request(`/events/${kept}?limit=2`);
+    expect(EventDetailSchema.parse(await followed.json()).title).toBe(titles.rates);
+  });
+
   it('answers 404 for an unknown event', async () => {
     const res = await app.request(`/events/${crypto.randomUUID()}`);
     expect(res.status).toBe(404);

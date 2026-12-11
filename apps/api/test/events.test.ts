@@ -99,6 +99,8 @@ const detail: EventDetail = {
   blindspot: false,
 };
 
+const absorbedId = '11111111-1111-4111-8111-111111111111';
+
 function detailApp(withDb = true) {
   const calls: [string, EventArticlesQuery][] = [];
   const app = createApp({
@@ -107,6 +109,7 @@ function detailApp(withDb = true) {
     getEvent: withDb
       ? async (id, query) => {
           calls.push([id, query]);
+          if (id === absorbedId) return { movedTo: eventId };
           return id === eventId ? detail : undefined;
         }
       : undefined,
@@ -148,6 +151,26 @@ describe('GET /events/{id}', () => {
     const names = doc.paths['/events/{id}']!.get.parameters.map((p) => p.name);
     expect(names).toEqual(expect.arrayContaining(['id', 'limit', 'cursor']));
     expect(doc.components.schemas.EventDetail?.required).toContain('nextCursor');
+  });
+
+  it('redirects a merged event to the surviving one, keeping the query', async () => {
+    const { app } = detailApp();
+    const res = await app.request(`/events/${absorbedId}?limit=5`);
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe(`${eventId}?limit=5`);
+    // Resolved against the request URL, it lands on the surviving event.
+    const target = new URL(res.headers.get('location')!, `http://api.test/events/${absorbedId}`);
+    expect(target.pathname).toBe(`/events/${eventId}`);
+    const followed = await app.request(target.pathname + target.search);
+    expect(followed.status).toBe(200);
+  });
+
+  it('documents the redirect in OpenAPI', async () => {
+    const res = await detailApp().app.request('/openapi.json');
+    const doc = (await res.json()) as {
+      paths: Record<string, { get: { responses: Record<string, { headers?: object }> } }>;
+    };
+    expect(doc.paths['/events/{id}']!.get.responses['301']?.headers).toHaveProperty('Location');
   });
 
   it('answers 404 for an unknown id', async () => {
