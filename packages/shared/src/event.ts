@@ -53,13 +53,15 @@ export const EventAxisSpreadSchema = z.object({
 });
 export type EventAxisSpread = z.infer<typeof EventAxisSpreadSchema>;
 
-/** One event with every member article and its coverage spread, for the event view. */
+/** One event with a page of its member articles and its coverage spread, for the event view. */
 export const EventDetailSchema = EventSummarySchema.extend({
   /** Every member article; 0 for an event the clusterer has emptied. */
   articleCount: z.number().int().nonnegative(),
-  /** Member articles, newest first, each with its outlet and global score per axis. */
+  /** One page of member articles, newest first, each with its outlet and global score per axis. */
   articles: z.array(FeedItemSchema),
-  /** One entry per axis, in the order of AXIS_IDS. */
+  /** Cursor for the next page of `articles`; null on the last page. */
+  nextCursor: z.string().nullable(),
+  /** One entry per axis, in the order of AXIS_IDS, over every member article (not one page). */
   spread: z.array(EventAxisSpreadSchema),
   /** True when any axis has a blindspot (so never below BLINDSPOT_MIN_SCORED on every axis). */
   blindspot: z.boolean(),
@@ -86,6 +88,20 @@ export function eventSearchParams({ countries, languages, cursor, limit }: Event
 
 export const eventsQueryKey = (request: Omit<EventPageRequest, 'cursor'> = {}) =>
   ['events', request] as const;
+
+/** Paging for the member articles of `GET /events/{id}`. */
+export interface EventArticlesRequest {
+  cursor?: string;
+  limit?: number;
+}
+
+/** Query string for `GET /events/{id}`. */
+export function eventArticlesSearchParams({ cursor, limit }: EventArticlesRequest) {
+  const params = new URLSearchParams();
+  if (limit !== undefined) params.set('limit', String(limit));
+  if (cursor !== undefined) params.set('cursor', cursor);
+  return params;
+}
 
 /** TanStack Query key for one event (`GET /events/{id}`). */
 export const eventQueryKey = (id: string) => ['event', id] as const;

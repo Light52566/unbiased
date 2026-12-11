@@ -8,6 +8,7 @@ import {
 } from './articles.js';
 import { AXES_CACHE_CONTROL, AxisListSchema, type ListAxes } from './axes.js';
 import {
+  EventArticlesQuerySchema,
   EventDetailSchema,
   EventPageSchema,
   EventParamsSchema,
@@ -178,20 +179,23 @@ const eventRoute = createRoute({
   method: 'get',
   path: '/events/{id}',
   tags: ['events'],
-  summary: 'One event with every member article, its per-outlet scores and coverage spread',
+  summary: 'One event with a page of member articles, per-outlet scores and coverage spread',
   description:
-    'Each article carries its outlet and global score per axis. `spread` gives, per axis, ' +
+    'Each article carries its outlet and global score per axis. `articles` holds one page, ' +
+    'newest first; page by passing the previous `nextCursor` as `cursor` until it is null. ' +
+    '`articleCount`, `spread` and `blindspot` always cover every member article, whatever ' +
+    'the page. `spread` gives, per axis, ' +
     'the share of scored articles in each fifth from -1 to 1; `blindspot` names a side (the ' +
     'two outer fifths) holding under 10% of them, and is null on an axis with fewer than ' +
     `${BLINDSPOT_MIN_SCORED} scored articles.`,
-  request: { params: EventParamsSchema },
+  request: { params: EventParamsSchema, query: EventArticlesQuerySchema },
   responses: {
     200: {
       description: 'The event',
       content: { 'application/json': { schema: EventDetailSchema } },
     },
     400: {
-      description: 'The id is not a uuid',
+      description: 'The id is not a uuid, or the limit or cursor is invalid',
       content: { 'application/json': { schema: ErrorSchema } },
     },
     404: {
@@ -352,10 +356,20 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(eventRoute, async (c) => {
     const { id } = c.req.valid('param');
+    const { limit, cursor: rawCursor } = c.req.valid('query');
+    const cursor = rawCursor === undefined ? undefined : decodeCursor(rawCursor);
+    if (rawCursor !== undefined && !cursor) {
+      return c.json(
+        invalidRequest('Invalid cursor', [
+          { path: ['cursor'], message: 'Not a cursor issued by this API' },
+        ]),
+        400,
+      );
+    }
     if (!deps.getEvent) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
-    const event = await deps.getEvent(id);
+    const event = await deps.getEvent(id, { limit, cursor });
     if (!event) {
       return c.json({ error: 'not_found' as const, message: 'No event has this id' }, 404);
     }
