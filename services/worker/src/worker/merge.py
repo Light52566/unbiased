@@ -18,6 +18,8 @@ too, so the entity check alone does not tell two central-bank decisions apart: t
 centroid check does. That is why EVENT_MERGE_THRESHOLD defaults to the cluster
 threshold: the merge joins fragments whose centroids are as close as an article must be
 to join an event, which the one-at-a-time cluster step can miss, and nothing looser.
+A multilingual NER model (spaCy `xx_ent_wiki_sm`) was compared and rejected: see
+docs/decisions/0003-event-merge-entities.md.
 
 Merges are greedy, most similar pair first. Each merge re-checks the pair against the
 merged events' current centroid and entities, so a chain of loosely related events

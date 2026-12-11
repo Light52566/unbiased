@@ -16,7 +16,7 @@ import math
 import sys
 import uuid
 from collections import Counter
-from collections.abc import Hashable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -71,6 +71,10 @@ class _Event:
     last: datetime
 
 
+#: Named entities of an article from its title and summary.
+EntityExtractor = Callable[[str, str | None], frozenset[str]]
+
+
 @dataclass
 class MemoryEventStore:
     """`ClusterStore` and `MergeStore` in memory."""
@@ -84,6 +88,8 @@ class MemoryEventStore:
     members: dict[str, tuple[str, float]] = field(default_factory=dict)
     #: absorbed event id -> final surviving event id (`event_redirects`)
     redirects: dict[str, str] = field(default_factory=dict)
+    #: How `open_events` finds an article's named entities.
+    entities: EntityExtractor = article_entities
 
     def add(
         self,
@@ -140,9 +146,7 @@ class MemoryEventStore:
         entities: dict[str, frozenset[str]] = {}
         for article_id, (event_id, _) in self.members.items():
             _, _, _, title, summary = self.articles[article_id]
-            entities[event_id] = entities.get(event_id, frozenset()) | article_entities(
-                title, summary
-            )
+            entities[event_id] = entities.get(event_id, frozenset()) | self.entities(title, summary)
         return [
             OpenEvent(id_, list(e.centroid), e.count, entities.get(id_, frozenset()))
             for id_, e in sorted(self.events.items())
@@ -185,15 +189,36 @@ class AmiRun:
     clustered_ami: float
     merged_events: int
     merged_ami: float
+    #: Story pairs from different gold events that the merge put into one event.
+    false_merge_pairs: int = 0
+
+
+def false_merge_pairs(
+    gold: Sequence[Hashable], clustered: Sequence[Hashable], merged: Sequence[Hashable]
+) -> int:
+    """Pairs of items with different gold labels that `clustered` kept apart and `merged`
+    put together: the damage done by the merge alone."""
+    n = len(gold)
+    return sum(
+        gold[i] != gold[j] and clustered[i] != clustered[j] and merged[i] == merged[j]
+        for i in range(n)
+        for j in range(i + 1, n)
+    )
 
 
 async def evaluate(
-    sample: dict[str, Any], *, cluster_threshold: float, merge_threshold: float, min_shared: int
+    sample: dict[str, Any],
+    *,
+    cluster_threshold: float,
+    merge_threshold: float,
+    min_shared: int,
+    entities: EntityExtractor = article_entities,
 ) -> AmiRun:
-    """Cluster the sample's stories, merge, and score both partitions against gold."""
+    """Cluster the sample's stories, merge with `entities` as the entity extractor, and
+    score both partitions against gold."""
     model = sample["model"]
     stories = sample["stories"]
-    store = MemoryEventStore()
+    store = MemoryEventStore(entities=entities)
     for s in stories:
         published = T0 + timedelta(hours=s["hours"])
         store.add(s["key"], published, s["vector"], model, s["title"], s["summary"])
@@ -213,6 +238,7 @@ async def evaluate(
         clustered_ami=adjusted_mutual_info(gold, clustered),
         merged_events=len(set(merged)),
         merged_ami=adjusted_mutual_info(gold, merged),
+        false_merge_pairs=false_merge_pairs(gold, clustered, merged),
     )
 
 
@@ -225,7 +251,7 @@ async def report(sample: dict[str, Any], settings: Settings) -> str:
         f" languages {languages}",
         f"merge: EVENT_MERGE_THRESHOLD={settings.event_merge_threshold:.2f},"
         f" EVENT_MERGE_MIN_SHARED_ENTITIES={settings.event_merge_min_shared_entities}",
-        "cluster threshold   events  AMI    | after merge: events  AMI",
+        "cluster threshold   events  AMI    | after merge: events  AMI    false pairs",
     ]
     for threshold in (settings.cluster_similarity_threshold, STRICT_CLUSTER_THRESHOLD):
         run = await evaluate(
@@ -237,6 +263,7 @@ async def report(sample: dict[str, Any], settings: Settings) -> str:
         lines.append(
             f"{run.cluster_threshold:17.2f}   {run.clustered_events:6d}  {run.clustered_ami:.3f}"
             f"  |               {run.merged_events:6d}  {run.merged_ami:.3f}"
+            f"  {run.false_merge_pairs:11d}"
         )
     return "\n".join(lines)
 

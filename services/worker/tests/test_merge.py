@@ -26,6 +26,7 @@ from worker.event_eval import (
     MemoryEventStore,
     adjusted_mutual_info,
     evaluate,
+    false_merge_pairs,
     main,
 )
 from worker.merge import (
@@ -374,6 +375,43 @@ async def test_merge_repairs_split_events_on_the_sample() -> None:
     )
     # The merge never makes the default run worse.
     assert default.merged_ami >= default.clustered_ami
+
+
+def test_false_merge_pairs_counts_only_pairs_the_merge_joined() -> None:
+    gold = ["a", "a", "b", "c"]
+    clustered = [1, 2, 3, 4]
+    # 1+2 is a right merge; 3 joining them adds two wrong pairs; 4 stays alone.
+    assert false_merge_pairs(gold, clustered, [1, 1, 1, 4]) == 2
+    # A wrong pair the cluster step already made is not the merge's fault.
+    assert false_merge_pairs(gold, [1, 1, 1, 4], [1, 1, 1, 4]) == 0
+
+
+async def test_evaluate_uses_the_given_entity_extractor() -> None:
+    def none(title: str, summary: str | None) -> frozenset[str]:
+        return frozenset()
+
+    def everything(title: str, summary: str | None) -> frozenset[str]:
+        return frozenset({"x", "y"})
+
+    runs = {
+        name: await evaluate(
+            DATA,
+            cluster_threshold=STRICT_CLUSTER_THRESHOLD,
+            merge_threshold=0.40,
+            min_shared=MIN_SHARED,
+            entities=fn,
+        )
+        for name, fn in {
+            "none": none,
+            "everything": everything,
+            "heuristic": article_entities,
+        }.items()
+    }
+    # No entities: nothing merges. Shared entities everywhere: the loose centroid
+    # threshold alone decides, and joins different events.
+    assert runs["none"].merged_events == runs["none"].clustered_events
+    assert runs["none"].false_merge_pairs == 0
+    assert runs["everything"].false_merge_pairs > runs["heuristic"].false_merge_pairs
 
 
 def test_report_command_prints_ami(capsys: pytest.CaptureFixture[str]) -> None:
