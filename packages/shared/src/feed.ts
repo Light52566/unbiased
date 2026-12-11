@@ -32,8 +32,74 @@ export const FeedPageSchema = z.object({
 });
 export type FeedPage = z.infer<typeof FeedPageSchema>;
 
+/** `newest`: newest first. `balanced`: each page re-ranked toward the balance target. */
+export const FEED_SORTS = ['newest', 'balanced'] as const;
+export const FeedSortSchema = z.enum(FEED_SORTS);
+export type FeedSort = z.infer<typeof FeedSortSchema>;
+
+/** Largest weight in a balance target; only the ratios matter, so this is plenty. */
+export const BALANCE_WEIGHT_MAX = 100;
+
+/**
+ * Target spread on every axis: relative weights over equal-width bins from -1 to 1.
+ * `[1, 1, 1]` asks for as many left, centre and right articles; `[1, 2, 1]` for twice as
+ * many centre ones.
+ */
+export const BalanceWeightsSchema = z
+  .array(z.number().min(0).max(BALANCE_WEIGHT_MAX))
+  .min(2)
+  .max(5)
+  .refine((weights) => weights.some((w) => w > 0), { message: 'Needs a positive weight' });
+export type BalanceWeights = z.infer<typeof BalanceWeightsSchema>;
+
+/** Even thirds: the target used when `balanced` is asked for without one. */
+export const DEFAULT_BALANCE_WEIGHTS: BalanceWeights = [1, 1, 1];
+
+/**
+ * How a feed page is ordered. Kept apart from Filter: it changes the order, not which
+ * articles match. `balance` only applies with `sort: 'balanced'`.
+ */
+export const FeedOrderSchema = z
+  .strictObject({
+    sort: FeedSortSchema.optional(),
+    balance: BalanceWeightsSchema.optional(),
+  })
+  .refine((order) => order.balance === undefined || order.sort === 'balanced', {
+    message: '"balance" needs sort "balanced"',
+    path: ['balance'],
+  });
+export type FeedOrder = z.infer<typeof FeedOrderSchema>;
+
+/** The order params of a `GET /feed` query string. */
+export interface FeedOrderSearchParams {
+  sort?: string;
+  balance?: string;
+}
+
+/** Writes `sort` and `balance` (comma-separated weights); the default order writes nothing. */
+function setOrderParams(params: URLSearchParams, order: FeedOrder) {
+  if (order.sort && order.sort !== 'newest') params.set('sort', order.sort);
+  if (order.balance) params.set('balance', order.balance.join(','));
+}
+
+/** The FeedOrder in a `GET /feed` query string, the inverse of the order part of `feedSearchParams`. */
+export function orderFromSearchParams({
+  sort,
+  balance,
+}: FeedOrderSearchParams): z.ZodSafeParseResult<FeedOrder> {
+  const raw: Record<string, unknown> = {};
+  if (sort !== undefined) raw.sort = sort;
+  if (balance !== undefined) {
+    raw.balance = balance
+      .split(',')
+      .map((w) => (NUMBER_PATTERN.test(w.trim()) ? Number(w.trim()) : Number.NaN));
+  }
+  return FeedOrderSchema.safeParse(raw);
+}
+
 export interface FeedPageRequest {
   filter?: FeedFilter;
+  order?: FeedOrder;
   /** `nextCursor` of the previous page; omit for the first page. */
   cursor?: string;
   limit?: number;
@@ -43,7 +109,7 @@ export interface FeedPageRequest {
  * Query string for `GET /feed`. Lists are comma-separated, as the API expects; each axis
  * range is `axis.<id>=min,max` with an open bound left empty.
  */
-export function feedSearchParams({ filter = {}, cursor, limit }: FeedPageRequest) {
+export function feedSearchParams({ filter = {}, order = {}, cursor, limit }: FeedPageRequest) {
   const params = new URLSearchParams();
   if (filter.sourceIds) params.set('sourceIds', filter.sourceIds.join(','));
   if (filter.countries) params.set('countries', filter.countries.join(','));
@@ -58,6 +124,7 @@ export function feedSearchParams({ filter = {}, cursor, limit }: FeedPageRequest
       `${formatBound(range.min)},${formatBound(range.max)}`,
     );
   }
+  setOrderParams(params, order);
   if (limit !== undefined) params.set('limit', String(limit));
   if (cursor !== undefined) params.set('cursor', cursor);
   return params;
@@ -150,5 +217,9 @@ export function filterFromSearchParams(
   return { success: false, error: new z.ZodError(issues) as z.ZodError<Filter> };
 }
 
-/** Cache key for a feed query (e.g. TanStack Query). The same filter gives the same key. */
-export const feedQueryKey = (filter: FeedFilter = {}) => ['feed', filter] as const;
+/**
+ * Cache key for a feed query (e.g. TanStack Query). The same filter and order give the same
+ * key; a feed in the default order keeps the key `['feed', filter]`.
+ */
+export const feedQueryKey = (filter: FeedFilter = {}, order: FeedOrder = {}) =>
+  order.sort === 'balanced' ? (['feed', filter, order] as const) : (['feed', filter] as const);

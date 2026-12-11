@@ -15,7 +15,13 @@ import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
 import type { SourceStore } from './sources/store.js';
 
 import { decodeCursor, FeedPageSchema, FeedQuerySchema, type ListFeed } from './feed.js';
-import { filterFromSearchParams } from '@unbiased/shared';
+import { rankForBalance } from './ranker.js';
+import {
+  AXIS_IDS,
+  DEFAULT_BALANCE_WEIGHTS,
+  filterFromSearchParams,
+  orderFromSearchParams,
+} from '@unbiased/shared';
 
 /** Result of probing the database. `unconfigured` means DATABASE_URL is not set. */
 export type DbStatus = 'ok' | 'down' | 'unconfigured';
@@ -265,11 +271,19 @@ export function createApp(deps: AppDeps) {
         400,
       );
     }
+    const order = orderFromSearchParams(params);
+    if (!order.success) {
+      return c.json(invalidRequest('Invalid sort or balance', order.error.issues), 400);
+    }
     if (!deps.listFeed) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
     const page = await deps.listFeed({ filter: filter.data, limit: params.limit, cursor });
-    return c.json(page, 200);
+    if (order.data.sort !== 'balanced') return c.json(page, 200);
+    // Each page is re-ranked on its own, so the cursor (the oldest article of the page) holds.
+    const weights = order.data.balance ?? DEFAULT_BALANCE_WEIGHTS;
+    const target = Object.fromEntries(AXIS_IDS.map((axis) => [axis, weights]));
+    return c.json({ ...page, items: rankForBalance(page.items, { target }) }, 200);
   });
 
   app.openapi(eventsRoute, async (c) => {

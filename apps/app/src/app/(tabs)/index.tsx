@@ -1,4 +1,4 @@
-import type { FeedItem, Filter } from '@unbiased/shared';
+import type { FeedItem, FeedOrder, Filter } from '@unbiased/shared';
 import { StoryCard, type StoryCardBias } from '@unbiased/ui';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useState } from 'react';
@@ -10,7 +10,7 @@ import { selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { anyScored, feedMeters } from '@/feed/meters';
 import { useFeed } from '@/feed/useFeed';
-import { filterFromParams, filterToParams } from '@/feed/urlFilter';
+import { filterFromParams, filterToParams, orderFromParams, orderToParams } from '@/feed/urlFilter';
 import { FeedFilters } from '@/components/FeedFilters';
 import { useRegionName } from '@/components/RegionPicker';
 import { feedFilterFor, pickerSources, setRegion } from '@/sources/prefs';
@@ -26,9 +26,14 @@ export default function FeedScreen() {
   const { loaded, ready, prefs, defaults, known, region, chosen, sources, defaultsFailed } =
     useDefaultSources();
   // The reader's filter lives in the URL, so a filtered feed can be shared on web.
-  const urlFilter = filterFromParams(useLocalSearchParams());
-  const setFilter = (next: Filter) =>
-    router.replace({ pathname: '/', params: filterToParams(next) });
+  const params = useLocalSearchParams();
+  const urlFilter = filterFromParams(params);
+  const order = orderFromParams(params);
+  const navigate = (nextFilter: Filter, nextOrder: FeedOrder) =>
+    router.replace({
+      pathname: '/',
+      params: { ...filterToParams(nextFilter), ...orderToParams(nextOrder) },
+    });
   const choice = feedFilterFor(prefs, defaults, known);
   // Sources picked in the filter replace the saved source choice; the rest narrows it.
   const filter = urlFilter.sourceIds
@@ -37,11 +42,13 @@ export default function FeedScreen() {
   const filterBar = (
     <FeedFilters
       filter={urlFilter}
-      onChange={setFilter}
+      onChange={(next) => navigate(next, order)}
+      order={order}
+      onOrderChange={(next) => navigate(urlFilter, next)}
       sources={pickerSources(sources.data ?? [], prefs)}
     />
   );
-  const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null });
+  const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null, order });
   const [refreshing, setRefreshing] = useState(false);
   // Axes load only once a story has a score: an unscored feed needs no meters.
   const scored = anyScored(feed.data?.pages.flatMap((page) => page.items) ?? []);

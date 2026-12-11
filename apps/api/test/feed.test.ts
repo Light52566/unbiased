@@ -193,6 +193,8 @@ describe('GET /feed', () => {
       'eventIds',
       'topics',
       ...AXIS_IDS.map((axis) => `axis.${axis}`),
+      'sort',
+      'balance',
       'limit',
       'cursor',
     ]);
@@ -261,6 +263,61 @@ describe('feedConditions', () => {
       cursor.publishedAt,
       cursor.id,
     ]);
+  });
+});
+
+describe('feed sort and balance', () => {
+  // A seeded page, newest first: right-leaning stories crowd the top, centre ones come later.
+  const leanings = [0.8, 0.7, 0.9, -0.8, 0.6, 0.8, 0, 0.1, -0.7, -0.1, 0.05, 0.75];
+  const seeded: FeedPage = {
+    items: leanings.map((score, i) => ({
+      ...article,
+      id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+      language: i % 2 === 0 ? 'tr' : 'en',
+      scores: [{ ...article.scores[0]!, axis: 'economic' as const, score }],
+    })),
+    nextCursor: 'next-page',
+  };
+  const read = async (query: string) => {
+    const { app } = recordingApp(seeded);
+    const res = await app.request(`/feed${query}`);
+    expect(res.status).toBe(200);
+    return FeedPageSchema.parse(await res.json());
+  };
+  const ids = (page: FeedPage) => page.items.map((item) => item.id);
+  /** Centre articles (score in the middle third) among the first `n`. */
+  const centreInTop = (page: FeedPage, n: number) =>
+    page.items.slice(0, n).filter((item) => Math.abs(item.scores[0]!.score!) < 1 / 3).length;
+
+  it('keeps newest first by default and with sort=newest', async () => {
+    expect(ids(await read(''))).toEqual(ids(seeded));
+    expect(ids(await read('?sort=newest'))).toEqual(ids(seeded));
+  });
+
+  it('re-ranks the page with sort=balanced, keeping its articles and cursor', async () => {
+    const page = await read('?sort=balanced');
+    expect(ids(page)).not.toEqual(ids(seeded));
+    expect([...ids(page)].sort()).toEqual([...ids(seeded)].sort());
+    expect(page.nextCursor).toBe('next-page');
+    expect(centreInTop(page, 6)).toBeGreaterThan(centreInTop(seeded, 6));
+  });
+
+  it('gives a different mix for a different balance target', async () => {
+    const centre = await read('?sort=balanced&balance=1,4,1');
+    const edges = await read('?sort=balanced&balance=4,1,4');
+    expect(centreInTop(centre, 6)).toBeGreaterThan(centreInTop(edges, 6));
+  });
+
+  it.each([
+    'sort=oldest',
+    'balance=1,1,1',
+    'sort=balanced&balance=0,0,0',
+    'sort=balanced&balance=x',
+  ])('rejects %s', async (query) => {
+    const { app, calls } = recordingApp(seeded);
+    const res = await app.request(`/feed?${query}`);
+    expect(res.status).toBe(400);
+    expect(calls).toHaveLength(0);
   });
 });
 

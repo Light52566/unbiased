@@ -164,6 +164,15 @@
     "min": "From",
     "max": "To",
     "poleEnd": "{{pole}} end",
-    "bound": "{{axis}}, {{end}}: {{value}}"
+    "bound": "{{axis}}, {{end}}: {{value}}",
+    "order": "Order",
+    "newest": "Newest first",
+    "balanced": "Balanced",
+    "balanceTarget": "Balance target",
+    "balanceEven": "Even mix",
+    "balanceCentre": "More centre",
+    "balanceEdges": "More from both ends",
+    "balanceCustom": "Custom mix",
+    "balancedChip": "Balanced: {{target}}"
   }
 }

@@ -164,6 +164,15 @@
     "min": "En az",
     "max": "En çok",
     "poleEnd": "{{pole}} uç",
-    "bound": "{{axis}}, {{end}}: {{value}}"
+    "bound": "{{axis}}, {{end}}: {{value}}",
+    "order": "Sıralama",
+    "newest": "En yeni önce",
+    "balanced": "Dengeli",
+    "balanceTarget": "Denge hedefi",
+    "balanceEven": "Eşit karışım",
+    "balanceCentre": "Daha çok merkez",
+    "balanceEdges": "Daha çok iki uçtan",
+    "balanceCustom": "Özel karışım",
+    "balancedChip": "Dengeli: {{target}}"
   }
 }

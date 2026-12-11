@@ -3,7 +3,9 @@ import {
   AXIS_PARAM_PREFIX,
   feedSearchParams,
   filterFromSearchParams,
+  orderFromSearchParams,
   type AxisId,
+  type FeedOrder,
   type FeedFilterSearchParams,
   type AxisRange,
   type Filter,
@@ -51,6 +53,22 @@ export function filterFromParams(params: RouteParams): Filter {
     if (axisRanges) filter.axisRanges = [...(filter.axisRanges ?? []), ...axisRanges];
   }
   return filter;
+}
+
+/** The feed order as route params (`sort`, `balance`); the default order writes none. */
+export const orderToParams = (order: FeedOrder): Record<string, string> =>
+  Object.fromEntries(feedSearchParams({ order }));
+
+/**
+ * The feed order in URL search params, decoded by the same `orderFromSearchParams` as
+ * GET /feed. A bad `balance` is dropped (keeping `sort`); a bad `sort` drops both.
+ */
+export function orderFromParams(params: RouteParams): FeedOrder {
+  const first = (value: RouteParams[string]) => (Array.isArray(value) ? value[0] : value);
+  const sort = first(params.sort);
+  const full = orderFromSearchParams({ sort, balance: first(params.balance) });
+  if (full.success) return full.data;
+  return orderFromSearchParams({ sort }).data ?? {};
 }
 
 /** One removable chip per constraint of a filter. */
