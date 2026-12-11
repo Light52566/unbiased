@@ -524,3 +524,51 @@ export const verification = pgTable(
   },
   (t) => [index('verification_identifier_idx').on(t.identifier)],
 );
+
+/**
+ * A reader's list of saved articles. Every list is private to its owner. Each reader has one
+ * default list (`is_default`, "Saved"), made on sign-up; it cannot be deleted.
+ */
+export const lists = pgTable(
+  'lists',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** As the reader typed it; the app shows the default list under its localized name. */
+    name: text('name').notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('lists_user_id_idx').on(t.userId, t.createdAt),
+    // At most one default list per reader. The limits match LIST_NAME_MAX and LIST_NOTE_MAX
+    // in @unbiased/shared.
+    uniqueIndex('lists_user_default_key')
+      .on(t.userId)
+      .where(sql`${t.isDefault}`),
+    check('lists_name_check', sql`char_length(${t.name}) BETWEEN 1 AND 100`),
+  ],
+);
+
+/** An article saved to a list, with the reader's optional note. */
+export const listItems = pgTable(
+  'list_items',
+  {
+    listId: uuid('list_id')
+      .notNull()
+      .references(() => lists.id, { onDelete: 'cascade' }),
+    articleId: uuid('article_id')
+      .notNull()
+      .references(() => articles.id, { onDelete: 'cascade' }),
+    note: text('note'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: 'list_items_pkey', columns: [t.listId, t.articleId] }),
+    index('list_items_article_id_idx').on(t.articleId),
+    check('list_items_note_check', sql`char_length(${t.note}) <= 1000`),
+  ],
+);

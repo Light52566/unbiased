@@ -87,7 +87,7 @@ describe('CORS', () => {
     });
     expect(res.status).toBe(204);
     expect(res.headers.get('access-control-allow-origin')).toBe(EXPO_WEB);
-    expect(res.headers.get('access-control-allow-methods')).toBe('GET,HEAD,POST');
+    expect(res.headers.get('access-control-allow-methods')).toBe('GET,HEAD,POST,PUT,PATCH,DELETE');
     expect(res.headers.get('access-control-allow-headers')).toBe('content-type');
   });
 

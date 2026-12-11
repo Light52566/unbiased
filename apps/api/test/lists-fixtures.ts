@@ -1,0 +1,121 @@
+import { randomUUID } from 'node:crypto';
+
+import { DEFAULT_LIST_NAME, type List, type ListDetail } from '@unbiased/shared';
+
+import type { AuthService, AuthUser } from '../src/auth.js';
+import type { ListStore } from '../src/lists/store.js';
+
+/** Auth whose session is the reader named by `Authorization: Bearer <id>`. */
+export function bearerAuth(): AuthService {
+  return {
+    handler: async () => new Response(null, { status: 404 }),
+    getSession: async (headers) => {
+      const id = headers.get('authorization')?.replace(/^Bearer /, '');
+      if (!id) return null;
+      const user: AuthUser = { id, email: `${id}@example.org`, name: id, emailVerified: true };
+      return {
+        user,
+        session: { id: `s-${id}`, userId: id, expiresAt: new Date(Date.now() + 1e6) },
+      };
+    },
+  };
+}
+
+/** Request headers for the reader `userId` (see bearerAuth), with a JSON body type. */
+export const as = (userId: string) => ({
+  authorization: `Bearer ${userId}`,
+  'content-type': 'application/json',
+});
+
+interface MemList {
+  id: string;
+  userId: string;
+  name: string;
+  isDefault: boolean;
+  createdAt: string;
+  items: Map<string, { note: string | null; addedAt: string }>;
+}
+
+/** In-memory ListStore with the same ownership rules as the Postgres one. */
+export function memoryListStore(articleIds: readonly string[]): ListStore {
+  const lists: MemList[] = [];
+  const now = () => new Date().toISOString();
+  const own = (userId: string, id: string) => lists.find((l) => l.id === id && l.userId === userId);
+  const out = (l: MemList): List => ({
+    id: l.id,
+    name: l.name,
+    isDefault: l.isDefault,
+    itemCount: l.items.size,
+    createdAt: l.createdAt,
+    updatedAt: l.createdAt,
+  });
+  const detail = (l: MemList): ListDetail => ({
+    ...out(l),
+    items: [...l.items].map(([id, item]) => ({
+      article: {
+        id,
+        url: `https://example.org/${id}`,
+        title: 'Başlık',
+        language: 'tr',
+        country: 'TR',
+        publishedAt: item.addedAt,
+        source: { id, name: 'Kaynak' },
+      },
+      note: item.note,
+      addedAt: item.addedAt,
+    })),
+  });
+  const add = (userId: string, name: string, isDefault: boolean) => {
+    const list = { id: randomUUID(), userId, name, isDefault, createdAt: now(), items: new Map() };
+    lists.push(list);
+    return list;
+  };
+
+  return {
+    async ensureDefault(userId) {
+      if (!lists.some((l) => l.userId === userId && l.isDefault)) {
+        add(userId, DEFAULT_LIST_NAME, true);
+      }
+    },
+    async list(userId) {
+      return lists
+        .filter((l) => l.userId === userId)
+        .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+        .map(out);
+    },
+    async get(userId, id) {
+      const l = own(userId, id);
+      return l && detail(l);
+    },
+    async create(userId, name) {
+      return out(add(userId, name, false));
+    },
+    async rename(userId, id, name) {
+      const l = own(userId, id);
+      if (!l) return undefined;
+      l.name = name;
+      return out(l);
+    },
+    async remove(userId, id) {
+      const l = own(userId, id);
+      if (!l) return 'not_found';
+      if (l.isDefault) return 'default';
+      lists.splice(lists.indexOf(l), 1);
+      return 'deleted';
+    },
+    async putItem(userId, id, articleId, note) {
+      const l = own(userId, id);
+      if (!l) return 'no_list';
+      if (!articleIds.includes(articleId)) return 'no_article';
+      const existing = l.items.get(articleId);
+      l.items.set(articleId, {
+        note: note === undefined ? (existing?.note ?? null) : note,
+        addedAt: existing?.addedAt ?? now(),
+      });
+      return existing ? 'updated' : 'created';
+    },
+    async removeItem(userId, id, articleId) {
+      return own(userId, id)?.items.delete(articleId) ?? false;
+    },
+  };
+}
