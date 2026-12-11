@@ -128,3 +128,12 @@ def daily_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget | None:
     if settings.llm_daily_budget_usd is None:
         return None
     return DailyBudget(ledger, settings.llm_daily_budget_usd)
+
+
+def secondary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget | None:
+    """The Gemini scorer's budget in the score step: the same ledger, capped at
+    GEMINI_BUDGET_SHARE of LLM_DAILY_BUDGET_USD, so Claude keeps the rest of the day's
+    budget. None when there is no cap."""
+    if settings.llm_daily_budget_usd is None:
+        return None
+    return DailyBudget(ledger, settings.llm_daily_budget_usd * settings.gemini_budget_share)
