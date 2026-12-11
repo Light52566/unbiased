@@ -1,0 +1,178 @@
+import { memoryAdapter } from 'better-auth/adapters/memory';
+import { Hono } from 'hono';
+import { describe, expect, it, vi } from 'vitest';
+
+import { createApp } from '../src/app.js';
+import {
+  authConfigFromEnv,
+  createAuth,
+  requireUser,
+  sessionMiddleware,
+  type AuthConfig,
+  type AuthService,
+  type MagicLinkEmail,
+} from '../src/auth.js';
+import { emailLanguage, MAGIC_LINK_TEXT } from '../src/auth-email.js';
+
+const SECRET = 'test-secret-that-is-long-enough-for-better-auth';
+const BASE_ENV = { BETTER_AUTH_SECRET: SECRET, BETTER_AUTH_URL: 'http://api.test/api' };
+const READER = { id: 'u1', email: 'okur@example.org', name: '', emailVerified: true };
+
+describe('authConfigFromEnv', () => {
+  it('turns auth off without a secret or URL', () => {
+    expect(authConfigFromEnv({})).toBeUndefined();
+    expect(authConfigFromEnv({ BETTER_AUTH_SECRET: SECRET })).toBeUndefined();
+    expect(authConfigFromEnv({ BETTER_AUTH_URL: 'http://api.test' })).toBeUndefined();
+  });
+
+  it('rejects a short secret', () => {
+    expect(() => authConfigFromEnv({ ...BASE_ENV, BETTER_AUTH_SECRET: 'short' })).toThrow(/32/);
+  });
+
+  it('enables no sign-in method when no provider env vars are set', () => {
+    expect(authConfigFromEnv(BASE_ENV)).toEqual({ secret: SECRET, apiUrl: 'http://api.test/api' });
+  });
+
+  it('enables the magic link only when SMTP_URL and EMAIL_FROM are both set', () => {
+    expect(authConfigFromEnv({ ...BASE_ENV, SMTP_URL: 'smtp://x' })?.magicLink).toBeUndefined();
+    expect(authConfigFromEnv({ ...BASE_ENV, EMAIL_FROM: 'a@b.c' })?.magicLink).toBeUndefined();
+    expect(
+      authConfigFromEnv({ ...BASE_ENV, SMTP_URL: 'smtp://x', EMAIL_FROM: 'a@b.c' })?.magicLink,
+    ).toEqual({ smtpUrl: 'smtp://x', from: 'a@b.c' });
+  });
+
+  it('enables Apple and Google only with both their client id and secret', () => {
+    const half = authConfigFromEnv({ ...BASE_ENV, APPLE_CLIENT_ID: 'a', GOOGLE_CLIENT_ID: 'g' });
+    expect(half?.apple).toBeUndefined();
+    expect(half?.google).toBeUndefined();
+    const full = authConfigFromEnv({
+      ...BASE_ENV,
+      APPLE_CLIENT_ID: 'a',
+      APPLE_CLIENT_SECRET: 'as',
+      GOOGLE_CLIENT_ID: 'g',
+      GOOGLE_CLIENT_SECRET: 'gs',
+    });
+    expect(full?.apple).toMatchObject({ clientId: 'a', clientSecret: 'as' });
+    expect(full?.google).toEqual({ clientId: 'g', clientSecret: 'gs' });
+  });
+});
+
+describe('requireUser', () => {
+  const fakeAuth = (signedIn: boolean): Pick<AuthService, 'getSession'> => ({
+    getSession: async () =>
+      signedIn
+        ? { user: READER, session: { id: 's1', userId: 'u1', expiresAt: new Date() } }
+        : null,
+  });
+  const appWith = (auth?: Pick<AuthService, 'getSession'>) =>
+    new Hono()
+      .use('*', sessionMiddleware(auth))
+      .get('/me', requireUser, (c) => c.json({ id: c.get('user')?.id }));
+
+  it('answers 401 without a session', async () => {
+    const res = await appWith(fakeAuth(false)).request('/me', { headers: { cookie: 'x=1' } });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: 'unauthorized' });
+  });
+
+  it('answers 401 when auth is off', async () => {
+    expect((await appWith(undefined).request('/me')).status).toBe(401);
+  });
+
+  it('passes with a session', async () => {
+    const res = await appWith(fakeAuth(true)).request('/me', { headers: { cookie: 'x=1' } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: 'u1' });
+  });
+
+  it('treats a failing session lookup as anonymous', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const app = appWith({ getSession: () => Promise.reject(new Error('db down')) });
+    expect((await app.request('/me', { headers: { cookie: 'x=1' } })).status).toBe(401);
+    warn.mockRestore();
+  });
+});
+
+/** A real Better Auth on an in-memory database, behind the real app. */
+function authApp(config: AuthConfig) {
+  const sent: MagicLinkEmail[] = [];
+  const { service } = createAuth({
+    config,
+    database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+    sendMagicLink: async (email) => {
+      sent.push(email);
+    },
+  });
+  const app = createApp({ version: 't', checkDb: async () => 'ok', auth: service });
+  // A gated route, as the bookmark and list routes will be.
+  app.get('/me', requireUser, (c) => c.json({ email: c.get('user')?.email }));
+  return { app, sent };
+}
+
+const askForLink = (app: ReturnType<typeof authApp>['app'], email: string) =>
+  app.request('http://api.test/auth/sign-in/magic-link', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'accept-language': 'tr-TR,tr;q=0.9' },
+    body: JSON.stringify({ email }),
+  });
+
+describe('/auth/*', () => {
+  it('answers 503 and keeps anonymous routes working when auth is off', async () => {
+    const app = createApp({ version: 't', checkDb: async () => 'ok' });
+    expect((await app.request('/auth/get-session')).status).toBe(503);
+    const health = await app.request('/health', { headers: { cookie: 'session=whatever' } });
+    expect(health.status).toBe(200);
+  });
+
+  it('serves Better Auth with no sign-in method enabled', async () => {
+    const { app } = authApp({ secret: SECRET, apiUrl: 'http://api.test/api' });
+    const res = await app.request('http://api.test/auth/get-session');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toBeNull();
+    expect((await askForLink(app, 'okur@example.org')).status).toBe(404);
+    expect((await app.request('/health')).status).toBe(200);
+  });
+
+  it('signs in with a magic link when it is enabled, and then passes requireUser', async () => {
+    const { app, sent } = authApp({
+      secret: SECRET,
+      apiUrl: 'http://api.test/api',
+      magicLink: { smtpUrl: 'smtp://unused', from: 'noreply@example.org' },
+    });
+    expect((await app.request('/me')).status).toBe(401);
+
+    expect((await askForLink(app, 'okur@example.org')).status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ email: 'okur@example.org', acceptLanguage: 'tr-TR,tr;q=0.9' });
+    // The link points at the public path, behind Caddy's /api prefix.
+    const link = new URL(sent[0]!.url);
+    expect(link.pathname).toBe('/api/auth/magic-link/verify');
+
+    // Caddy strips /api before the request reaches Hono.
+    const verify = await app.request(`http://api.test/auth/magic-link/verify${link.search}`);
+    const cookie = verify.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ');
+    expect(cookie).toMatch(/session_token=/);
+
+    const me = await app.request('/me', { headers: { cookie } });
+    expect(me.status).toBe(200);
+    expect(await me.json()).toEqual({ email: 'okur@example.org' });
+  });
+});
+
+describe('magic link email', () => {
+  it('picks the first supported language and falls back to English', () => {
+    expect(emailLanguage('tr-TR,tr;q=0.9,en;q=0.8')).toBe('tr');
+    expect(emailLanguage('de-DE,en;q=0.5')).toBe('en');
+    expect(emailLanguage('fr')).toBe('en');
+    expect(emailLanguage(null)).toBe('en');
+  });
+
+  it('puts the link in every language', () => {
+    for (const text of Object.values(MAGIC_LINK_TEXT)) {
+      expect(text.body('https://x.test/l')).toContain('https://x.test/l');
+    }
+  });
+});

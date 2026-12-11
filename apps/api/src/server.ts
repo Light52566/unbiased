@@ -1,6 +1,13 @@
 import { serve } from '@hono/node-server';
 import { createPgAdminStore } from './admin-store.js';
+// Load the app before @unbiased/db: it extends zod with `.openapi()` before the shared
+// schemas (which the db package imports) are built.
 import { createApp } from './app.js';
+import { account, session, user, verification } from '@unbiased/db';
+import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { authConfigFromEnv, createAuth } from './auth.js';
+import { smtpMagicLinkSender } from './auth-email.js';
 import { FEED_PEER_LIMIT_DEFAULT, makeGetArticle } from './articles.js';
 import { makeListAxes } from './axes.js';
 import { parseCorsOrigins } from './cors.js';
@@ -14,6 +21,23 @@ import { resolveVersion } from './version.js';
 const sql = connect();
 const adminStore = sql ? createPgAdminStore(sql) : undefined;
 const budgetEnv = process.env.LLM_DAILY_BUDGET_USD?.trim();
+const corsOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
+// Auth needs the database too; without one every request stays anonymous.
+const authConfig = sql ? authConfigFromEnv() : undefined;
+const auth =
+  sql && authConfig
+    ? createAuth({
+        config: authConfig,
+        database: drizzleAdapter(drizzle(sql), {
+          provider: 'pg',
+          schema: { user, session, account, verification },
+        }),
+        sendMagicLink:
+          authConfig.magicLink &&
+          smtpMagicLinkSender(authConfig.magicLink.smtpUrl, authConfig.magicLink.from),
+        trustedOrigins: corsOrigins,
+      }).service
+    : undefined;
 const app = createApp({
   version: resolveVersion(),
   checkDb: makeDbCheck(sql),
@@ -33,7 +57,7 @@ const app = createApp({
     windowMs: envInt(process.env.SOURCES_RATE_WINDOW_SECONDS, 60) * 1000,
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
   },
-  corsOrigins: parseCorsOrigins(process.env.CORS_ORIGINS),
+  corsOrigins,
   score: { workerUrl: process.env.WORKER_URL || undefined },
   scoreRateLimit: {
     limit: envInt(process.env.SCORE_RATE_LIMIT, 10),
@@ -53,6 +77,7 @@ const app = createApp({
     rateLimit: { clientKey: clientAddress(process.env.TRUST_PROXY === '1') },
   },
   recordClient: adminStore?.recordClient,
+  auth,
 });
 const port = Number(process.env.PORT ?? 3000);
 
