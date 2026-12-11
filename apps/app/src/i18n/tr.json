@@ -57,7 +57,11 @@
     "renameNamed": "{{name}} listesini yeniden adlandır",
     "delete": "Sil",
     "deleteNamed": "{{name}} listesini sil",
-    "nameTaken": "{{name}} adında bir listeniz zaten var. Başka bir ad seçin."
+    "nameTaken": "{{name}} adında bir listeniz zaten var. Başka bir ad seçin.",
+    "confirmDelete": "{{name}} listesi silinsin mi? Listedeki kaynak seçimleri kaybolur.",
+    "confirmDeleteNamed": "Onayla: {{name}} listesini sil",
+    "cancel": "Vazgeç",
+    "cancelDeleteNamed": "{{name}} listesini koru"
   },
   "story": {
     "loading": "Haber yükleniyor",

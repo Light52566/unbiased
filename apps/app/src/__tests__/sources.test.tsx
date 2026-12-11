@@ -301,12 +301,43 @@ describe('Source picker', () => {
     await fireEvent.press(
       screen.getByRole('button', { name: sl.deleteNamed.replace('{{name}}', 'Office') }),
     );
+    // Nothing is removed until the reader confirms.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      sl.confirmDelete.replace('{{name}}', 'Office'),
+    );
+    expect((await saved()).active).not.toBe('main');
+    await fireEvent.press(
+      screen.getByRole('button', { name: sl.confirmDeleteNamed.replace('{{name}}', 'Office') }),
+    );
     expect(screen.queryByRole('radio', { name: 'Office' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(turkish()).toBe(true);
     // The last list can't be deleted.
     const name = sl.deleteNamed.replace('{{name}}', sl.defaultName);
     expect(screen.queryByRole('button', { name })).toBeNull();
     expect(await saved()).toEqual({ off: [], on: [haber.id], custom: [] });
+  });
+
+  it('cancelling a list delete keeps the list and the active choice', async () => {
+    mockApi();
+    await renderRouter(routes, { initialUrl: '/sources' });
+    await screen.findByText('Örnek Haber');
+    const sl = en.sourceLists;
+    await fireEvent.press(screen.getByRole('button', { name: sl.new }));
+    await fireEvent.changeText(screen.getByLabelText(sl.nameLabel), 'Work');
+    await fireEvent.press(screen.getByRole('button', { name: sl.create }));
+    const before = await saved();
+
+    await fireEvent.press(
+      screen.getByRole('button', { name: sl.deleteNamed.replace('{{name}}', 'Work') }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: sl.cancelDeleteNamed.replace('{{name}}', 'Work') }),
+    );
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Work' }).props.accessibilityState.checked).toBe(true);
+    expect(await saved()).toEqual(before);
   });
 
   it('refuses a list name already in use, on create and on rename', async () => {

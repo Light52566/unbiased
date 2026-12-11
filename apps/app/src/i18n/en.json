@@ -57,7 +57,11 @@
     "renameNamed": "Rename {{name}}",
     "delete": "Delete",
     "deleteNamed": "Delete {{name}}",
-    "nameTaken": "You already have a list called {{name}}. Pick another name."
+    "nameTaken": "You already have a list called {{name}}. Pick another name.",
+    "confirmDelete": "Delete {{name}}? Its source choices will be lost.",
+    "confirmDeleteNamed": "Confirm: delete {{name}}",
+    "cancel": "Cancel",
+    "cancelDeleteNamed": "Keep {{name}}"
   },
   "story": {
     "loading": "Loading story",

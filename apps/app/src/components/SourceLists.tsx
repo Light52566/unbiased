@@ -32,6 +32,8 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
   const [editing, setEditing] = useState<string>();
   // The name refused because another list has it; shown until the form closes or succeeds.
   const [taken, setTaken] = useState<string>();
+  // The id of the list waiting for the reader to confirm its deletion.
+  const [confirming, setConfirming] = useState<string>();
   const lists = sourceLists(prefs);
   const active = activeListId(prefs);
   const defaultName = t('sourceLists.defaultName');
@@ -40,6 +42,7 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
   const edit = (id: string | undefined) => {
     setEditing(id);
     setTaken(undefined);
+    setConfirming(undefined);
   };
 
   /** Applies `change` unless another list (not `except`) already shows `name`. */
@@ -93,6 +96,25 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
       );
     }
     const selected = list.id === active;
+    if (confirming === list.id) {
+      return (
+        <View key={list.id} style={[styles.row, { gap: spacing.sm }]}>
+          <Text
+            accessibilityRole="alert"
+            style={[styles.name, { color: colors.text, fontSize: fontSize.md }]}
+          >
+            {t('sourceLists.confirmDelete', { name })}
+          </Text>
+          {button(t('sourceLists.delete'), t('sourceLists.confirmDeleteNamed', { name }), () => {
+            setConfirming(undefined);
+            onChange((p) => deleteList(p, list.id));
+          })}
+          {button(t('sourceLists.cancel'), t('sourceLists.cancelDeleteNamed', { name }), () =>
+            setConfirming(undefined),
+          )}
+        </View>
+      );
+    }
     return (
       <View key={list.id} style={[styles.row, { gap: spacing.sm }]}>
         <Pressable
@@ -117,9 +139,10 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
           edit(list.id),
         )}
         {lists.length > 1
-          ? button(t('sourceLists.delete'), t('sourceLists.deleteNamed', { name }), () =>
-              onChange((p) => deleteList(p, list.id)),
-            )
+          ? button(t('sourceLists.delete'), t('sourceLists.deleteNamed', { name }), () => {
+              edit(undefined);
+              setConfirming(list.id);
+            })
           : null}
       </View>
     );
