@@ -105,7 +105,8 @@ def test_snippet_returns_disagreement_and_a_wider_band() -> None:
         finally:
             del app.dependency_overrides[get_scorers]
         assert response.status_code == 200
-        return response.json()["scores"][0]
+        score: dict[str, Any] = response.json()["scores"][0]
+        return score
 
     close, apart = post(-0.3), post(0.3)
     assert close["disagreement"] == pytest.approx(0.1)
