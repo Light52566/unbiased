@@ -163,22 +163,48 @@ export const newListId = () =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /**
+ * A name as compared for duplicates: trimmed, Unicode-normalised, case-insensitive. The
+ * Turkish capital İ lowercases to i plus a combining dot, which is dropped so it matches i.
+ */
+const nameKey = (name: string) => name.trim().toLowerCase().normalize('NFC').replace(/i̇/g, 'i');
+
+/**
+ * True when another list already has `name` (trimmed, ignoring case). `except` is the
+ * list being renamed, which may keep or recase its own name. `defaultName` is the name
+ * shown for an unnamed list; pass it so a new name can't look like that one either.
+ */
+export function listNameTaken(
+  prefs: SourcePrefs,
+  name: string,
+  { except, defaultName }: { except?: string; defaultName?: string } = {},
+): boolean {
+  const key = nameKey(name);
+  return sourceLists(prefs).some((l) => {
+    if (l.id === except) return false;
+    const shown = l.name ?? defaultName;
+    return shown !== undefined && nameKey(shown) === key;
+  });
+}
+
+/**
  * Save a new list called `name`, starting from the predefined list, and switch to it.
- * A blank name, a taken id or a choice still in the first format changes nothing.
+ * A blank or taken name, a taken id or a choice still in the first format changes nothing.
  */
 export function createList(prefs: SourcePrefs, name: string, id = newListId()): SourcePrefs {
   const parsed = ListNameSchema.safeParse(name);
   const lists = sourceLists(prefs);
   if (!parsed.success || prefs.legacySelectedIds || lists.some((l) => l.id === id)) return prefs;
+  if (listNameTaken(prefs, parsed.data)) return prefs;
   const list: SavedList = { id, name: parsed.data, off: [], on: [] };
   return withList(prefs, [...lists, list], list);
 }
 
-/** Rename list `id`; a blank name or an unknown id changes nothing. */
+/** Rename list `id`; a blank name, another list's name or an unknown id changes nothing. */
 export function renameList(prefs: SourcePrefs, id: string, name: string): SourcePrefs {
   const parsed = ListNameSchema.safeParse(name);
   const lists = sourceLists(prefs);
   if (!parsed.success || prefs.legacySelectedIds || !lists.some((l) => l.id === id)) return prefs;
+  if (listNameTaken(prefs, parsed.data, { except: id })) return prefs;
   const renamed = lists.map((l) => (l.id === id ? { ...l, name: parsed.data } : l));
   const active = renamed.find((l) => l.id === activeListId(prefs))!;
   return withList(prefs, renamed, active);

@@ -7,6 +7,7 @@ import {
   activeListId,
   createList,
   deleteList,
+  listNameTaken,
   renameList,
   sourceLists,
   switchList,
@@ -29,9 +30,33 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
   const { colors, spacing, fontSize, radius } = useTheme();
   // The id of the list being renamed, or `new` while naming a new list.
   const [editing, setEditing] = useState<string>();
+  // The name refused because another list has it; shown until the form closes or succeeds.
+  const [taken, setTaken] = useState<string>();
   const lists = sourceLists(prefs);
   const active = activeListId(prefs);
-  const nameOf = (list: SavedList) => list.name ?? t('sourceLists.defaultName');
+  const defaultName = t('sourceLists.defaultName');
+  const nameOf = (list: SavedList) => list.name ?? defaultName;
+
+  const edit = (id: string | undefined) => {
+    setEditing(id);
+    setTaken(undefined);
+  };
+
+  /** Applies `change` unless another list (not `except`) already shows `name`. */
+  const submit = (name: string, change: (p: SourcePrefs) => SourcePrefs, except?: string) => {
+    if (listNameTaken(prefs, name, { except, defaultName })) {
+      setTaken(name.trim());
+      return;
+    }
+    onChange(change);
+    edit(undefined);
+  };
+
+  const takenMessage = taken ? (
+    <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.sm }}>
+      {t('sourceLists.nameTaken', { name: taken })}
+    </Text>
+  ) : null;
 
   const button = (label: string, a11y: string, onPress: () => void) => (
     <Pressable
@@ -54,18 +79,17 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
     const name = nameOf(list);
     if (editing === list.id) {
       return (
-        <FeedNameForm
-          key={list.id}
-          initial={list.name ?? ''}
-          label={t('sourceLists.nameLabel')}
-          placeholder={t('sourceLists.namePlaceholder')}
-          submitLabel={t('sourceLists.rename')}
-          onCancel={() => setEditing(undefined)}
-          onSubmit={(next) => {
-            onChange((p) => renameList(p, list.id, next));
-            setEditing(undefined);
-          }}
-        />
+        <View key={list.id} style={{ gap: spacing.xs }}>
+          <FeedNameForm
+            initial={list.name ?? ''}
+            label={t('sourceLists.nameLabel')}
+            placeholder={t('sourceLists.namePlaceholder')}
+            submitLabel={t('sourceLists.rename')}
+            onCancel={() => edit(undefined)}
+            onSubmit={(next) => submit(next, (p) => renameList(p, list.id, next), list.id)}
+          />
+          {takenMessage}
+        </View>
       );
     }
     const selected = list.id === active;
@@ -90,7 +114,7 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
           </Text>
         </Pressable>
         {button(t('sourceLists.rename'), t('sourceLists.renameNamed', { name }), () =>
-          setEditing(list.id),
+          edit(list.id),
         )}
         {lists.length > 1
           ? button(t('sourceLists.delete'), t('sourceLists.deleteNamed', { name }), () =>
@@ -108,19 +132,19 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
       </Text>
       {lists.map(row)}
       {editing === 'new' ? (
-        <FeedNameForm
-          label={t('sourceLists.nameLabel')}
-          placeholder={t('sourceLists.namePlaceholder')}
-          submitLabel={t('sourceLists.create')}
-          onCancel={() => setEditing(undefined)}
-          onSubmit={(name) => {
-            onChange((p) => createList(p, name));
-            setEditing(undefined);
-          }}
-        />
+        <View style={{ gap: spacing.xs }}>
+          <FeedNameForm
+            label={t('sourceLists.nameLabel')}
+            placeholder={t('sourceLists.namePlaceholder')}
+            submitLabel={t('sourceLists.create')}
+            onCancel={() => edit(undefined)}
+            onSubmit={(name) => submit(name, (p) => createList(p, name))}
+          />
+          {takenMessage}
+        </View>
       ) : (
         <View style={styles.row}>
-          {button(t('sourceLists.new'), t('sourceLists.new'), () => setEditing('new'))}
+          {button(t('sourceLists.new'), t('sourceLists.new'), () => edit('new'))}
         </View>
       )}
     </View>

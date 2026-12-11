@@ -56,7 +56,8 @@
     "rename": "Yeniden adlandır",
     "renameNamed": "{{name}} listesini yeniden adlandır",
     "delete": "Sil",
-    "deleteNamed": "{{name}} listesini sil"
+    "deleteNamed": "{{name}} listesini sil",
+    "nameTaken": "{{name}} adında bir listeniz zaten var. Başka bir ad seçin."
   },
   "story": {
     "loading": "Haber yükleniyor",
