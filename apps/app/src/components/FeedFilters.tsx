@@ -72,6 +72,8 @@ export interface FeedFiltersProps {
   /** Newest first, or balanced toward a target spread. */
   order?: FeedOrder;
   onOrderChange?: (order: FeedOrder) => void;
+  /** Stories have no scores to balance (demo mode): the order controls are disabled with a note. */
+  orderUnavailable?: boolean;
   /** Sources the reader can pick from (curated plus their own). */
   sources: readonly Source[];
 }
@@ -85,6 +87,7 @@ export function FeedFilters({
   onChange,
   order = {},
   onOrderChange = () => {},
+  orderUnavailable = false,
   sources,
 }: FeedFiltersProps) {
   const { t, i18n } = useTranslation();
@@ -151,15 +154,20 @@ export function FeedFilters({
     onPress: () => void,
     a11y = label,
     key = a11y,
+    disabled = false,
   ) => (
     <Pressable
       key={key}
       accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
-      accessibilityState={checked === undefined ? undefined : { checked }}
+      accessibilityState={
+        checked === undefined ? (disabled ? { disabled } : undefined) : { checked, disabled }
+      }
       accessibilityLabel={a11y}
       onPress={onPress}
+      disabled={disabled}
       style={[
         styles.pill,
+        disabled && styles.disabled,
         {
           borderColor: checked !== false ? colors.primary : colors.border,
           backgroundColor: colors.surface,
@@ -250,14 +258,21 @@ export function FeedFilters({
   const balanced = order.sort === 'balanced';
   const preset = presetOf(order);
   const balanceLabel = preset ? t(preset[1]) : t('filters.balanceCustom');
+  const orderPill = (label: string, checked: boolean, next: () => FeedOrder) =>
+    pill(label, checked, () => onOrderChange(next()), label, label, orderUnavailable);
   const orderSections = [
     section(t('filters.order'), [
-      pill(t('filters.newest'), !balanced, () => onOrderChange({})),
-      pill(t('filters.balanced'), balanced, () =>
-        onOrderChange(balancedOrder(preset?.[2] ?? DEFAULT_BALANCE_WEIGHTS)),
+      orderPill(t('filters.newest'), !balanced || orderUnavailable, () => ({})),
+      orderPill(t('filters.balanced'), balanced && !orderUnavailable, () =>
+        balancedOrder(preset?.[2] ?? DEFAULT_BALANCE_WEIGHTS),
       ),
+      orderUnavailable ? (
+        <Text key="orderUnavailable" style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+          {t('filters.orderUnavailable')}
+        </Text>
+      ) : null,
     ]),
-    balanced
+    balanced && !orderUnavailable
       ? section(
           t('filters.balanceTarget'),
           BALANCE_PRESETS.map(([key, label, weights]) =>
@@ -267,15 +282,16 @@ export function FeedFilters({
       : null,
   ];
   const orderLabel = t('filters.balancedChip', { target: balanceLabel });
-  const orderChip = balanced
-    ? pill(
-        `${orderLabel} ✕`,
-        undefined,
-        () => onOrderChange({}),
-        t('filters.remove', { label: orderLabel }),
-        'order',
-      )
-    : null;
+  const orderChip =
+    balanced && !orderUnavailable
+      ? pill(
+          `${orderLabel} ✕`,
+          undefined,
+          () => onOrderChange({}),
+          t('filters.remove', { label: orderLabel }),
+          'order',
+        )
+      : null;
 
   const chips = filterChips(filter);
   return (
@@ -406,6 +422,7 @@ export function FeedFilters({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   pill: { borderWidth: 1, paddingVertical: 6 },
+  disabled: { opacity: 0.5 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   bottom: { justifyContent: 'flex-end' },
   side: { flexDirection: 'row', justifyContent: 'flex-end' },

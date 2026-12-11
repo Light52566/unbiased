@@ -191,6 +191,7 @@
     "order": "Order",
     "newest": "Newest first",
     "balanced": "Balanced",
+    "orderUnavailable": "Sample stories have no bias scores, so they can only be shown newest first.",
     "balanceTarget": "Balance target",
     "balanceEven": "Even mix",
     "balanceCentre": "More centre",
