@@ -202,7 +202,9 @@
     "balanceCentre": "More centre",
     "balanceEdges": "More from both ends",
     "balanceCustom": "Custom mix",
-    "balancedChip": "Balanced: {{target}}"
+    "balancedChip": "Balanced: {{target}}",
+    "axisTargetsKept_one": "{{count}} axis keeps its own target. Change it in Saved feeds.",
+    "axisTargetsKept_other": "{{count}} axes keep their own targets. Change them in Saved feeds."
   },
   "savedFeeds": {
     "title": "Saved feeds",
@@ -220,7 +222,13 @@
     "renameNamed": "Rename {{name}}",
     "delete": "Delete",
     "deleteNamed": "Delete {{name}}",
-    "followsSourceChoice": "Follows your current source choice"
+    "followsSourceChoice": "Follows your current source choice",
+    "editBalance": "Balance per axis",
+    "editBalanceNamed": "Set balance targets per axis for {{name}}",
+    "balanceDone": "Done",
+    "balanceDoneNamed": "Close balance targets for {{name}}",
+    "followFeedTarget": "Same as the feed",
+    "axisTarget": "{{axis}}: {{target}}"
   },
   "admin": {
     "title": "Admin dashboard",

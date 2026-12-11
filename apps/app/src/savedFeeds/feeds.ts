@@ -2,6 +2,7 @@ import {
   SavedFeedNameSchema,
   SavedFeedSchema,
   savedFeedOrder,
+  type AxisId,
   type FeedOrder,
   type Filter,
   type SavedFeed,
@@ -53,6 +54,30 @@ export function renameSavedFeed(feeds: readonly SavedFeed[], id: string, name: s
   const parsed = SavedFeedNameSchema.safeParse(name);
   if (!parsed.success) return [...feeds];
   return feeds.map((feed) => (feed.id === id ? { ...feed, name: parsed.data } : feed));
+}
+
+/**
+ * `feeds` with the balance target of `axis` in feed `id` set to `weights`, or cleared (the
+ * axis then follows the feed's own target) when `weights` is undefined. Only balanced feeds
+ * take per-axis targets; any other change, or invalid weights, leaves the list as it was.
+ */
+export function setSavedFeedAxisBalance(
+  feeds: readonly SavedFeed[],
+  id: string,
+  axis: AxisId,
+  weights: readonly number[] | undefined,
+): SavedFeed[] {
+  return feeds.map((feed) => {
+    if (feed.id !== id || feed.sort !== 'balanced') return feed;
+    const axisBalance = { ...feed.axisBalance };
+    if (weights) axisBalance[axis] = [...weights];
+    else delete axisBalance[axis];
+    const next: SavedFeed = { ...feed };
+    delete next.axisBalance;
+    if (Object.keys(axisBalance).length > 0) next.axisBalance = axisBalance;
+    const parsed = SavedFeedSchema.safeParse(next);
+    return parsed.success ? parsed.data : feed;
+  });
 }
 
 export const removeSavedFeed = (feeds: readonly SavedFeed[], id: string) =>

@@ -17,6 +17,7 @@ import {
   renameSavedFeed,
   savedFeedParams,
   serializeSavedFeeds,
+  setSavedFeedAxisBalance,
 } from '@/savedFeeds/feeds';
 import { readStoredFeeds } from '@/savedFeeds/storage';
 import {
@@ -133,6 +134,32 @@ describe('saved feeds on the device', () => {
     expect(removeSavedFeed(list, 'tr-1')).toEqual([newest]);
   });
 
+  it('sets, changes and clears one axis target of a balanced feed', () => {
+    const list = [turkish, perAxis, newest];
+    const set = setSavedFeedAxisBalance(list, 'tr-1', 'economic', [2, 1, 2]);
+    expect(set).toEqual([{ ...turkish, axisBalance: { economic: [2, 1, 2] } }, perAxis, newest]);
+
+    const changed = setSavedFeedAxisBalance(set, 'tr-1', 'economic', [1, 2, 1]);
+    expect(changed[0]!.axisBalance).toEqual({ economic: [1, 2, 1] });
+
+    // Clearing the last target drops the field, as if it had never been set.
+    const cleared = setSavedFeedAxisBalance(changed, 'tr-1', 'economic', undefined);
+    expect(cleared[0]).toEqual(turkish);
+    expect(cleared[0]).not.toHaveProperty('axisBalance');
+    expect(setSavedFeedAxisBalance(list, 'tr-2', 'government_alignment', undefined)[1]).toEqual({
+      ...turkish,
+      id: 'tr-2',
+      name: perAxis.name,
+    });
+  });
+
+  it('leaves newest-first feeds and invalid weights alone', () => {
+    const list = [turkish, newest];
+    expect(setSavedFeedAxisBalance(list, 'us-1', 'economic', [2, 1, 2])).toEqual(list);
+    expect(setSavedFeedAxisBalance(list, 'tr-1', 'economic', [0, 0, 0])).toEqual(list);
+    expect(setSavedFeedAxisBalance(list, 'tr-1', 'economic', [-1, 1, 1])).toEqual(list);
+  });
+
   it('survives an app restart', async () => {
     await loadSavedFeeds();
     updateSavedFeeds((feeds) => [...feeds, turkish, newest]);
@@ -207,6 +234,68 @@ describe('saved feeds on screen', () => {
     const [url] = feedUrls(fetchMock);
     expect(url).toBe(firstPage(perAxis));
     expect(new URL(url!).searchParams.get('balance.government_alignment')).toBe('2,1,2');
+  });
+
+  it('edits per-axis balance targets in the Saved tab and opens the feed with them', async () => {
+    await loadSavedFeeds();
+    updateSavedFeeds(() => [perAxis, newest]);
+    const fetchMock = mockFeedPages({ items: [], nextCursor: null });
+    view = await renderRouter(routes, { initialUrl: '/saved' });
+
+    // Only balanced feeds take per-axis targets.
+    await screen.findByLabelText(named(tr.open, perAxis.name));
+    expect(screen.queryByLabelText(named(tr.editBalanceNamed, newest.name))).toBeNull();
+
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(named(tr.editBalanceNamed, perAxis.name))),
+    );
+    const target = (axis: string, label: string) =>
+      tr.axisTarget.replace('{{axis}}', axis).replace('{{target}}', label);
+    const filters = resources.tr.filters;
+    const govEdges = await screen.findByLabelText(
+      target('Hükümete yakınlık', filters.balanceEdges),
+    );
+    expect(govEdges).toBeChecked();
+    expect(screen.getByLabelText(target('Ekonomik', tr.followFeedTarget))).toBeChecked();
+
+    // Set one axis, change the saved one, then clear it again.
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(target('Ekonomik', filters.balanceCentre))),
+    );
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(target('Toplumsal', filters.balanceEdges))),
+    );
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(target('Toplumsal', tr.followFeedTarget))),
+    );
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(target('Hükümete yakınlık', filters.balanceEven))),
+    );
+    expect(screen.getByLabelText(target('Ekonomik', filters.balanceCentre))).toBeChecked();
+    expect(screen.getByLabelText(target('Toplumsal', tr.followFeedTarget))).toBeChecked();
+
+    const edited: SavedFeed = {
+      ...perAxis,
+      axisBalance: { government_alignment: [1, 1, 1], economic: [1, 2, 1] },
+    };
+    expect(await stored()).toEqual([edited, newest]);
+
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(named(tr.balanceDoneNamed, perAxis.name))),
+    );
+    expect(screen.queryByTestId('axis-balance-editor')).toBeNull();
+
+    // Reopening the edited feed asks for the edited balance.<axis> values.
+    await act(async () => fireEvent.press(screen.getByLabelText(named(tr.open, perAxis.name))));
+    await screen.findByText(resources.tr.feed.empty);
+    const [url] = feedUrls(fetchMock);
+    expect(url).toBe(firstPage(edited));
+    const query = new URL(url!).searchParams;
+    expect(query.get('balance.economic')).toBe('1,2,1');
+    expect(query.get('balance.government_alignment')).toBe('1,1,1');
+    expect(query.has('balance.social')).toBe(false);
+    expect(resources.en.savedFeeds.editBalanceNamed).toBeTruthy();
+    expect(resources.en.savedFeeds.followFeedTarget).toBeTruthy();
   });
 
   it('labels a feed saved under "all sources" as following the source choice', async () => {

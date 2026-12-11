@@ -7,6 +7,7 @@ import { DEMO_AXES } from '@/api/demo';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
+import { balancedOrder } from '@/feed/balance';
 import {
   filterChips,
   filterFromParams,
@@ -87,6 +88,22 @@ describe('filter in the URL', () => {
     expect(orderFromParams({ sort: 'balanced', 'balance.social': ['1,2,1', '0,0,0'] })).toEqual({
       sort: 'balanced',
       axisBalance: { social: [1, 2, 1] },
+    });
+  });
+
+  it('a balance preset keeps per-axis targets of a balanced order', () => {
+    const axisBalance = { economic: [2, 1, 2] };
+    expect(balancedOrder([1, 2, 1], { sort: 'balanced', axisBalance })).toEqual({
+      sort: 'balanced',
+      balance: [1, 2, 1],
+      axisBalance,
+    });
+    expect(balancedOrder([1, 1, 1], { sort: 'balanced', balance: [2, 1, 2], axisBalance })).toEqual(
+      { sort: 'balanced', axisBalance },
+    );
+    expect(balancedOrder([2, 1, 2], {})).toEqual({ sort: 'balanced', balance: [2, 1, 2] });
+    expect(balancedOrder([1, 1, 1], { sort: 'balanced', axisBalance: {} })).toEqual({
+      sort: 'balanced',
     });
   });
 
@@ -346,6 +363,34 @@ describe('feed filters on screen', () => {
       fireEvent.press(screen.getByLabelText('Filtreyi kaldır: Dengeli: Daha çok merkez')),
     );
     expect(urlParams().toString()).toBe('');
+  });
+
+  it('a preset sets the target for every other axis and keeps per-axis targets', async () => {
+    const fetchMock = mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+    view = await renderRouter(routes, {
+      initialUrl: '/?sort=balanced&balance.economic=2%2C1%2C2',
+    });
+    await screen.findByText('Story 1');
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+    const kept = tr.axisTargetsKept_one.replace('{{count}}', '1');
+    expect(screen.getByText(kept)).toBeTruthy();
+
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.balanceCentre)));
+    expect(urlParams().get('balance')).toBe('1,2,1');
+    expect(urlParams().get('balance.economic')).toBe('2,1,2');
+    const query = new URL(fetchMock.mock.calls.at(-1)![0]).searchParams;
+    expect(query.get('balance')).toBe('1,2,1');
+    expect(query.get('balance.economic')).toBe('2,1,2');
+    expect(screen.getByLabelText(tr.balanceCentre)).toBeChecked();
+    expect(screen.getByText(kept)).toBeTruthy();
+    expect(resources.en.filters.axisTargetsKept_other).toBeTruthy();
+
+    // Newest first has no targets at all; going back to balanced starts from none.
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.newest)));
+    expect(urlParams().toString()).toBe('');
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.balanced)));
+    expect(urlParams().toString()).toBe('sort=balanced');
+    expect(screen.queryByText(kept)).toBeNull();
   });
 
   describe.each(['ios', 'web'] as const)('closing the sheet (%s layout)', (os) => {

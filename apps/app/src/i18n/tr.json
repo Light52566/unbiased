@@ -202,7 +202,9 @@
     "balanceCentre": "Daha çok merkez",
     "balanceEdges": "Daha çok iki uçtan",
     "balanceCustom": "Özel karışım",
-    "balancedChip": "Dengeli: {{target}}"
+    "balancedChip": "Dengeli: {{target}}",
+    "axisTargetsKept_one": "{{count}} eksen kendi hedefini koruyor. Kayıtlı akışlardan değiştirebilirsiniz.",
+    "axisTargetsKept_other": "{{count}} eksen kendi hedefini koruyor. Kayıtlı akışlardan değiştirebilirsiniz."
   },
   "savedFeeds": {
     "title": "Kayıtlı akışlar",
@@ -220,7 +222,13 @@
     "renameNamed": "{{name}} akışını yeniden adlandır",
     "delete": "Sil",
     "deleteNamed": "{{name}} akışını sil",
-    "followsSourceChoice": "Güncel kaynak seçiminizi izler"
+    "followsSourceChoice": "Güncel kaynak seçiminizi izler",
+    "editBalance": "Eksen başına denge",
+    "editBalanceNamed": "{{name}} için eksen başına denge hedeflerini ayarla",
+    "balanceDone": "Tamam",
+    "balanceDoneNamed": "{{name}} için denge hedeflerini kapat",
+    "followFeedTarget": "Akışın hedefiyle aynı",
+    "axisTarget": "{{axis}}: {{target}}"
   },
   "admin": {
     "title": "Yönetim paneli",

@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 
 import { useAxes } from '@/axes/useAxisPrefs';
+import { BALANCE_PRESETS, balancedOrder, presetOf } from '@/feed/balance';
 import {
   filterChips,
   removeChip,
@@ -46,25 +47,6 @@ function languageName(code: string, locale: string) {
 }
 
 const unique = (values: string[]) => [...new Set(values)].sort();
-
-/** Balance targets offered (weights over left, centre and right); `even` is the API default. */
-const BALANCE_PRESETS = [
-  ['even', 'filters.balanceEven', [1, 1, 1]],
-  ['centre', 'filters.balanceCentre', [1, 2, 1]],
-  ['edges', 'filters.balanceEdges', [2, 1, 2]],
-] as const;
-
-/** The preset `order` asks for, or undefined for a target from elsewhere (a shared link). */
-const presetOf = (order: FeedOrder) => {
-  const weights = (order.balance ?? DEFAULT_BALANCE_WEIGHTS).join(',');
-  return BALANCE_PRESETS.find(([, , w]) => w.join(',') === weights);
-};
-
-/** The order for a preset; the default target is left out so the URL stays short. */
-const balancedOrder = (weights: readonly number[]): FeedOrder =>
-  weights.join(',') === DEFAULT_BALANCE_WEIGHTS.join(',')
-    ? { sort: 'balanced' }
-    : { sort: 'balanced', balance: [...weights] };
 
 export interface FeedFiltersProps {
   filter: Filter;
@@ -257,6 +239,7 @@ export function FeedFilters({
 
   const balanced = order.sort === 'balanced';
   const preset = presetOf(order);
+  const axisTargets = balanced ? Object.keys(order.axisBalance ?? {}).length : 0;
   const balanceLabel = preset ? t(preset[1]) : t('filters.balanceCustom');
   const orderPill = (label: string, checked: boolean, next: () => FeedOrder) =>
     pill(label, checked, () => onOrderChange(next()), label, label, orderUnavailable);
@@ -273,12 +256,16 @@ export function FeedFilters({
       ) : null,
     ]),
     balanced && !orderUnavailable
-      ? section(
-          t('filters.balanceTarget'),
-          BALANCE_PRESETS.map(([key, label, weights]) =>
-            pill(t(label), preset?.[0] === key, () => onOrderChange(balancedOrder(weights))),
+      ? section(t('filters.balanceTarget'), [
+          ...BALANCE_PRESETS.map(([key, label, weights]) =>
+            pill(t(label), preset?.[0] === key, () => onOrderChange(balancedOrder(weights, order))),
           ),
-        )
+          axisTargets > 0 ? (
+            <Text key="axisTargets" style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+              {t('filters.axisTargetsKept', { count: axisTargets })}
+            </Text>
+          ) : null,
+        ])
       : null,
   ];
   const orderLabel = t('filters.balancedChip', { target: balanceLabel });
