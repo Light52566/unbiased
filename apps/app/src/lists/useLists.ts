@@ -3,10 +3,11 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 
 import { apiBaseUrl, demoMode } from '@/api/client';
+import { authClient } from '@/auth/client';
 
 import { emptyLists, parseLists, type ListsState } from './model';
 import { readStoredLists, writeStoredLists } from './storage';
-import { flushOutbox } from './sync';
+import { flushOutbox, pullLists, type SyncDeps } from './sync';
 
 // One copy for the whole app, so the save buttons and the Saved tab always agree. Every edit
 // applies here and on the device at once; the API catches up from the outbox.
@@ -26,10 +27,25 @@ function set(next: ListsState) {
 
 let syncing: Promise<void> | undefined;
 let again = false;
+let pullWanted = false;
+/** Set by useListSyncOnSignIn: there is nothing to pull for a reader who is signed out. */
+let signedIn = false;
 
-/** Send unsent changes now. A call during a sync runs one more pass after it. */
-export function syncLists(): Promise<void> {
+const syncDeps: SyncDeps = {
+  baseUrl: apiBaseUrl,
+  // Read the global at call time, so test doubles installed later are used.
+  fetch: (input, init) => globalThis.fetch(input, init),
+  getState: () => state,
+  update: (change) => set(change(state)),
+};
+
+/**
+ * Send unsent changes now and, with `pull` while signed in, then fetch lists made on other
+ * devices. A call during a sync runs one more pass after it.
+ */
+export function syncLists({ pull = false }: { pull?: boolean } = {}): Promise<void> {
   if (demoMode || !loaded) return Promise.resolve();
+  pullWanted ||= pull && signedIn;
   if (syncing) {
     again = true;
     return syncing;
@@ -37,13 +53,11 @@ export function syncLists(): Promise<void> {
   syncing = (async () => {
     do {
       again = false;
-      await flushOutbox({
-        baseUrl: apiBaseUrl,
-        // Read the global at call time, so test doubles installed later are used.
-        fetch: (input, init) => globalThis.fetch(input, init),
-        getState: () => state,
-        update: (change) => set(change(state)),
-      });
+      await flushOutbox(syncDeps);
+      if (pullWanted) {
+        pullWanted = false;
+        await pullLists(syncDeps);
+      }
     } while (again);
   })().finally(() => {
     syncing = undefined;
@@ -51,13 +65,13 @@ export function syncLists(): Promise<void> {
   return syncing;
 }
 
-/** Retry when the device comes back online or the app comes back to the foreground. */
+/** Sync again when the device comes back online or the app comes back to the foreground. */
 function watchReconnect() {
   const offOnline = onlineManager.subscribe((online) => {
-    if (online) void syncLists();
+    if (online) void syncLists({ pull: true });
   });
   const appState = AppState.addEventListener('change', (next) => {
-    if (next === 'active') void syncLists();
+    if (next === 'active') void syncLists({ pull: true });
   });
   stopWatching = () => {
     offOnline();
@@ -71,7 +85,7 @@ export function loadLists(): Promise<void> {
     loaded = true;
     set(parseLists(text));
     watchReconnect();
-    void syncLists();
+    void syncLists({ pull: true });
   });
   return loading;
 }
@@ -93,6 +107,8 @@ export function resetListsMemory() {
   loading = undefined;
   loaded = false;
   again = false;
+  pullWanted = false;
+  signedIn = false;
   state = emptyLists();
   snapshot = { loaded, state };
 }
@@ -110,4 +126,13 @@ export function useLists() {
     void loadLists();
   }, []);
   return current;
+}
+
+/** Pull the reader's lists when they sign in (or the app starts signed in). */
+export function useListSyncOnSignIn() {
+  const userId = authClient.useSession().data?.user.id;
+  useEffect(() => {
+    signedIn = !!userId;
+    if (userId) void loadLists().then(() => syncLists({ pull: true }));
+  }, [userId]);
 }

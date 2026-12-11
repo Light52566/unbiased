@@ -1,4 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
+import type { ListDetail, ListItem } from '@unbiased/shared';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import { apiBaseUrl } from '@/api/client';
@@ -10,16 +11,19 @@ import {
   DEFAULT_LIST_ID,
   emptyLists,
   enqueue,
+  mergeRemote,
   parseLists,
   renameList,
   setNote,
   toggleSaved,
   toSavedArticle,
   type ListsState,
+  type SavedArticle,
 } from '@/lists/model';
 import { readStoredLists } from '@/lists/storage';
-import { flushOutbox } from '@/lists/sync';
-import { loadLists, syncLists, updateLists } from '@/lists/useLists';
+import { flushOutbox, pullLists } from '@/lists/sync';
+import { loadLists, syncLists, updateLists, useListSyncOnSignIn } from '@/lists/useLists';
+import { fakeAuth } from '@/test-utils/fakeAuth';
 import { makeArticle } from '@/test-utils/mockFeed';
 
 // A Turkish reader saving a Turkish story: the lists must come out in Turkish.
@@ -193,6 +197,153 @@ describe('syncing lists', () => {
     onlineManager.setOnline(true);
     await waitFor(async () => expect((await stored()).outbox).toEqual([]));
     expect(api.calls).toContain(`PUT /lists/${SERVER_DEFAULT}/items/${story.id} {"note":null}`);
+  });
+});
+
+describe('pulling lists made on other devices', () => {
+  const SERVER_WEB = '33333333-3333-4333-8333-333333333333';
+  const SERVER_GONE = '44444444-4444-4444-8444-444444444444';
+  const other = toSavedArticle(
+    makeArticle(2, {
+      title: 'Seçim takvimi açıklandı',
+      language: 'tr',
+      country: 'TR',
+      source: { id: '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10', name: 'Haber Gazetesi', url: 'x' },
+    }),
+  );
+  const third = toSavedArticle(makeArticle(3, { title: 'Asgari ücret belli oldu' }));
+  const remoteItem = (a: SavedArticle, note: string | null, addedAt: string): ListItem => ({
+    article: {
+      id: a.id,
+      url: a.url,
+      title: a.title,
+      language: a.language,
+      country: a.country,
+      publishedAt: a.publishedAt,
+      source: { id: '0b6f0d6e-1c1a-4a57-9a4e-6f4f0f0d2a10', name: a.sourceName },
+    },
+    note,
+    addedAt,
+  });
+  const remoteList = (
+    id: string,
+    name: string,
+    items: ListItem[],
+    isDefault = false,
+  ): ListDetail => ({
+    id,
+    name,
+    isDefault,
+    itemCount: items.length,
+    createdAt: NOW,
+    updatedAt: NOW,
+    items,
+  });
+  // What the web app saved: a note on the Saved list and a new Turkish list.
+  const remote = [
+    remoteList(SERVER_DEFAULT, 'Saved', [remoteItem(story, 'webden not', NOW)], true),
+    remoteList(SERVER_WEB, 'Seçimler', [remoteItem(other, null, '2026-12-11T09:00:00Z')]),
+  ];
+
+  it('adds lists and items from the server, mapping server ids to local ones', () => {
+    const s = mergeRemote(emptyLists(), remote);
+    expect(s.lists).toEqual([
+      {
+        id: DEFAULT_LIST_ID,
+        serverId: SERVER_DEFAULT,
+        name: null, // still shown under its localized name
+        items: [{ article: story, note: 'webden not', addedAt: NOW }],
+      },
+      {
+        id: SERVER_WEB,
+        serverId: SERVER_WEB,
+        name: 'Seçimler',
+        items: [{ article: other, note: null, addedAt: '2026-12-11T09:00:00Z' }],
+      },
+    ]);
+    expect(s.outbox).toEqual([]);
+    // Pulling again changes nothing.
+    expect(mergeRemote(s, remote)).toEqual(s);
+  });
+
+  it('keeps queued local edits over the server copy', () => {
+    let s: ListsState = {
+      ...emptyLists(),
+      lists: [
+        { id: DEFAULT_LIST_ID, serverId: SERVER_DEFAULT, name: null, items: [] },
+        { id: 'gone', serverId: SERVER_GONE, name: 'Silinen', items: [] },
+      ],
+    };
+    s = toggleSaved(s, DEFAULT_LIST_ID, third, NOW); // not on the server yet
+    s = renameList(s, DEFAULT_LIST_ID, 'Okunacaklar');
+    s = toggleSaved(s, DEFAULT_LIST_ID, story, NOW);
+    s = setNote(s, DEFAULT_LIST_ID, story.id, 'telefondan not');
+    s = createList(s, 'Ekonomi', 'local-1');
+    s = toggleSaved(s, 'gone', other, NOW);
+    // Unsaved here, still on the server's copy of the web list.
+    s = mergeRemote(s, remote);
+    s = toggleSaved(s, SERVER_WEB, other);
+    const outbox = s.outbox;
+
+    s = mergeRemote(s, remote);
+    const [saved, web, local] = s.lists;
+    expect(saved?.name).toBe('Okunacaklar');
+    expect(saved?.items.map((i) => [i.article.title, i.note])).toEqual([
+      [story.title, 'telefondan not'],
+      [third.title, null],
+    ]);
+    expect(web?.items).toEqual([]);
+    expect(local).toEqual({ id: 'local-1', name: 'Ekonomi', items: [] });
+    // The list deleted on the web is gone, and nothing is lost from the queue.
+    expect(s.lists).toHaveLength(3);
+    expect(s.outbox).toEqual(outbox);
+    expect(s.outbox.some((o) => o.listId === 'gone')).toBe(false);
+  });
+
+  it('shows lists made on the web in the Saved tab after a refresh', async () => {
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      const path = url.slice(apiBaseUrl.length);
+      calls.push(`${init?.method ?? 'GET'} ${path}`);
+      const detail = remote.find((l) => path === `/lists/${l.id}`);
+      const body = path === '/lists' ? { lists: remote.map(({ items: _, ...l }) => l) } : detail;
+      return { ok: !!body, status: body ? 200 : 404, json: async () => body } as Response;
+    }) as unknown as typeof fetch;
+    function App() {
+      useListSyncOnSignIn(); // as the root layout does
+      return <SavedScreen />;
+    }
+
+    await act(async () => render(<App />));
+    // Signed out: nothing to pull.
+    expect(calls).toEqual([]);
+    await act(async () => fakeAuth.signIn('okur@example.com'));
+    const web = await screen.findByTestId(`list-${SERVER_WEB}`);
+    expect(within(web).getByText('Seçimler')).toBeTruthy();
+    expect(within(web).getByText(other.title)).toBeTruthy();
+    const saved = screen.getByTestId(`list-${DEFAULT_LIST_ID}`);
+    expect(within(saved).getByText(tr.defaultName)).toBeTruthy();
+    expect(within(saved).getByText('webden not')).toBeTruthy();
+    expect(calls).toEqual([
+      'GET /lists',
+      `GET /lists/${SERVER_DEFAULT}`,
+      `GET /lists/${SERVER_WEB}`,
+    ]);
+  });
+
+  it('keeps the device copy when the pull fails', async () => {
+    const s = toggleSaved(emptyLists(), DEFAULT_LIST_ID, story, NOW);
+    let state = s;
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+    await pullLists({
+      baseUrl: apiBaseUrl,
+      fetch: (input, init) => globalThis.fetch(input, init),
+      getState: () => state,
+      update: (change) => (state = change(state)),
+    });
+    expect(state).toBe(s);
   });
 });
 

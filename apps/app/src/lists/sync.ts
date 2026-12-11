@@ -1,7 +1,7 @@
-import { ListSchema } from '@unbiased/shared';
+import { ListDetailSchema, ListSchema, type ListDetail } from '@unbiased/shared';
 import { z } from 'zod';
 
-import { DEFAULT_LIST_ID, type ListsState, type Op } from './model';
+import { DEFAULT_LIST_ID, mergeRemote, type ListsState, type Op } from './model';
 
 export interface SyncDeps {
   baseUrl: string;
@@ -18,6 +18,16 @@ const ListPageSchema = z.object({ lists: z.array(ListSchema) });
 /** Not signed in, rate limited, server or network trouble: worth retrying later. */
 const retryable = (status: number) =>
   status === 401 || status === 403 || status === 408 || status === 429 || status >= 500;
+
+const caller =
+  (deps: SyncDeps) =>
+  (method: string, path: string, body?: unknown): Promise<Response> =>
+    deps.fetch(`${deps.baseUrl}${path}`, {
+      method,
+      credentials: 'include',
+      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
 
 /**
  * Send queued list changes to the API, oldest first, until the outbox is empty or a change
@@ -39,14 +49,34 @@ export async function flushOutbox(deps: SyncDeps): Promise<void> {
   }
 }
 
+/**
+ * Fetch the reader's lists and their items from the API and merge them into the device's
+ * copy, so lists made on another device show here. Changes still queued are kept (see
+ * `mergeRemote`). Any failure (signed out, offline) leaves the device's copy as it was.
+ */
+export async function pullLists(deps: SyncDeps): Promise<void> {
+  const call = caller(deps);
+  try {
+    const res = await call('GET', '/lists');
+    if (!res.ok) return;
+    const { lists } = ListPageSchema.parse(await res.json());
+    const details = await Promise.all(
+      lists.map(async (list): Promise<ListDetail> => {
+        if (list.itemCount === 0) return { ...list, items: [] };
+        const detail = await call('GET', `/lists/${list.id}`);
+        if (!detail.ok) throw new Error(`GET /lists/${list.id}: ${detail.status}`);
+        return ListDetailSchema.parse(await detail.json());
+      }),
+    );
+    // Merged against the state at this moment, so edits made during the fetch are kept.
+    deps.update((state) => mergeRemote(state, details));
+  } catch {
+    // Try again on the next start, sign-in, reconnect or foreground.
+  }
+}
+
 async function send(op: Op, deps: SyncDeps): Promise<Outcome> {
-  const call = (method: string, path: string, body?: unknown) =>
-    deps.fetch(`${deps.baseUrl}${path}`, {
-      method,
-      credentials: 'include',
-      headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+  const call = caller(deps);
   const result = (res: Response): Outcome =>
     res.ok ? 'done' : retryable(res.status) ? 'stop' : 'drop';
   const setServerId = (listId: string, serverId: string) =>
