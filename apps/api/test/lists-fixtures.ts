@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 
 import { DEFAULT_LIST_NAME, type List, type ListDetail } from '@unbiased/shared';
 
-import type { AuthService, AuthUser } from '../src/auth.js';
+import { NO_AUTH_METHODS, type AuthService, type AuthUser } from '../src/auth.js';
 import type { ListStore } from '../src/lists/store.js';
 
 /** Auth whose session is the reader named by `Authorization: Bearer <id>`. */
 export function bearerAuth(): AuthService {
   return {
+    methods: NO_AUTH_METHODS,
     handler: async () => new Response(null, { status: 404 }),
     getSession: async (headers) => {
       const id = headers.get('authorization')?.replace(/^Bearer /, '');
