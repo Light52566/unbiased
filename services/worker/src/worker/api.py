@@ -1,11 +1,16 @@
 """HTTP surface of the worker.
 
-`POST /score` scores a pasted snippet on every axis with the LLM rubric scorer. Unlike
-stored articles it gets no source prior: the snippet has no known outlet. The language is
-detected from the text (the caller's `language` is only a fallback), and each score comes
-with a band that is wider for low confidence and for short text. With no
-`ANTHROPIC_API_KEY` configured the endpoint answers 503, and so it does (with detail code
-`llm_budget_exhausted`) once LLM_DAILY_BUDGET_USD is spent for the current UTC day.
+`POST /score` scores a pasted snippet on every axis with every enabled LLM rubric scorer
+(Claude with `ANTHROPIC_API_KEY`, Gemini with `GEMINI_API_KEY`) and blends them like the
+score step (`worker.score_step.blend_axis`, #493). Unlike stored articles it gets no source
+prior: the snippet has no known outlet. With one scorer its result is returned as is; with
+several the blended score carries the blend version naming them. If one scorer fails and
+another answers, the answers are blended under the version of that smaller set (as in #500).
+The language is detected from the text (the caller's `language` is only a fallback), and
+each score comes with a band that is wider for low confidence and for short text. With no
+LLM API key configured the endpoint answers 503, and so it does (with detail code
+`llm_budget_exhausted`) once LLM_DAILY_BUDGET_USD is spent for the current UTC day by
+any scorer.
 With SCORER=dummy it scores with the placeholder `DummyScorer` instead, key or not.
 The response also carries loaded-language highlights and a frame tag (`worker.flags`), which
 are separate from the axis scores.
@@ -21,11 +26,14 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, Field
 
 from worker import __version__
+from worker.blend import blend_version
 from worker.budget import BudgetExhausted, PostgresSpendLedger, daily_budget
 from worker.config import get_settings
 from worker.extract import detect_language
 from worker.flags import DummyFlagger, Flagger, FlagResult, FrameId, LLMFlagger, build_llm_flagger
-from worker.llm_scorer import LLMRubricScorer, LLMScoreError, build_llm_scorer
+from worker.gemini_scorer import build_gemini_scorer
+from worker.llm_scorer import LLMScoreError, build_llm_scorer
+from worker.score_step import blend_axis
 from worker.scoring import (
     AXIS_IDS,
     AXIS_MAX,
@@ -33,8 +41,8 @@ from worker.scoring import (
     AxisId,
     DummyScorer,
     EvidenceSpan,
-    Scorer,
     ScoreResult,
+    ScorerRegistry,
 )
 
 app = FastAPI(title="Unbiased worker", version=__version__)
@@ -115,24 +123,32 @@ def _spend_pool() -> AsyncConnectionPool[Any]:
 
 
 @lru_cache
-def _configured_scorer() -> LLMRubricScorer:
+def _configured_scorers() -> ScorerRegistry:
     # No response cache: snippets are arbitrary user text and should not pile up in memory.
-    # Same daily budget as the score_articles job, read from the same ledger.
-    budget = daily_budget(get_settings(), PostgresSpendLedger(_spend_pool()))
-    return build_llm_scorer(budget=budget)
+    # One daily budget for both scorers, kept in the score_articles job's ledger.
+    settings = get_settings()
+    budget = daily_budget(settings, PostgresSpendLedger(_spend_pool()))
+    registry = ScorerRegistry()
+    if settings.anthropic_api_key:
+        registry.enable(build_llm_scorer(settings, budget=budget))
+    if settings.gemini_api_key:
+        registry.enable(build_gemini_scorer(settings, budget=budget))
+    return registry
 
 
-async def get_scorer() -> Scorer | None:
-    """The dummy scorer when SCORER=dummy, else the LLM scorer, or None when no
-    ANTHROPIC_API_KEY is configured."""
+async def get_scorers() -> ScorerRegistry | None:
+    """The dummy scorer when SCORER=dummy, else every LLM scorer with an API key, or
+    None when neither ANTHROPIC_API_KEY nor GEMINI_API_KEY is configured."""
     settings = get_settings()
     if settings.scorer == "dummy":
-        return DummyScorer()
-    if not settings.anthropic_api_key:
+        registry = ScorerRegistry()
+        registry.enable(DummyScorer())
+        return registry
+    if not (settings.anthropic_api_key or settings.gemini_api_key):
         return None
     if settings.llm_daily_budget_usd is not None:
         await _spend_pool().open()  # a no-op once open
-    return _configured_scorer()
+    return _configured_scorers()
 
 
 @lru_cache
@@ -215,11 +231,13 @@ def _axis_score(result: ScoreResult, text: str, words: int) -> AxisScore:
 )
 async def score(
     request: ScoreRequest,
-    scorer: Annotated[Scorer | None, Depends(get_scorer)],
+    scorers: Annotated[ScorerRegistry | None, Depends(get_scorers)],
     flagger: Annotated[Flagger | None, Depends(get_flagger)],
 ) -> ScoreResponse:
-    if scorer is None:
-        raise HTTPException(503, "Scoring is unavailable: no ANTHROPIC_API_KEY is configured")
+    if scorers is None:
+        raise HTTPException(
+            503, "Scoring is unavailable: no ANTHROPIC_API_KEY or GEMINI_API_KEY is configured"
+        )
     text = request.text
     if not text.strip():
         raise HTTPException(422, "text is blank")
@@ -230,7 +248,7 @@ async def score(
         results, flag_result = await asyncio.gather(
             asyncio.gather(
                 *(
-                    scorer.score(text, language=language, country=country, axis=axis)
+                    _score_axis(scorers, text, language=language, country=country, axis=axis)
                     for axis in AXIS_IDS
                 )
             ),
@@ -248,6 +266,31 @@ async def score(
         scores=[_axis_score(r, text, words) for r in results],
         flags=None if flag_result is None else _flags(flag_result, text),
     )
+
+
+async def _score_axis(
+    scorers: ScorerRegistry, text: str, *, language: str, country: str, axis: AxisId
+) -> ScoreResult:
+    """Every scorer enabled on `axis`, run concurrently and blended like the score step.
+
+    BudgetExhausted from any scorer propagates (503). A scorer that gives no usable answer
+    (LLMScoreError) is left out if another answered, else its error propagates (502).
+    """
+    enabled = scorers.enabled(axis)
+    outcomes = await asyncio.gather(
+        *(s.score(text, language=language, country=country, axis=axis) for s in enabled),
+        return_exceptions=True,
+    )
+    errors = [o for o in outcomes if isinstance(o, BaseException)]
+    for error in errors:
+        if not isinstance(error, LLMScoreError):
+            raise error  # e.g. BudgetExhausted: never hidden behind another scorer's answer
+    results = [o for o in outcomes if isinstance(o, ScoreResult)]
+    if not results:
+        raise errors[0]
+    if len(enabled) == 1:
+        return results[0]
+    return blend_axis(axis, results, blend_version([r.scorer_version for r in results]))
 
 
 async def _flag(

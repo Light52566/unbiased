@@ -10,6 +10,7 @@ from typing import Any, cast
 from anthropic import AsyncAnthropic
 
 from worker.llm_scorer import LLMRubricScorer, Pricing
+from worker.scoring import Scorer, ScorerRegistry
 
 ANCHORS = Path(__file__).parent / "fixtures" / "anchors"
 PRICING = Pricing(input_usd_per_mtok=3.0, output_usd_per_mtok=15.0)
@@ -58,6 +59,14 @@ class FakeClient:
         stop_reason: str = "end_turn",
     ) -> None:
         self.messages = FakeMessages(reply, stop_reason)
+
+
+def registry_of(*scorers: Scorer) -> ScorerRegistry:
+    """A registry with `scorers` enabled on every axis they support, e.g. for `get_scorers`."""
+    registry = ScorerRegistry()
+    for scorer in scorers:
+        registry.enable(scorer)
+    return registry
 
 
 def fake_scorer(client: FakeClient | None = None, **kwargs: Any) -> LLMRubricScorer:

@@ -1,17 +1,24 @@
 import asyncio
 import json
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from fake_llm import FakeClient, fake_scorer
+from fake_llm import FakeClient, fake_scorer, registry_of
 from fastapi.testclient import TestClient
+from test_gemini_scorer import FakeGemini, gemini_reply, gemini_scorer
+from test_score_step import MemoryScoreStore
 
 from worker import __version__
-from worker.api import app, band, get_flagger, get_scorer, utf16_offset
+from worker.api import app, band, get_flagger, get_scorers, utf16_offset
+from worker.blend import blend_version
+from worker.budget import DailyBudget, MemorySpendLedger
 from worker.config import get_settings
 from worker.flags import DummyFlagger
+from worker.prior import SourceContext, SourcePriorScorer
+from worker.score_step import PendingArticle, blend_versions, score_pending, score_text
 from worker.scoring import AXIS_IDS
 
 #: Made-up Turkish snippet (the fixture anchors know fictitious TR parties).
@@ -35,7 +42,7 @@ def dummy_flagger() -> Iterator[None]:
 def fake() -> Iterator[FakeClient]:
     client = FakeClient()
     scorer = fake_scorer(client)
-    app.dependency_overrides[get_scorer] = lambda: scorer
+    app.dependency_overrides[get_scorers] = lambda: registry_of(scorer)
     yield client
     app.dependency_overrides.clear()
 
@@ -75,7 +82,7 @@ def test_span_offsets_are_utf16_code_units_after_an_emoji() -> None:
         return json.dumps({"score": 0.3, "confidence": 0.6, "evidence": [quote], "rationale": ""})
 
     scorer = fake_scorer(FakeClient(reply))
-    app.dependency_overrides[get_scorer] = lambda: scorer
+    app.dependency_overrides[get_scorers] = lambda: registry_of(scorer)
     try:
         response = TestClient(app).post("/score", json={"text": text, "country": "TR"})
     finally:
@@ -133,7 +140,7 @@ async def test_axes_are_scored_concurrently() -> None:
             )
 
     scorer = fake_scorer(SimpleNamespace(messages=SlowMessages()))  # type: ignore[arg-type]
-    app.dependency_overrides[get_scorer] = lambda: scorer
+    app.dependency_overrides[get_scorers] = lambda: registry_of(scorer)
     try:
         response = TestClient(app).post("/score", json={"text": " ".join([ENGLISH] * 72)})
     finally:
@@ -145,7 +152,7 @@ async def test_axes_are_scored_concurrently() -> None:
 
 def test_unusable_model_answer_is_502() -> None:
     scorer = fake_scorer(FakeClient(stop_reason="refusal"))
-    app.dependency_overrides[get_scorer] = lambda: scorer
+    app.dependency_overrides[get_scorers] = lambda: registry_of(scorer)
     try:
         response = TestClient(app).post("/score", json={"text": ENGLISH})
     finally:
@@ -164,6 +171,7 @@ def test_invalid_requests_are_422(fake: FakeClient, body: dict[str, Any]) -> Non
 
 def test_no_api_key_is_503(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.delenv("SCORER", raising=False)
     get_settings.cache_clear()
     try:
@@ -188,3 +196,79 @@ def test_dummy_scorer_answers_without_api_key(monkeypatch: pytest.MonkeyPatch) -
     assert {s["scorer_version"] for s in scores} == {"dummy@1.0.0"}
     first = "Hükümet asgari ücrete yüzde 30 zam yaptı."
     assert all(s["evidence"][0]["quote"] == first for s in scores)
+
+
+#: An outlet the prior knows nothing about: its neutral prior (confidence 0) drops out of
+#: the article blend, so the text scorers alone decide it, as they do for a snippet.
+UNRATED_TR = SourceContext(country="TR", language="tr", kind="newspaper")
+
+
+def test_snippet_with_both_scorers_equals_the_article_blend_of_the_same_text() -> None:
+    claude, gemini = fake_scorer(), gemini_scorer()
+    registry = registry_of(claude, gemini)
+    article = PendingArticle("a", "Asgari ücret", None, TURKISH, "tr", "TR", UNRATED_TR, AXIS_IDS)
+    store = MemoryScoreStore([article])
+    now = datetime.now(UTC)
+    asyncio.run(score_pending(store, SourcePriorScorer(), registry, now=now, limit=10))
+    article_versions = blend_versions(SourcePriorScorer(), registry)
+
+    app.dependency_overrides[get_scorers] = lambda: registry
+    try:
+        text = score_text(article)
+        response = TestClient(app).post("/score", json={"text": text, "country": "TR"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.json()["language"] == "tr"
+    snippet_version = blend_version([claude.version, gemini.version])
+    for s in response.json()["scores"]:
+        blended = store.rows[("a", s["axis"], article_versions[s["axis"]])]
+        assert (s["score"], s["confidence"]) == pytest.approx((blended.score, blended.confidence))
+        assert s["evidence"] == [
+            {"start": e.start, "end": e.end, "quote": e.quote} for e in blended.evidence
+        ]
+        # Both scorers count: the blend sits between Claude (-0.4) and Gemini (0.3).
+        assert -0.4 < s["score"] < 0.3
+        # A new version naming both scorers, not the Claude scorer's own.
+        assert s["scorer_version"] == snippet_version != claude.version
+
+
+@pytest.mark.parametrize("spent", ["claude", "gemini"])
+def test_budget_spent_in_either_scorer_is_503(spent: str) -> None:
+    ledger = MemorySpendLedger()
+    ledger.days[datetime.now(UTC).date()] = 1.0
+    budget = DailyBudget(ledger, 1.0)
+    claude = fake_scorer(FakeClient(), budget=budget if spent == "claude" else None)
+    gemini = gemini_scorer(budget=budget if spent == "gemini" else None)
+    app.dependency_overrides[get_scorers] = lambda: registry_of(claude, gemini)
+    try:
+        response = TestClient(app).post("/score", json={"text": TURKISH, "country": "TR"})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "llm_budget_exhausted"
+
+
+def test_one_scorer_failing_blends_the_one_that_answered() -> None:
+    claude, gemini = fake_scorer(FakeClient(stop_reason="refusal")), gemini_scorer()
+    app.dependency_overrides[get_scorers] = lambda: registry_of(claude, gemini)
+    try:
+        response = TestClient(app).post("/score", json={"text": TURKISH, "country": "TR"})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 200
+    for s in response.json()["scores"]:
+        assert (s["score"], s["confidence"]) == pytest.approx((0.3, 0.6))
+        assert s["scorer_version"] == blend_version([gemini.version])
+
+
+def test_both_scorers_failing_is_502() -> None:
+    claude = fake_scorer(FakeClient(stop_reason="refusal"))
+    gemini = gemini_scorer(FakeGemini(lambda _: gemini_reply("not json")))
+    app.dependency_overrides[get_scorers] = lambda: registry_of(claude, gemini)
+    try:
+        response = TestClient(app).post("/score", json={"text": TURKISH})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 502
