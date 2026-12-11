@@ -108,7 +108,9 @@ class MergeStore(Protocol):
 
     async def merge(self, merge: Merge) -> int:
         """Move the articles of `merge.absorb` into `merge.keep`, update its centroid,
-        count and seen times, and delete the absorbed events, in one transaction.
+        count and seen times, record each absorbed id as redirecting to `merge.keep`
+        (repointing earlier redirects into the absorbed events, so chains resolve in one
+        hop), and delete the absorbed events, in one transaction.
         Returns the number of events absorbed (absorbed events already gone are skipped)."""
         ...
 

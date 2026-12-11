@@ -537,6 +537,19 @@ class PostgresMergeStore:
                     merge.keep,
                 ),
             )
+            # Links to absorbed events resolve to `keep`: earlier redirects into them are
+            # repointed first (so chains stay one hop), before the delete cascades them away.
+            await conn.execute(
+                "UPDATE event_redirects SET to_event_id = %s WHERE to_event_id = ANY(%s::uuid[])",
+                (merge.keep, gone),
+            )
+            await conn.execute(
+                "INSERT INTO event_redirects (from_event_id, to_event_id)"
+                " SELECT unnest(%s::uuid[]), %s"
+                " ON CONFLICT (from_event_id) DO UPDATE SET to_event_id = EXCLUDED.to_event_id,"
+                " merged_at = EXCLUDED.merged_at",
+                (gone, merge.keep),
+            )
             await conn.execute("DELETE FROM events WHERE id = ANY(%s::uuid[])", (gone,))
         return len(gone)
 
