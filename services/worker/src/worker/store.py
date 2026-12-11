@@ -625,13 +625,15 @@ class PostgresScoreStore:
                 r.confidence,
                 Jsonb([{"start": e.start, "end": e.end, "quote": e.quote} for e in r.evidence]),
                 r.calibrated,
+                r.disagreement,
             )
             for r in results
         ]
         async with self.pool.connection() as conn, conn.cursor() as cur:
             await cur.executemany(
                 "INSERT INTO article_scores (article_id, axis_id, scorer_version, value,"
-                " confidence, evidence, calibrated) VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " confidence, evidence, calibrated, disagreement)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (article_id, axis_id, scorer_version) DO NOTHING",
                 rows,
             )

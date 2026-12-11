@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from worker.blend import blend, blend_version
+from worker.blend import blend, blend_version, disagreement, widen
 from worker.budget import BudgetExhausted
 from worker.prior import SourceContext, SourcePriorScorer
 from worker.scoring import AXIS_IDS, AxisId, ScoreResult, ScorerRegistry, check_score
@@ -106,19 +106,29 @@ class ScoreRunResult:
     over_budget: int = 0
 
 
-def blend_axis(axis: AxisId, results: Sequence[ScoreResult], version: str) -> ScoreResult:
+def blend_axis(
+    axis: AxisId,
+    results: Sequence[ScoreResult],
+    version: str,
+    *,
+    judges: Sequence[ScoreResult] | None = None,
+) -> ScoreResult:
     """The blended row of `results` (one axis): inverse-variance score and confidence,
     the union of their evidence in text order, calibrated only if every component is.
+    `judges` are the LLM components among `results` (all of them by default); their
+    disagreement is stored on the row and, above the threshold, lowers its confidence (#30).
     Shared with snippet scoring (`worker.api`) so both blend the same way (#493)."""
     b = blend([(r.score, r.confidence) for r in results])
+    spread = disagreement([r.score for r in (results if judges is None else judges)])
     spans = {s.start: s for r in results for s in r.evidence}
     return ScoreResult(
         axis,
         b.score,
-        b.confidence,
+        widen(b.confidence, spread),
         tuple(spans[k] for k in sorted(spans)),
         version,
         calibrated=all(r.calibrated for r in results),
+        disagreement=spread,
     )
 
 
@@ -179,7 +189,8 @@ async def score_pending(
         version = versions[axis] if complete else blend_version([r.scorer_version for r in results])
         # A component is calibrated only where a labelled set exists for the article.
         results = [replace(r, calibrated=r.calibrated and calibrated) for r in results]
-        return [*results, blend_axis(axis, results, version)], complete
+        blended = blend_axis(axis, results, version, judges=results[1:])  # not the prior
+        return [*results, blended], complete
 
     jobs = [(a, axis) for a in articles for axis in a.axes]
     outcomes = await asyncio.gather(*(run(a, axis) for a, axis in jobs))
