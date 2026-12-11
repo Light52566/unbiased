@@ -5,12 +5,12 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
-from fake_llm import PRICING, FakeClient, fake_scorer
+from fake_llm import PRICING, FakeClient, fake_scorer, registry_of
 from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
 from test_score_step import MemoryScoreStore, tr_article
 
-from worker.api import app, get_scorer
+from worker.api import app, get_scorers
 from worker.budget import (
     BudgetExhausted,
     BudgetUnavailable,
@@ -148,7 +148,7 @@ def test_score_endpoint_answers_503_when_the_budget_is_spent() -> None:
     ledger.days[datetime.now(UTC).date()] = 1.0
     client = FakeClient()
     scorer = fake_scorer(client, budget=DailyBudget(ledger, 1.0))
-    app.dependency_overrides[get_scorer] = lambda: scorer
+    app.dependency_overrides[get_scorers] = lambda: registry_of(scorer)
     try:
         response = TestClient(app).post("/score", json={"text": "Merkez Bankası faizi tuttu."})
     finally:

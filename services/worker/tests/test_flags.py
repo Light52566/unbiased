@@ -7,10 +7,10 @@ from typing import Any, cast
 
 import pytest
 from anthropic import AsyncAnthropic
-from fake_llm import PRICING, FakeClient, article
+from fake_llm import PRICING, FakeClient, article, registry_of
 from fastapi.testclient import TestClient
 
-from worker.api import app, get_flagger, get_scorer
+from worker.api import app, get_flagger, get_scorers
 from worker.budget import BudgetExhausted, DailyBudget, MemorySpendLedger
 from worker.config import get_settings
 from worker.flags import FRAME_IDS, MAX_HIGHLIGHTS, DummyFlagger, LLMFlagger
@@ -133,7 +133,7 @@ def test_score_endpoint_returns_flags_as_utf16_spans() -> None:
     text = "Fiyatlar 🚀 uçtu. " + LOADED
     client = FakeClient(reply_with([LOADED], frame="quality_of_life"))
     flagger = fake_flagger(client)
-    app.dependency_overrides[get_scorer] = DummyScorer
+    app.dependency_overrides[get_scorers] = lambda: registry_of(DummyScorer())
     app.dependency_overrides[get_flagger] = lambda: flagger
     try:
         response = TestClient(app).post("/score", json={"text": text, "country": "TR"})
@@ -168,7 +168,7 @@ def test_score_endpoint_flags_with_dummy_scorer_and_no_key(
 
 def test_flagger_failure_is_502() -> None:
     flagger = fake_flagger(FakeClient(lambda _: "", "refusal"))
-    app.dependency_overrides[get_scorer] = DummyScorer
+    app.dependency_overrides[get_scorers] = lambda: registry_of(DummyScorer())
     app.dependency_overrides[get_flagger] = lambda: flagger
     try:
         response = TestClient(app).post("/score", json={"text": TURKISH})
