@@ -249,6 +249,75 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     expect(after.articles.map((a) => a.id)).toContain(added);
   });
 
+  describe('an event without a stored title', () => {
+    const untitled = {
+      en: 'Central bank raises rates',
+      trBest: 'Merkez bankası faiz artırımına gitti',
+      trLater: 'Merkez bankası faizi artırdı',
+      trUnscored: 'Faiz kararı açıklandı',
+    };
+    let id: string;
+
+    beforeAll(async () => {
+      // Last seen before the other events, so the paging tests above keep their pages.
+      const [row] = await sql<{ id: string }[]>`
+        insert into events (first_seen_at, last_seen_at)
+        values (${at('00:00:00')}::timestamptz, ${at('06:00:00')}::timestamptz)
+        returning id`;
+      id = row!.id;
+      inserted.events.push(id);
+      const members: [string, string, string, number | null, string][] = [
+        [untitled.en, 'en', 'US', 0.95, '03:00:00'],
+        [untitled.trLater, 'tr', 'TR', 0.8, '02:00:00'],
+        // Ties with the one above on similarity; published earlier, so it is the tr pick.
+        [untitled.trBest, 'tr', 'TR', 0.8, '01:00:00'],
+        [untitled.trUnscored, 'tr', 'TR', null, '00:30:00'],
+      ];
+      for (const [title, language, country, similarity, published] of members) {
+        const [link] = await sql<{ article_id: string }[]>`
+          with a as (
+            insert into articles (source_id, url, title, language, country, published_at)
+            values (${inserted.sources[0]!},
+              ${`https://events-test.example/${run}/${crypto.randomUUID()}`},
+              ${title}, ${language}, ${country}, ${at(published)}::timestamptz)
+            returning id)
+          insert into event_articles (event_id, article_id, similarity)
+          select ${id}, id, ${similarity}::real from a
+          returning article_id`;
+        inserted.articles.push(link!.article_id);
+      }
+    });
+
+    const listed = async (query: string) => {
+      const page = await get(`limit=100&${query}`);
+      return page.items.find((e) => e.id === id)?.title;
+    };
+    const detailTitle = async (query = '') => {
+      const res = await app.request(`/events/${id}?${query}`);
+      expect(res.status).toBe(200);
+      return EventDetailSchema.parse(await res.json()).title;
+    };
+
+    it('takes the most similar member title', async () => {
+      expect(await listed('')).toBe(untitled.en);
+      expect(await detailTitle()).toBe(untitled.en);
+    });
+
+    it('prefers the best member in the requested languages', async () => {
+      expect(await listed('languages=tr')).toBe(untitled.trBest);
+      expect(await detailTitle('languages=tr')).toBe(untitled.trBest);
+      // A language the event has no member in falls back to the overall best.
+      expect(await detailTitle('languages=de')).toBe(untitled.en);
+    });
+
+    it('keeps a stored title over every member title', async () => {
+      await sql`update events set title = 'Faiz kararı' where id = ${id}::uuid`;
+      expect(await listed('languages=tr')).toBe('Faiz kararı');
+      expect(await detailTitle('languages=tr')).toBe('Faiz kararı');
+      await sql`update events set title = null where id = ${id}::uuid`;
+    });
+  });
+
   it('answers 404 for an unknown event', async () => {
     const res = await app.request(`/events/${crypto.randomUUID()}`);
     expect(res.status).toBe(404);

@@ -134,13 +134,28 @@ describe('GET /events/{id}', () => {
     expect(calls).toEqual([[eventId, { limit: 5, cursor }]]);
   });
 
-  it.each(['limit=0', 'limit=101', 'cursor=nope'])('answers 400 for %s', async (query) => {
+  it('passes the preferred title languages', async () => {
     const { app, calls } = detailApp();
-    const res = await app.request(`/events/${eventId}?${query}`);
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: 'invalid_request' });
-    expect(calls).toEqual([]);
+    const res = await app.request(`/events/${eventId}?languages=tr,en`);
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([
+      [
+        eventId,
+        { languages: ['tr', 'en'], limit: EVENT_ARTICLES_DEFAULT_LIMIT, cursor: undefined },
+      ],
+    ]);
   });
+
+  it.each(['limit=0', 'limit=101', 'cursor=nope', 'languages=TR', 'languages='])(
+    'answers 400 for %s',
+    async (query) => {
+      const { app, calls } = detailApp();
+      const res = await app.request(`/events/${eventId}?${query}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'invalid_request' });
+      expect(calls).toEqual([]);
+    },
+  );
 
   it('documents limit, cursor and nextCursor in OpenAPI', async () => {
     const res = await detailApp().app.request('/openapi.json');
