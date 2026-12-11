@@ -1,5 +1,6 @@
 import {
   AXIS_IDS,
+  BLINDSPOT_MIN_SCORED,
   BLINDSPOT_SHARE,
   SPREAD_BINS,
   type EventAxisSpread,
@@ -20,6 +21,7 @@ export function fifth(value: number): number {
 /**
  * Per-axis coverage spread of an event's articles: the share of scored articles in each
  * fifth, and the side (two outer fifths) holding under BLINDSPOT_SHARE of them, if any.
+ * An axis with fewer than BLINDSPOT_MIN_SCORED scored articles has no blindspot.
  */
 export function coverageSpread(articles: readonly Pick<FeedItem, 'scores'>[]): EventAxisSpread[] {
   return AXIS_IDS.map((axis) => {
@@ -32,8 +34,9 @@ export function coverageSpread(articles: readonly Pick<FeedItem, 'scores'>[]): E
     const shares = counts.map((n) => (scoredCount > 0 ? n / scoredCount : 0));
     const negative = shares[0]! + shares[1]!;
     const positive = shares[3]! + shares[4]!;
-    const thinNegative = scoredCount > 0 && negative < BLINDSPOT_SHARE;
-    const thinPositive = scoredCount > 0 && positive < BLINDSPOT_SHARE;
+    const enough = scoredCount >= BLINDSPOT_MIN_SCORED;
+    const thinNegative = enough && negative < BLINDSPOT_SHARE;
+    const thinPositive = enough && positive < BLINDSPOT_SHARE;
     const blindspot =
       thinNegative && thinPositive
         ? 'both'

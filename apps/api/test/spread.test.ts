@@ -1,4 +1,4 @@
-import { AXIS_IDS, type AxisId, type FeedAxisScore } from '@unbiased/shared';
+import { AXIS_IDS, BLINDSPOT_MIN_SCORED, type AxisId, type FeedAxisScore } from '@unbiased/shared';
 import { describe, expect, it } from 'vitest';
 
 import { coverageSpread, fifth } from '../src/spread.js';
@@ -75,6 +75,24 @@ describe('coverageSpread', () => {
   it('counts the centre fifth on neither side', () => {
     // 1 left, 1 right, 8 centre: each side has 10%.
     expect(economicSpread(-0.7, 0.7, ...Array<number>(8).fill(0)).blindspot).toBeNull();
-    expect(economicSpread(0, 0.1, -0.1).blindspot).toBe('both');
+    expect(economicSpread(0, 0.1, -0.1, 0, 0).blindspot).toBe('both');
+  });
+
+  it('has no blindspot below BLINDSPOT_MIN_SCORED scored articles', () => {
+    expect(BLINDSPOT_MIN_SCORED).toBe(5);
+    // One or two articles always leave a side empty; that alone is not a blindspot.
+    expect(economicSpread(-0.7).blindspot).toBeNull();
+    expect(economicSpread(-0.7, -0.7).blindspot).toBeNull();
+    // Just below the minimum: 4 scored (unscored ones do not count).
+    const below = economicSpread(-0.7, -0.7, -0.7, -0.7, null, null);
+    expect(below.scoredCount).toBe(4);
+    expect(below.shares).toEqual([1, 0, 0, 0, 0]);
+    expect(below.blindspot).toBeNull();
+    expect(economicSpread(0, 0, 0, 0).blindspot).toBeNull();
+  });
+
+  it('flags a blindspot at exactly BLINDSPOT_MIN_SCORED scored articles', () => {
+    expect(economicSpread(-0.7, -0.7, -0.7, -0.7, -0.7, null).blindspot).toBe('positive');
+    expect(economicSpread(0, 0, 0, 0, 0).blindspot).toBe('both');
   });
 });

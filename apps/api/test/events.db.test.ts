@@ -140,12 +140,13 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     const economic = event.spread.find((s) => s.axis === 'economic')!;
     expect(economic.scoredCount).toBe(3);
     expect(economic.shares.map((x) => Math.round(x * 3))).toEqual([1, 1, 1, 0, 0]);
-    expect(economic.blindspot).toBe('positive');
+    // Nothing on the right, but 3 scored articles is under BLINDSPOT_MIN_SCORED.
+    expect(economic.blindspot).toBeNull();
     expect(event.spread.find((s) => s.axis === 'social')).toMatchObject({
       scoredCount: 0,
       blindspot: null,
     });
-    expect(event.blindspot).toBe(true);
+    expect(event.blindspot).toBe(false);
   });
 
   it('answers 404 for an unknown event', async () => {

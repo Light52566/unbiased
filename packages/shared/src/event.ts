@@ -28,6 +28,12 @@ export const SPREAD_BINS = 5;
 /** A side is a blindspot when it holds under this share of an axis's scored coverage. */
 export const BLINDSPOT_SHARE = 0.1;
 
+/**
+ * Fewest scored articles an axis needs before it can have a blindspot. Below this a side
+ * holds 0% by chance alone (one or two articles always leave a side empty).
+ */
+export const BLINDSPOT_MIN_SCORED = 5;
+
 /** How an event's member articles spread over one axis. */
 export const EventAxisSpreadSchema = z.object({
   axis: AxisIdSchema,
@@ -41,7 +47,7 @@ export const EventAxisSpreadSchema = z.object({
   /**
    * The side (its two outer fifths: below -0.2 or from 0.2 up) holding under 10% of the
    * scored articles, `both` when coverage sits in the centre fifth; null when neither side
-   * does, or nothing is scored.
+   * does, or fewer than BLINDSPOT_MIN_SCORED (5) articles are scored on this axis.
    */
   blindspot: z.enum(['negative', 'positive', 'both']).nullable(),
 });
@@ -55,7 +61,7 @@ export const EventDetailSchema = EventSummarySchema.extend({
   articles: z.array(FeedItemSchema),
   /** One entry per axis, in the order of AXIS_IDS. */
   spread: z.array(EventAxisSpreadSchema),
-  /** True when any axis has a blindspot. */
+  /** True when any axis has a blindspot (so never below BLINDSPOT_MIN_SCORED on every axis). */
   blindspot: z.boolean(),
 });
 export type EventDetail = z.infer<typeof EventDetailSchema>;
