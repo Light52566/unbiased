@@ -8,6 +8,8 @@ evidence span satisfies `quote == text[start:end]`.
 `version` folds in the model, every rubric and every country's `CountryAnchors.digest`, so
 changing any of them yields a new `scorer_version` and never overwrites old scores. Responses
 are cached by a hash of the input plus `version`; each API call logs its tokens and cost.
+Subclasses for other providers (`worker.gemini_scorer`) override `base_version` and
+`_request`; prompt, cache, quotes, budget and logging stay shared.
 With a `DailyBudget`, each API call first checks the day's budget (raising `BudgetExhausted`
 once it is spent) and then adds its cost to the day's total; cache hits are free. If adding
 the cost fails, the failure is logged and the paid-for answer is still used.
@@ -17,7 +19,7 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Protocol
+from typing import Any, Final, Protocol
 
 from anthropic import AsyncAnthropic
 from pydantic import BaseModel, Field, ValidationError
@@ -111,12 +113,24 @@ class Pricing:
         ) / 1_000_000
 
 
+@dataclass(frozen=True)
+class LLMResponse:
+    """One provider answer: its text, billed tokens, and why it is unusable (None = usable)."""
+
+    text: str
+    input_tokens: int
+    output_tokens: int
+    failure: str | None = None
+
+
 class LLMRubricScorer:
     axes: frozenset[AxisId] = frozenset(AXIS_IDS)
+    #: Prefix of `version`; each provider has its own.
+    base_version: str = BASE_VERSION
 
     def __init__(
         self,
-        client: AsyncAnthropic,
+        client: Any,
         *,
         model: str,
         pricing: Pricing,
@@ -139,16 +153,16 @@ class LLMRubricScorer:
                 self._anchors[anchors.file.country] = anchors
         self._unanchored: set[str] = set()
 
-        h = hashlib.sha256(f"{BASE_VERSION}\0{model}".encode())
+        h = hashlib.sha256(f"{self.base_version}\0{model}".encode())
         for axis in AXIS_IDS:
             h.update(f"\0rubric:{axis}\0{self._rubrics[axis]}".encode())
         for country, anchors in sorted(self._anchors.items()):
             h.update(f"\0anchors:{country}\0{anchors.digest}".encode())
-        self.version = f"{BASE_VERSION}+{h.hexdigest()[:12]}"
+        self.version = f"{self.base_version}+{h.hexdigest()[:12]}"
 
     async def score(self, text: str, *, language: str, country: str, axis: AxisId) -> ScoreResult:
         if axis not in self.axes:
-            raise ValueError(f"{BASE_VERSION} does not score {axis!r}")
+            raise ValueError(f"{self.base_version} does not score {axis!r}")
         if not text.strip():
             return ScoreResult(axis, 0.0, 0.0, (), self.version, calibrated=False)
         country = country.upper()
@@ -187,18 +201,8 @@ class LLMRubricScorer:
             f"{render_anchors(anchors, country, axis)}\n\n"
             f"Article language: {language}\nArticle country: {country}\n\n" + wrap_article(text)
         )
-        response = await self._client.messages.create(
-            model=self._model,
-            max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT.format(rubric=self._rubrics[axis]),
-            messages=[{"role": "user", "content": user}],
-            output_config={
-                "effort": EFFORT,
-                "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
-            },
-        )
-        usage = response.usage
-        cost = self._pricing.cost(usage.input_tokens, usage.output_tokens)
+        response = await self._request(SYSTEM_PROMPT.format(rubric=self._rubrics[axis]), user)
+        cost = self._pricing.cost(response.input_tokens, response.output_tokens)
         log.info(
             "llm-rubric call model=%s axis=%s country=%s language=%s "
             "input_tokens=%d output_tokens=%d cost_usd=%.6f",
@@ -206,8 +210,8 @@ class LLMRubricScorer:
             axis,
             country,
             language,
-            usage.input_tokens,
-            usage.output_tokens,
+            response.input_tokens,
+            response.output_tokens,
             cost,
         )
         if self._budget is not None:
@@ -220,9 +224,31 @@ class LLMRubricScorer:
                     cost,
                     axis,
                 )
+        if response.failure is not None:
+            raise LLMScoreError(f"{self.version} on {axis}: {response.failure}")
+        return response.text
+
+    async def _request(self, system: str, user: str) -> LLMResponse:
+        """One Claude call with the JSON-schema answer format."""
+        response = await self._client.messages.create(
+            model=self._model,
+            max_tokens=MAX_TOKENS,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            output_config={
+                "effort": EFFORT,
+                "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+            },
+        )
+        failure = None
         if response.stop_reason in ("refusal", "max_tokens"):
-            raise LLMScoreError(f"{self.version} on {axis}: stop_reason {response.stop_reason}")
-        return "".join(block.text for block in response.content if block.type == "text")
+            failure = f"stop_reason {response.stop_reason}"
+        return LLMResponse(
+            "".join(block.text for block in response.content if block.type == "text"),
+            response.usage.input_tokens,
+            response.usage.output_tokens,
+            failure,
+        )
 
 
 def wrap_article(text: str) -> str:

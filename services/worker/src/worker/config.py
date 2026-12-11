@@ -27,7 +27,16 @@ class Settings(BaseSettings):
     #: USD per million tokens, only used to log the cost of each LLM call.
     llm_input_usd_per_mtok: float = Field(default=0.10, ge=0)
     llm_output_usd_per_mtok: float = Field(default=0.50, ge=0)
-    #: Most USD spent on LLM calls per UTC day (summed from the logged cost). Empty = no cap.
+    #: Gemini API key. Set = the Gemini rubric scorer runs next to the Claude one and the
+    #: score step blends both; empty = Claude only.
+    gemini_api_key: str | None = Field(default=None, repr=False)
+    #: Gemini model used by the Gemini rubric scorer (part of its scorer_version).
+    gemini_model: str = "gemini-3.5-flash-lite"
+    #: USD per million tokens for the Gemini model; thinking tokens are billed as output.
+    gemini_input_usd_per_mtok: float = Field(default=0.30, ge=0)
+    gemini_output_usd_per_mtok: float = Field(default=2.50, ge=0)
+    #: Most USD spent on LLM calls (Claude and Gemini together) per UTC day, summed from
+    #: the logged cost. Empty = no cap.
     llm_daily_budget_usd: float | None = Field(default=None, ge=0)
     #: Failed scoring attempts per article, axis and scorer version before the score step
     #: gives up on the pair (#374). Attempts are 10, 20, 40, ... minutes apart.
@@ -36,7 +45,7 @@ class Settings(BaseSettings):
     #: cluster step to attach it; below it the article opens a new event (#45).
     cluster_similarity_threshold: float = Field(default=0.70, gt=0, le=1)
 
-    @field_validator("llm_daily_budget_usd", mode="before")
+    @field_validator("llm_daily_budget_usd", "gemini_api_key", mode="before")
     @classmethod
     def _empty_is_none(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
