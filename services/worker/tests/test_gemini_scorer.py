@@ -15,6 +15,7 @@ import pytest
 from fake_llm import ANCHORS, PRICING, FakeClient, fake_scorer
 from test_score_step import MemoryScoreStore, tr_article
 
+from worker.blend import blend_version
 from worker.budget import BudgetExhausted, DailyBudget, MemorySpendLedger
 from worker.config import Settings
 from worker.gemini_scorer import (
@@ -26,7 +27,7 @@ from worker.gemini_scorer import (
 from worker.jobs import build_scorers
 from worker.llm_scorer import RUBRICS_DIR, LLMScoreError, MemoryCache, wrap_article
 from worker.prior import SourcePriorScorer
-from worker.score_step import blend_versions, score_pending
+from worker.score_step import SCORE_RETRY_DELAY, blend_versions, score_pending
 from worker.scoring import AXIS_IDS, ScorerRegistry, check_score
 
 NOW = datetime(2026, 12, 11, 9, 0, tzinfo=UTC)
@@ -236,3 +237,43 @@ async def test_live_scores_a_turkish_article() -> None:
     result = await scorer.score(TR_TEXT, language="tr", country="TR", axis="government_alignment")
     check_score(result, text=TR_TEXT, axis="government_alignment", scorer_version=scorer.version)
     assert result.evidence
+
+
+async def test_claude_blend_stands_while_gemini_fails_then_full_blend_follows() -> None:
+    """#500: one failing provider must not leave articles unscored."""
+    claude = fake_scorer(FakeClient())
+    failing = FakeGemini(status=500)
+    registry = ScorerRegistry()
+    registry.enable(claude)
+    registry.enable(gemini_scorer(failing))
+    prior = SourcePriorScorer()
+    store = MemoryScoreStore([tr_article("a")])
+
+    result = await score_pending(store, prior, registry, now=NOW, limit=10)
+    assert (result.scored, result.failed, result.partial) == (0, len(AXIS_IDS), len(AXIS_IDS))
+    full = blend_versions(prior, registry)
+    fallback = blend_version([prior.version, claude.version])
+    for axis in AXIS_IDS:
+        assert ("a", axis, fallback) in store.rows
+        assert ("a", axis, full[axis]) not in store.rows
+        # The full blend is retried with back-off.
+        assert store.attempts[("a", axis, full[axis])][0] == 1
+
+    # Gemini recovers: the retry stores the full blend next to the fallback one.
+    failing.status = 200
+    later = NOW + SCORE_RETRY_DELAY
+    result = await score_pending(store, prior, registry, now=later, limit=10)
+    assert (result.scored, result.partial) == (len(AXIS_IDS), 0)
+    for axis in AXIS_IDS:
+        assert ("a", axis, full[axis]) in store.rows
+        assert ("a", axis, fallback) in store.rows  # never overwritten
+
+
+async def test_no_blend_when_every_text_scorer_fails() -> None:
+    registry = ScorerRegistry()
+    registry.enable(fake_scorer(FakeClient(lambda _: "not json")))
+    registry.enable(gemini_scorer(FakeGemini(status=500)))
+    store = MemoryScoreStore([tr_article("a")])
+    result = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
+    assert (result.scored, result.failed, result.partial) == (0, len(AXIS_IDS), 0)
+    assert store.rows == {}
