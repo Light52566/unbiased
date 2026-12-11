@@ -213,6 +213,7 @@
     "rename": "Rename",
     "renameNamed": "Rename {{name}}",
     "delete": "Delete",
-    "deleteNamed": "Delete {{name}}"
+    "deleteNamed": "Delete {{name}}",
+    "followsSourceChoice": "Follows your current source choice"
   }
 }

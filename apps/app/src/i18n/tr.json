@@ -213,6 +213,7 @@
     "rename": "Yeniden adlandır",
     "renameNamed": "{{name}} akışını yeniden adlandır",
     "delete": "Sil",
-    "deleteNamed": "{{name}} akışını sil"
+    "deleteNamed": "{{name}} akışını sil",
+    "followsSourceChoice": "Güncel kaynak seçiminizi izler"
   }
 }

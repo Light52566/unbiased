@@ -5,7 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FeedNameForm } from '@/components/FeedNameForm';
-import { removeSavedFeed, renameSavedFeed, savedFeedParams } from '@/savedFeeds/feeds';
+import {
+  followsSourceChoice,
+  removeSavedFeed,
+  renameSavedFeed,
+  savedFeedParams,
+} from '@/savedFeeds/feeds';
 import { updateSavedFeeds, useSavedFeeds } from '@/savedFeeds/useSavedFeeds';
 import { useTheme } from '@/theme/useTheme';
 
@@ -67,6 +72,11 @@ export default function SavedScreen() {
             <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
               {item.sort === 'balanced' ? t('filters.balanced') : t('filters.newest')}
             </Text>
+            {followsSourceChoice(item) ? (
+              <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+                {t('savedFeeds.followsSourceChoice')}
+              </Text>
+            ) : null}
           </Pressable>
           <View style={[styles.row, { gap: spacing.sm }]}>
             {button(t('savedFeeds.rename'), t('savedFeeds.renameNamed', { name: item.name }), () =>
