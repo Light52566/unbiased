@@ -1,4 +1,5 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { cors } from 'hono/cors';
 import {
   ArticleDetailSchema,
@@ -76,6 +77,15 @@ export interface AppDeps {
   recordClient?: AdminStore['recordClient'];
   /** Accounts (Better Auth). Omit and /auth/* answers 503 and every request is anonymous. */
   auth?: AuthService;
+  /**
+   * Limits on POST /auth/sign-in/magic-link (each sends an email): `limit` per client address
+   * and `emailLimit` per email address, both per `windowMs`. `clientKey` is also the address
+   * Better Auth sees (as the only X-Forwarded-For value). Defaults: 10 per address and 3 per
+   * email per 15 minutes, by socket address.
+   */
+  magicLinkRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>> & {
+    emailLimit?: number;
+  };
   /** Readers' lists; omit when there is no database (list routes then answer 503). */
   lists?: ListStore;
   /** Readers' synced settings; omit when there is no database (/me/settings then answers 503). */
@@ -86,6 +96,20 @@ export const DEFAULT_SOURCES_RATE_LIMIT = 10;
 export const DEFAULT_SOURCES_RATE_WINDOW_MS = 60_000;
 export const DEFAULT_SCORE_RATE_LIMIT = 10;
 export const DEFAULT_SCORE_RATE_WINDOW_MS = 60_000;
+export const DEFAULT_MAGIC_LINK_RATE_LIMIT = 10;
+export const DEFAULT_MAGIC_LINK_EMAIL_RATE_LIMIT = 3;
+export const DEFAULT_MAGIC_LINK_RATE_WINDOW_MS = 15 * 60_000;
+
+/** Email address in a magic-link request body, lowercased; '' when there is none. */
+async function magicLinkEmail(c: Context): Promise<string> {
+  // Read a clone: Better Auth reads the original body afterwards.
+  const body: unknown = await c.req.raw
+    .clone()
+    .json()
+    .catch(() => null);
+  const email = (body as { email?: unknown } | null)?.email;
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
+}
 
 export const ErrorSchema = z
   .object({
@@ -324,12 +348,34 @@ export function createApp(deps: AppDeps) {
 
   // The sign-in methods that are on, so the app shows only those buttons. All off without auth.
   app.get(`${AUTH_MOUNT}/providers`, (c) => c.json(deps.auth?.methods ?? NO_AUTH_METHODS, 200));
-  // Sign-in (/api/auth/* behind Caddy). Better Auth answers these itself, outside OpenAPI.
-  app.on(['GET', 'POST'], `${AUTH_MOUNT}/*`, (c) =>
-    deps.auth
-      ? deps.auth.handler(c.req.raw)
-      : c.json({ error: 'unavailable' as const, message: 'Sign-in is not configured' }, 503),
+  // Each magic-link request sends an email: limit it per client address and per email address.
+  const authClientKey = deps.magicLinkRateLimit?.clientKey ?? clientAddress(false);
+  const magicLinkWindowMs = deps.magicLinkRateLimit?.windowMs ?? DEFAULT_MAGIC_LINK_RATE_WINDOW_MS;
+  app.post(
+    `${AUTH_MOUNT}/sign-in/magic-link`,
+    rateLimit({
+      limit: deps.magicLinkRateLimit?.limit ?? DEFAULT_MAGIC_LINK_RATE_LIMIT,
+      windowMs: magicLinkWindowMs,
+      clientKey: authClientKey,
+    }),
+    rateLimit({
+      limit: deps.magicLinkRateLimit?.emailLimit ?? DEFAULT_MAGIC_LINK_EMAIL_RATE_LIMIT,
+      windowMs: magicLinkWindowMs,
+      clientKey: magicLinkEmail,
+    }),
   );
+  // Sign-in (/api/auth/* behind Caddy). Better Auth answers these itself, outside OpenAPI.
+  app.on(['GET', 'POST'], `${AUTH_MOUNT}/*`, async (c) => {
+    if (!deps.auth) {
+      return c.json({ error: 'unavailable' as const, message: 'Sign-in is not configured' }, 503);
+    }
+    // Better Auth keys its own limiter and session records on X-Forwarded-For and trusts it only
+    // as a single value. Hand it the address we resolved (last proxy hop with TRUST_PROXY, else
+    // the socket), so it sees the real client and a visitor cannot pick their own.
+    const headers = new Headers(c.req.raw.headers);
+    headers.set('x-forwarded-for', await authClientKey(c));
+    return deps.auth.handler(new Request(c.req.raw, { headers }));
+  });
   // Every other route sees the reader (or null); requireUser gates those that need one.
   app.use('*', sessionMiddleware(deps.auth));
 

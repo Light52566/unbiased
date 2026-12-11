@@ -16,6 +16,8 @@ import type { MiddlewareHandler } from 'hono';
 export const AUTH_MOUNT = '/auth';
 /** URL scheme of the iOS and Android app (apps/app/app.json): sign-in redirects back to it. */
 export const APP_SCHEME = 'unbiased';
+/** How long a sign-in link works, in seconds (Better Auth's default). */
+export const MAGIC_LINK_EXPIRES_IN = 300;
 /** Better Auth refuses shorter secrets in production. */
 export const MIN_AUTH_SECRET_LENGTH = 32;
 
@@ -104,6 +106,8 @@ export interface MagicLinkEmail {
   url: string;
   /** Accept-Language of the request that asked for the link. */
   acceptLanguage: string | null;
+  /** Seconds until the link stops working. */
+  expiresIn: number;
 }
 
 export interface CreateAuthOptions {
@@ -130,8 +134,14 @@ export function createAuth(options: CreateAuthOptions) {
     if (!send) throw new Error('createAuth: magic link is configured without a sender');
     plugins.push(
       magicLink({
+        expiresIn: MAGIC_LINK_EXPIRES_IN,
         sendMagicLink: async ({ email, url }, ctx) =>
-          send({ email, url, acceptLanguage: ctx?.headers?.get('accept-language') ?? null }),
+          send({
+            email,
+            url,
+            acceptLanguage: ctx?.headers?.get('accept-language') ?? null,
+            expiresIn: MAGIC_LINK_EXPIRES_IN,
+          }),
       }),
     );
   }
