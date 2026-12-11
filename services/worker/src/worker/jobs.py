@@ -22,6 +22,7 @@ from worker.config import Settings, get_settings
 from worker.embed import BgeM3Embedder, Embedder, EmbedResult, embed_pending
 from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
+from worker.gemini_scorer import build_gemini_scorer
 from worker.llm_scorer import MemoryCache, build_llm_scorer
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
@@ -144,18 +145,23 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 def build_scorers(settings: Settings, ledger: SpendLedger | None = None) -> ScorerRegistry:
-    """Text scorers to run: the dummy scorer when SCORER=dummy, else the LLM rubric scorer
-    only when an API key is set, capped by LLM_DAILY_BUDGET_USD when set (spend kept in
-    `ledger`)."""
+    """Text scorers to run: the dummy scorer when SCORER=dummy, else the Claude rubric
+    scorer when ANTHROPIC_API_KEY is set and the Gemini one when GEMINI_API_KEY is set.
+    Both share one LLM_DAILY_BUDGET_USD cap when set (spend kept in `ledger`)."""
     registry = ScorerRegistry()
     if settings.scorer == "dummy":
         log.warning("SCORER=dummy; articles get placeholder scores, not real bias measures")
         registry.enable(DummyScorer())
-    elif settings.anthropic_api_key:
-        budget = daily_budget(settings, ledger or MemorySpendLedger())
+        return registry
+    budget = daily_budget(settings, ledger or MemorySpendLedger())
+    if settings.anthropic_api_key:
         registry.enable(build_llm_scorer(settings, cache=MemoryCache(), budget=budget))
     else:
-        log.warning("ANTHROPIC_API_KEY not set; scoring with the source prior only")
+        log.warning("ANTHROPIC_API_KEY not set; no Claude rubric scorer")
+    if settings.gemini_api_key:
+        registry.enable(build_gemini_scorer(settings, cache=MemoryCache(), budget=budget))
+    if not (settings.anthropic_api_key or settings.gemini_api_key):
+        log.warning("no LLM API key set; scoring with the source prior only")
     return registry
 
 
