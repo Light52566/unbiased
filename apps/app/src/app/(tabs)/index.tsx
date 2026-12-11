@@ -14,6 +14,7 @@ import { filterFromParams, filterToParams, orderFromParams, orderToParams } from
 import { FeedFilters } from '@/components/FeedFilters';
 import { useRegionName } from '@/components/RegionPicker';
 import { SaveFeed } from '@/components/SaveFeed';
+import { refreshSettings } from '@/settings/sync';
 import { feedFilterFor, pickerSources, setRegion } from '@/sources/prefs';
 import { useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
@@ -64,7 +65,8 @@ export default function FeedScreen() {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await feed.refetch();
+      // Signed in, a pull also picks up settings changed on another device.
+      await Promise.all([feed.refetch(), refreshSettings()]);
     } finally {
       setRefreshing(false);
     }

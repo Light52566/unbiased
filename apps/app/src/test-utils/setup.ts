@@ -2,6 +2,7 @@
 // never touch expo-file-system and never see each other's choices.
 import { resetAxisPrefsMemory } from '@/axes/useAxisPrefs';
 import { resetSavedFeedsMemory } from '@/savedFeeds/useSavedFeeds';
+import { stopSettingsSync } from '@/settings/sync';
 import { resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
 import { fakeAuth } from '@/test-utils/fakeAuth';
 
@@ -48,6 +49,7 @@ jest.mock('@/savedFeeds/storage', () => {
 jest.mock('@/auth/client', () => jest.requireActual('@/test-utils/fakeAuth').fakeAuthModule);
 
 afterEach(() => {
+  stopSettingsSync();
   fakeAuth.reset();
   (jest.requireMock('@/sources/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (jest.requireMock('@/axes/storage') as { clearStoredForTests(): void }).clearStoredForTests();
