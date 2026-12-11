@@ -10,6 +10,7 @@ import {
   type Article,
   type ArticleDetail,
   type Axis,
+  type AxisId,
   type EventDetail,
   type EventPage,
   type EventSummary,
@@ -254,33 +255,44 @@ export const DEMO_AXES: Axis[] = [
   },
 ];
 
-type DemoEvent = EventSummary & { countries: string[]; languages: string[] };
+type DemoEvent = EventSummary & {
+  countries: string[];
+  languages: string[];
+  /** Where the event's coverage leans on each axis, from -1 to 1. */
+  leans: Record<AxisId, number>;
+};
 
 /**
  * Made-up events, most recently seen first, each with the countries and languages its
- * articles come from. One is untitled, as events are until the clusterer names them.
+ * articles come from and where its coverage leans (economic, social, government alignment).
+ * Strong leans on events with five or more articles give the compare screen blindspots to
+ * show; leans near 0 spread coverage over both sides. One event is untitled, as events are
+ * until the clusterer names them.
  */
 export const DEMO_EVENTS: DemoEvent[] = (
   [
-    ['Merkez Bankası faiz kararı', ['TR'], ['tr'], 9],
-    ['City council vote on downtown bike lanes', ['US'], ['en'], 4],
-    ['İstanbul metro hattı ihalesi', ['TR'], ['tr'], 6],
-    [null, ['US', 'BE'], ['en'], 2],
-    ['EU rules for short-term rentals', ['BE', 'DE'], ['en', 'de'], 7],
-    ['Anadolu’da kuraklık ve sulama desteği', ['TR'], ['tr'], 3],
-    ['Senate farm bill', ['US'], ['en'], 5],
-    ['Streit um das Heizungsgesetz', ['DE'], ['de'], 4],
-    ['Üniversite sınavı düzenlemesi', ['TR'], ['tr'], 2],
+    ['Merkez Bankası faiz kararı', ['TR'], ['tr'], 9, [0.1, 0.2, 0.7]],
+    ['City council vote on downtown bike lanes', ['US'], ['en'], 4, [-0.2, -0.1, 0]],
+    ['İstanbul metro hattı ihalesi', ['TR'], ['tr'], 6, [0, 0.3, 0.5]],
+    [null, ['US', 'BE'], ['en'], 2, [0.1, 0, -0.1]],
+    ['EU rules for short-term rentals', ['BE', 'DE'], ['en', 'de'], 7, [-0.7, 0, 0.1]],
+    ['Anadolu’da kuraklık ve sulama desteği', ['TR'], ['tr'], 3, [0.2, 0.4, -0.3]],
+    ['Senate farm bill', ['US'], ['en'], 5, [0, 0.1, 0]],
+    ['Streit um das Heizungsgesetz', ['DE'], ['de'], 4, [-0.3, -0.2, -0.5]],
+    ['Üniversite sınavı düzenlemesi', ['TR'], ['tr'], 2, [0.2, 0.5, 0.3]],
   ] as const
-).map(([title, countries, languages, articleCount], i) => ({
-  id: `00000000-0000-4000-b000-${String(i + 1).padStart(12, '0')}`,
-  title,
-  articleCount,
-  firstSeenAt: new Date(START - (i + 24) * 60 * 60_000).toISOString(),
-  lastSeenAt: new Date(START - i * 90 * 60_000).toISOString(),
-  countries: [...countries],
-  languages: [...languages],
-}));
+).map(
+  ([title, countries, languages, articleCount, [economic, social, government_alignment]], i) => ({
+    id: `00000000-0000-4000-b000-${String(i + 1).padStart(12, '0')}`,
+    title,
+    articleCount,
+    firstSeenAt: new Date(START - (i + 24) * 60 * 60_000).toISOString(),
+    lastSeenAt: new Date(START - i * 90 * 60_000).toISOString(),
+    countries: [...countries],
+    languages: [...languages],
+    leans: { economic, social, government_alignment },
+  }),
+);
 
 /** Answers GET /events like the API does (countries, languages, limit, cursor) from DEMO_EVENTS. */
 export function demoEventsPage(url: URL): EventPage {
@@ -306,23 +318,6 @@ export function demoEventsPage(url: URL): EventPage {
   };
 }
 
-/**
- * Where each demo event's coverage leans on each axis (economic, social, government
- * alignment), in DEMO_EVENTS order. Strong leans on events with five or more articles give
- * the compare screen blindspots to show; leans near 0 spread coverage over both sides.
- */
-const EVENT_LEANS: readonly (readonly [number, number, number])[] = [
-  [0.1, 0.2, 0.7],
-  [-0.2, -0.1, 0],
-  [0, 0.3, 0.5],
-  [0.1, 0, -0.1],
-  [-0.7, 0, 0.1],
-  [0.2, 0.4, -0.3],
-  [0, 0.1, 0],
-  [-0.3, -0.2, -0.5],
-  [0.2, 0.5, 0.3],
-];
-
 /** How far each member article sits from its event's lean, cycled through by position. */
 const OFFSETS = [-0.4, 0.3, -0.15, 0.45, 0.05, -0.3, 0.2, -0.05, 0.35];
 
@@ -334,10 +329,9 @@ const clampAxis = (v: number) => Math.round(Math.min(1, Math.max(-1, v)) * 100) 
  * with made-up scores on every axis so the compare screen has a spread to show.
  */
 export function demoEvent(id: string, url: URL): EventDetail | undefined {
-  const index = DEMO_EVENTS.findIndex((e) => e.id === id);
-  if (index < 0) return undefined;
-  const { countries, languages, ...summary } = DEMO_EVENTS[index]!;
-  const leans = EVENT_LEANS[index]!;
+  const event = DEMO_EVENTS.find((e) => e.id === id);
+  if (!event) return undefined;
+  const { countries, languages, leans, ...summary } = event;
   const members: FeedItem[] = demoArticles
     .filter((a) => countries.includes(a.country) && languages.includes(a.language))
     .slice(0, summary.articleCount)
@@ -345,7 +339,7 @@ export function demoEvent(id: string, url: URL): EventDetail | undefined {
       ...a,
       source: demoSourceOf(a),
       scores: AXIS_IDS.map((axis, j) => {
-        const score = clampAxis(leans[j]! + OFFSETS[(i + 2 * j) % OFFSETS.length]!);
+        const score = clampAxis(leans[axis] + OFFSETS[(i + 2 * j) % OFFSETS.length]!);
         return {
           axis,
           score,
