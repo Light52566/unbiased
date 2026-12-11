@@ -52,6 +52,13 @@ const turkish: SavedFeed = {
   sort: 'balanced',
   balance: [1, 2, 1],
 };
+/** The Turkish feed with its own target on the government axis. */
+const perAxis: SavedFeed = {
+  ...turkish,
+  id: 'tr-2',
+  name: 'Hükümet, iki uç',
+  axisBalance: { government_alignment: [2, 1, 2] },
+};
 const SRC = '00000000-0000-4000-8000-000000000001';
 const newest: SavedFeed = { id: 'us-1', name: 'US', filter: { countries: ['US'] }, sort: 'newest' };
 
@@ -80,6 +87,43 @@ describe('saved feeds on the device', () => {
     expect(feed).toEqual(turkish);
     expect(makeSavedFeed('US', newest.filter, {}, 'us-1')).toEqual(newest);
     expect(makeSavedFeed('   ', {}, {})).toBeUndefined();
+  });
+
+  it('keeps per-axis balance targets across save and load', () => {
+    const feed = makeSavedFeed(
+      perAxis.name,
+      perAxis.filter,
+      { sort: 'balanced', balance: [1, 2, 1], axisBalance: perAxis.axisBalance },
+      perAxis.id,
+    );
+    expect(feed).toEqual(perAxis);
+    expect(parseSavedFeeds(serializeSavedFeeds([feed!]))).toEqual([perAxis]);
+    expect(savedFeedOrder(parseSavedFeeds(serializeSavedFeeds([feed!]))[0]!)).toEqual({
+      sort: 'balanced',
+      balance: [1, 2, 1],
+      axisBalance: { government_alignment: [2, 1, 2] },
+    });
+  });
+
+  it('still loads feeds saved before per-axis targets existed', () => {
+    // Exactly what an older app version wrote: no axisBalance key at all.
+    const before = JSON.stringify({
+      version: 1,
+      feeds: [
+        {
+          id: 'tr-1',
+          name: 'Türkiye, dengeli',
+          filter: turkish.filter,
+          sort: 'balanced',
+          balance: [1, 2, 1],
+        },
+        { id: 'us-1', name: 'US', filter: { countries: ['US'] }, sort: 'newest' },
+      ],
+    });
+    const loaded = parseSavedFeeds(before);
+    expect(loaded).toEqual([turkish, newest]);
+    expect(loaded[0]).not.toHaveProperty('axisBalance');
+    expect(savedFeedOrder(loaded[0]!)).toEqual({ sort: 'balanced', balance: [1, 2, 1] });
   });
 
   it('renames and deletes one feed, ignoring a blank name', () => {
@@ -147,6 +191,22 @@ describe('saved feeds on screen', () => {
 
     expect(view).toHavePathnameWithParams(`/?${new URLSearchParams(savedFeedParams(turkish))}`);
     expect(feedUrls(fetchMock)).toEqual([firstPage(turkish)]);
+  });
+
+  it('opening a saved feed applies its per-axis balance targets', async () => {
+    await loadSavedFeeds();
+    updateSavedFeeds(() => [perAxis]);
+    const fetchMock = mockFeedPages({ items: [], nextCursor: null });
+    view = await renderRouter(routes, { initialUrl: '/saved' });
+
+    const open = await screen.findByLabelText(named(tr.open, perAxis.name));
+    await act(async () => fireEvent.press(open));
+    await screen.findByText(resources.tr.feed.empty);
+
+    expect(view).toHavePathnameWithParams(`/?${new URLSearchParams(savedFeedParams(perAxis))}`);
+    const [url] = feedUrls(fetchMock);
+    expect(url).toBe(firstPage(perAxis));
+    expect(new URL(url!).searchParams.get('balance.government_alignment')).toBe('2,1,2');
   });
 
   it('labels a feed saved under "all sources" as following the source choice', async () => {

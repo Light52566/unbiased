@@ -36,4 +36,31 @@ describe('SavedFeed', () => {
       'countries=TR&languages=tr&sort=balanced&balance=1%2C2%2C1',
     );
   });
+
+  test('keeps per-axis balance targets and gives them back in the feed order', () => {
+    const perAxis: SavedFeed = { ...turkish, axisBalance: { government_alignment: [2, 1, 2] } };
+    assert.deepEqual(SavedFeedSchema.parse(perAxis), perAxis);
+    assert.deepEqual(savedFeedOrder(perAxis), {
+      sort: 'balanced',
+      balance: [1, 2, 1],
+      axisBalance: { government_alignment: [2, 1, 2] },
+    });
+    assert.equal(
+      feedSearchParams({ order: savedFeedOrder(perAxis) }).toString(),
+      'sort=balanced&balance=1%2C2%2C1&balance.government_alignment=2%2C1%2C2',
+    );
+    assert.deepEqual(savedFeedOrder({ sort: 'balanced', axisBalance: {} }), { sort: 'balanced' });
+  });
+
+  test('still accepts a feed saved without axisBalance and rejects a bad one', () => {
+    const legacy = { id: 'f0', name: 'Eski', filter: {}, sort: 'balanced', balance: [1, 1, 1] };
+    assert.deepEqual(SavedFeedSchema.parse(legacy), legacy);
+    assert.equal(SavedFeedSchema.parse(legacy).axisBalance, undefined);
+    const accepts = (axisBalance: unknown, sort = 'balanced') =>
+      SavedFeedSchema.safeParse({ ...legacy, balance: undefined, sort, axisBalance }).success;
+    assert.equal(accepts({ economic: [1, 1, 1] }), true);
+    assert.equal(accepts({ economic: [1, 1, 1] }, 'newest'), false);
+    assert.equal(accepts({ nonsense: [1, 1, 1] }), false);
+    assert.equal(accepts({ economic: [0, 0, 0] }), false);
+  });
 });
