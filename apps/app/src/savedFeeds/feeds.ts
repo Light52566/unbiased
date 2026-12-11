@@ -43,7 +43,8 @@ export function makeSavedFeed(
   id = newFeedId(),
 ): SavedFeed | undefined {
   const sort = order.sort ?? 'newest';
-  const parsed = SavedFeedSchema.safeParse({ id, name, filter, sort, balance: order.balance });
+  const { balance, axisBalance } = order;
+  const parsed = SavedFeedSchema.safeParse({ id, name, filter, sort, balance, axisBalance });
   return parsed.success ? parsed.data : undefined;
 }
 

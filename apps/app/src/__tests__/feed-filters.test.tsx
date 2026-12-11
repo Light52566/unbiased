@@ -65,6 +65,25 @@ describe('filter in the URL', () => {
     expect(orderFromParams({ balance: '1,2,1' })).toEqual({});
   });
 
+  it('round-trips per-axis balance targets and drops a bad one on its own', () => {
+    const order: FeedOrder = {
+      sort: 'balanced',
+      balance: [1, 2, 1],
+      axisBalance: { economic: [2, 1, 2], government_alignment: [1, 1, 3] },
+    };
+    expect(orderToParams(order)).toEqual({
+      sort: 'balanced',
+      balance: '1,2,1',
+      'balance.economic': '2,1,2',
+      'balance.government_alignment': '1,1,3',
+    });
+    expect(orderFromParams(orderToParams(order))).toEqual(order);
+    expect(
+      orderFromParams({ sort: 'balanced', 'balance.economic': 'x', 'balance.social': '1,2,1' }),
+    ).toEqual({ sort: 'balanced', axisBalance: { social: [1, 2, 1] } });
+    expect(orderFromParams({ 'balance.social': '1,2,1' })).toEqual({});
+  });
+
   it('round-trips through a URL as a shared link', () => {
     const link = new URL(
       `https://unbiased.example/?${new URLSearchParams(filterToParams(turkish))}`,
