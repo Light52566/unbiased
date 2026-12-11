@@ -132,6 +132,9 @@ export function useLists() {
 export function useListSyncOnSignIn() {
   const userId = authClient.useSession().data?.user.id;
   useEffect(() => {
+    // Set `signedIn` before syncing: the startup pull in loadLists may already have run while
+    // signed out and skipped the pull, so this effect asks for its own pull once it is set.
+    // If that startup sync is still running, syncLists queues one more pass that pulls.
     signedIn = !!userId;
     if (userId) void loadLists().then(() => syncLists({ pull: true }));
   }, [userId]);
