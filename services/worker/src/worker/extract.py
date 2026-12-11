@@ -10,6 +10,9 @@
   item can be retried rather than stored without text. So does a robots.txt that
   cannot be reached (5xx, timeout, network error); only an explicit disallow keeps
   the summary straight away.
+- An item with no title (plain-sitemap sources, #589) takes the page's title, so no
+  article is stored or scored untitled. If the page gives none either (or is not
+  fetched: a summary-only source), `NoTitle` is raised and the item is dropped.
 - Language is detected from the text with py3langid. Short or ambiguous text falls
   back to the language the feed declared.
 - The URL is canonicalised (the page's `<link rel="canonical">` when present and on
@@ -44,6 +47,7 @@ from courlan import extract_domain
 from py3langid.langid import MODEL_FILE, LanguageIdentifier
 from trafilatura.settings import Document
 
+from worker.clean import clean_title
 from worker.fetch import USER_AGENT, RawItem, RobotsUnreachable, Source
 from worker.netguard import BlockedURL, Resolver, check_public_url, system_resolver
 
@@ -262,6 +266,11 @@ class PageFetchError(Exception):
     for its robots.txt."""
 
 
+class NoTitle(Exception):
+    """The item has no title and its page gave none, so no article can be stored.
+    Not retried: the caller drops the item."""
+
+
 #: 4xx statuses that mean "try again later" rather than "this page is gone".
 _TRANSIENT_4XX = frozenset({408, 425, 429})
 
@@ -315,6 +324,12 @@ class Extractor:
                 if retry_transient:
                     raise
                 log.warning("giving up on page %s, keeping the summary: %s", item.url, exc)
+        if not item.title:
+            # A plain-sitemap entry (#589): the page's title, or no article at all.
+            title = clean_title(page.title or "") if page else ""
+            if not title:
+                raise NoTitle(f"no title for {item.url} in the feed or on the page")
+            item = replace(item, title=title)
         article = build_article(item, page)
         existing = await self.store.add(article)
         if existing:

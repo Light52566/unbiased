@@ -56,6 +56,7 @@ class Backend:
         interval: int = 30,
         *,
         summary_only: bool = False,
+        article_path: str | None = None,
     ) -> Source:
         source = Source(
             id=str(uuid.uuid4()),
@@ -64,6 +65,7 @@ class Backend:
             language=language,
             interval_minutes=interval,
             summary_only=summary_only,
+            article_path=article_path,
         )
         if self.pool is None:
             assert isinstance(self.store, MemoryFetchStore)
@@ -76,9 +78,10 @@ class Backend:
         async with self.pool.connection() as conn:
             await conn.execute(
                 "INSERT INTO sources (id, name, url, feed_url, country, language,"
-                " fetch_interval_minutes, summary_only) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                " fetch_interval_minutes, summary_only, article_path)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (source.id, source.id, f"https://{source.id}.example/", feed_url, country,
-                 language, interval, summary_only),
+                 language, interval, summary_only, article_path),
             )  # fmt: skip
         return source
 
@@ -103,6 +106,15 @@ class Backend:
         async with self.pool.connection() as conn:
             cur = await conn.execute("SELECT text FROM articles ORDER BY fetched_at, id")
             return [text for (text,) in await cur.fetchall()]
+
+    async def stored_titles(self) -> list[str]:
+        """`title` of every stored article."""
+        if self.pool is None:
+            assert isinstance(self.articles, MemoryArticleStore)
+            return [a.title for a in self.articles.by_url.values()]
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT title FROM articles ORDER BY fetched_at, id")
+            return [title for (title,) in await cur.fetchall()]
 
 
 @pytest.fixture(params=["memory", "postgres"])
@@ -326,6 +338,7 @@ async def test_fetch_job_fetches_only_due_sources(backend: Backend) -> None:
         "new_articles": 4,
         "duplicate_articles": 0,
         "extract_deferred": 0,
+        "extract_untitled": 0,
         "extract_failed": 0,
     }
     assert later.feed_url not in requested
@@ -537,6 +550,32 @@ async def test_fetch_job_extracts_turkish_articles_once(backend: Backend) -> Non
     # Nothing left to extract on the next run.
     for key in ("fetched", "new_items", "new_articles", "duplicate_articles"):
         assert (await fetch_feeds(ctx))[key] == 0
+
+
+PLAIN_FEED = "https://ajans.example.com.tr/sitemap/1.xml"
+PLAIN_PAGE = "https://ajans.example.com.tr/haber/meclis-butce-gorusmeleri-123"
+
+
+async def test_plain_sitemap_source_gets_titles_from_its_pages(backend: Backend) -> None:
+    # #589: only `/haber/` pages within the window; the sitemap has no titles. The two
+    # other recent pages 404 here, so with no title they are dropped, not stored.
+    source = await backend.add_source(PLAIN_FEED, "TR", "tr", article_path="/haber/")
+    assert await backend.store.list_sources() == [source]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == PLAIN_FEED:
+            return httpx.Response(200, content=(FEEDS / "tr_plain_sitemap.xml").read_bytes())
+        if url == PLAIN_PAGE:
+            return httpx.Response(200, content=(FIXTURES / "pages" / "tr_butce.html").read_bytes())
+        return httpx.Response(404)
+
+    ctx, _ = job_context(backend, handle)
+    summary = await fetch_feeds(ctx)
+
+    assert (summary["new_items"], summary["new_articles"], summary["extract_untitled"]) == (3, 1, 2)
+    assert await backend.stored_titles() == ["Meclis'te bütçe görüşmeleri başladı"]
+    assert await backend.store.pending_items(10) == []
 
 
 def flaky_tr_page(statuses: list[int]) -> Any:

@@ -234,6 +234,42 @@ describe('data/sources', () => {
     }
   });
 
+  it('adds ANKA Haber Ajansı through its plain sitemap, /haber/ pages only (#589)', () => {
+    const anka = loadSourceLists(sourcesDir).find((s) => s.name === 'ANKA Haber Ajansı');
+    assert.ok(anka);
+    assert.equal(anka.feed_url, 'https://ankahaber.net/sitemap/1.xml');
+    assert.equal(anka.article_path, '/haber/');
+    assert.equal(anka.kind, 'news_agency');
+    assert.equal(anka.language, 'tr');
+    assert.equal(sourceRow(anka).articlePath, '/haber/');
+  });
+
+  it('article_path defaults to null and must be a path (#589)', () => {
+    const entry = (extra: string) =>
+      [
+        'sources:',
+        '  - name: Örnek Ajans',
+        '    homepage: https://ajans.example.com.tr/',
+        '    feed_url: https://ajans.example.com.tr/sitemap.xml',
+        '    kind: news_agency',
+        '    country: TR',
+        '    language: tr',
+        '    owner: null',
+        extra,
+      ].join('\n');
+    const plain = parseSourceList('tr.yaml', entry(''));
+    assert.deepEqual(plain.problems, []);
+    assert.equal(plain.sources[0]!.article_path, null);
+    assert.equal(sourceRow(plain.sources[0]!).articlePath, null);
+    for (const bad of ['haber/', '/', '""']) {
+      const { problems } = parseSourceList('tr.yaml', entry(`    article_path: ${bad}`));
+      assert.ok(
+        problems.some((p) => p.includes('.article_path')),
+        `${bad}: ${problems.join('; ')}`,
+      );
+    }
+  });
+
   it('schema.json matches the zod schema (run `pnpm --filter @unbiased/db sources:schema`)', () => {
     assert.deepEqual(JSON.parse(readFileSync(schemaPath, 'utf8')), sourceListJsonSchema());
   });
