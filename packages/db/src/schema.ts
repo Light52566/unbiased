@@ -553,6 +553,29 @@ export const lists = pgTable(
   ],
 );
 
+/**
+ * A reader's synced settings, one row per kind: `sources` (source choice and region), `axes`
+ * (axes switched off) and `savedFeeds`. `data` is the document the app keeps on the device,
+ * validated by the matching schema in @unbiased/shared (UserSettingsInputSchema) before it is
+ * written. Changing a setting on one device replaces the row; the others read it on refresh.
+ */
+export const userSettings = pgTable(
+  'user_settings',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    data: jsonb('data').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'user_settings_pkey', columns: [t.userId, t.kind] }),
+    // Matches SETTINGS_KINDS in @unbiased/shared.
+    check('user_settings_kind_check', sql`${t.kind} IN ('sources', 'axes', 'savedFeeds')`),
+  ],
+);
+
 /** An article saved to a list, with the reader's optional note. */
 export const listItems = pgTable(
   'list_items',

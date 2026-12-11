@@ -16,13 +16,15 @@ import {
   type GetEvent,
   type ListEvents,
 } from './events.js';
-import { AUTH_MOUNT, sessionMiddleware, type AuthService } from './auth.js';
+import { AUTH_MOUNT, NO_AUTH_METHODS, sessionMiddleware, type AuthService } from './auth.js';
 import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
 import type { AdminStore } from './admin-store.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerListRoutes } from './lists/routes.js';
 import type { ListStore } from './lists/store.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
+import { registerSettingsRoutes } from './settings/routes.js';
+import type { SettingsStore } from './settings/store.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
 import type { SourceStore } from './sources/store.js';
@@ -76,6 +78,8 @@ export interface AppDeps {
   auth?: AuthService;
   /** Readers' lists; omit when there is no database (list routes then answer 503). */
   lists?: ListStore;
+  /** Readers' synced settings; omit when there is no database (/me/settings then answers 503). */
+  settings?: SettingsStore;
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
@@ -318,6 +322,8 @@ export function createApp(deps: AppDeps) {
     );
   }
 
+  // The sign-in methods that are on, so the app shows only those buttons. All off without auth.
+  app.get(`${AUTH_MOUNT}/providers`, (c) => c.json(deps.auth?.methods ?? NO_AUTH_METHODS, 200));
   // Sign-in (/api/auth/* behind Caddy). Better Auth answers these itself, outside OpenAPI.
   app.on(['GET', 'POST'], `${AUTH_MOUNT}/*`, (c) =>
     deps.auth
@@ -468,6 +474,7 @@ export function createApp(deps: AppDeps) {
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScore(c, next) : next()));
   registerScoreRoute(app, deps.score ?? {});
   registerListRoutes(app, { lists: deps.lists });
+  registerSettingsRoutes(app, { settings: deps.settings });
   registerAdminRoutes(
     app,
     deps.admin ?? {

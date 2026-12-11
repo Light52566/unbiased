@@ -16,6 +16,7 @@ import { makeGetEvent, makeListEvents } from './events.js';
 import { makeListFeed } from './feed.js';
 import { clientAddress, envInt } from './rate-limit.js';
 import { createPgListStore } from './lists/store.js';
+import { createPgSettingsStore } from './settings/store.js';
 import { createPgSourceStore } from './sources/store.js';
 import { resolveVersion } from './version.js';
 
@@ -82,6 +83,7 @@ const app = createApp({
   recordClient: adminStore?.recordClient,
   auth,
   lists: listStore,
+  settings: sql ? createPgSettingsStore(sql) : undefined,
 });
 const port = Number(process.env.PORT ?? 3000);
 

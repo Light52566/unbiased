@@ -134,6 +134,13 @@
       "when": 1797012743945,
       "tag": "0018_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797014045078,
+      "tag": "0019_user_settings",
+      "breakpoints": true
     }
   ]
 }

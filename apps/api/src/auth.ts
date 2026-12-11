@@ -1,3 +1,4 @@
+import { expo } from '@better-auth/expo';
 import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth';
 import { magicLink } from 'better-auth/plugins';
 import type { MiddlewareHandler } from 'hono';
@@ -13,6 +14,8 @@ import type { MiddlewareHandler } from 'hono';
 
 /** Path Hono mounts the Better Auth handler on, below the API root. */
 export const AUTH_MOUNT = '/auth';
+/** URL scheme of the iOS and Android app (apps/app/app.json): sign-in redirects back to it. */
+export const APP_SCHEME = 'unbiased';
 /** Better Auth refuses shorter secrets in production. */
 export const MIN_AUTH_SECRET_LENGTH = 32;
 
@@ -73,8 +76,23 @@ export interface AuthSession {
   expiresAt: Date;
 }
 
+/** Which sign-in methods are on, so the app shows only those (GET /auth/providers). */
+export interface AuthMethods {
+  emailLink: boolean;
+  apple: boolean;
+  google: boolean;
+}
+
+export const NO_AUTH_METHODS: AuthMethods = { emailLink: false, apple: false, google: false };
+
+export function authMethods(config: AuthConfig): AuthMethods {
+  return { emailLink: !!config.magicLink, apple: !!config.apple, google: !!config.google };
+}
+
 /** What the app needs from auth; tests can pass a fake. */
 export interface AuthService {
+  /** The sign-in methods that are on. */
+  methods: AuthMethods;
   /** Answers a request under AUTH_MOUNT. */
   handler: (request: Request) => Promise<Response>;
   /** The session the request's cookie carries, or null. */
@@ -104,7 +122,9 @@ export function createAuth(options: CreateAuthOptions) {
   const { config, onUserCreated } = options;
   const baseURL = `${config.apiUrl.replace(/\/+$/, '')}${AUTH_MOUNT}`;
   const basePath = new URL(baseURL).pathname;
-  const plugins: BetterAuthPlugin[] = [];
+  // The Expo plugin lets the phone app sign in: it trusts the app's origin header and hands the
+  // session cookie back on the unbiased:// redirect after an email link or a provider.
+  const plugins: BetterAuthPlugin[] = [expo()];
   if (config.magicLink) {
     const send = options.sendMagicLink;
     if (!send) throw new Error('createAuth: magic link is configured without a sender');
@@ -118,7 +138,7 @@ export function createAuth(options: CreateAuthOptions) {
   const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {};
   if (config.apple) socialProviders.apple = config.apple;
   if (config.google) socialProviders.google = config.google;
-  const trustedOrigins = [...(options.trustedOrigins ?? [])];
+  const trustedOrigins = [...(options.trustedOrigins ?? []), `${APP_SCHEME}://`];
   // Apple posts the sign-in result back to the callback from its own origin.
   if (config.apple) trustedOrigins.push('https://appleid.apple.com');
 
@@ -150,6 +170,7 @@ export function createAuth(options: CreateAuthOptions) {
   });
 
   const service: AuthService = {
+    methods: authMethods(config),
     handler: (request) => {
       // Hono sees /auth/...; Better Auth routes on the public path (e.g. /api/auth/...).
       const url = new URL(request.url);

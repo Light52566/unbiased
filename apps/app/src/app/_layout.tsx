@@ -47,6 +47,14 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="sign-in"
+            options={{
+              headerShown: true,
+              title: t('auth.title'),
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+          <Stack.Screen
             name="admin"
             options={{
               headerShown: true,
