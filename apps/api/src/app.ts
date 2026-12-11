@@ -16,7 +16,7 @@ import {
   type GetEvent,
   type ListEvents,
 } from './events.js';
-import { AUTH_MOUNT, sessionMiddleware, type AuthService } from './auth.js';
+import { AUTH_MOUNT, NO_AUTH_METHODS, sessionMiddleware, type AuthService } from './auth.js';
 import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
 import type { AdminStore } from './admin-store.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
@@ -318,6 +318,8 @@ export function createApp(deps: AppDeps) {
     );
   }
 
+  // The sign-in methods that are on, so the app shows only those buttons. All off without auth.
+  app.get(`${AUTH_MOUNT}/providers`, (c) => c.json(deps.auth?.methods ?? NO_AUTH_METHODS, 200));
   // Sign-in (/api/auth/* behind Caddy). Better Auth answers these itself, outside OpenAPI.
   app.on(['GET', 'POST'], `${AUTH_MOUNT}/*`, (c) =>
     deps.auth
