@@ -3,7 +3,9 @@ import type { Source } from '@unbiased/shared';
 
 import {
   addCustomSource,
+  createList,
   DEFAULT_PREFS,
+  deleteList,
   feedFilterFor,
   fromLegacy,
   groupByCountry,
@@ -12,9 +14,13 @@ import {
   parsePrefs,
   pickerSources,
   pruneChoice,
+  renameList,
   resetToPredefined,
   serializePrefs,
+  sourceLists,
+  switchList,
   toggleSource,
+  type SourcePrefs,
 } from '@/sources/prefs';
 import {
   loadSourcePrefs,
@@ -225,6 +231,68 @@ describe('source prefs', () => {
       on: [b.id],
       custom: [],
     });
+  });
+});
+
+describe('named source lists', () => {
+  const work = (prefs: SourcePrefs) => createList(prefs, '  Work  ', 'work');
+
+  it('creates a named list from the predefined list and switches to it', () => {
+    const mine = toggleSource(DEFAULT_PREFS, a.id, ids);
+    const prefs = work(mine);
+    expect(prefs).toMatchObject({ off: [], on: [], active: 'work' });
+    expect(sourceLists(prefs)).toEqual([
+      { id: 'main', off: [a.id], on: [] },
+      { id: 'work', name: 'Work', off: [], on: [] },
+    ]);
+    // A blank name or a taken id changes nothing.
+    expect(createList(mine, '   ', 'other')).toBe(mine);
+    expect(createList(prefs, 'Again', 'work')).toBe(prefs);
+  });
+
+  it('switches between lists, keeping what changed in each', () => {
+    let prefs = toggleSource(work(DEFAULT_PREFS), b.id, ids);
+    prefs = switchList(prefs, 'main');
+    expect(prefs).toMatchObject({ off: [], on: [], active: 'main' });
+    expect(feedFilterFor(prefs, null, ids)).toEqual({});
+    prefs = switchList(prefs, 'work');
+    expect(feedFilterFor(prefs, null, ids)).toEqual({ sourceIds: [a.id, c.id] });
+    expect(switchList(prefs, 'gone')).toBe(prefs);
+  });
+
+  it('renames a list, including the first one, and keeps names through a save', () => {
+    let prefs = renameList(work(DEFAULT_PREFS), 'work', 'Office');
+    prefs = renameList(prefs, 'main', 'Home');
+    expect(renameList(prefs, 'main', ' ')).toBe(prefs);
+    expect(renameList(prefs, 'gone', 'X')).toBe(prefs);
+    const back = parsePrefs(serializePrefs(prefs));
+    expect(sourceLists(back).map((l) => l.name)).toEqual(['Home', 'Office']);
+    expect(back.active).toBe('work');
+    // A renamed only list is kept on save too.
+    const home = renameList(DEFAULT_PREFS, 'main', 'Home');
+    expect(sourceLists(parsePrefs(serializePrefs(home)))).toEqual([
+      { id: 'main', name: 'Home', off: [], on: [] },
+    ]);
+  });
+
+  it('deletes a list; deleting the one in use falls back to the first', () => {
+    const start = toggleSource(DEFAULT_PREFS, a.id, ids);
+    let prefs = createList(work(start), 'Travel', 'travel');
+    prefs = deleteList(prefs, 'work');
+    expect(sourceLists(prefs).map((l) => l.id)).toEqual(['main', 'travel']);
+    expect(prefs.active).toBe('travel');
+    prefs = deleteList(prefs, 'travel');
+    expect(prefs).toEqual(start); // back to the one unnamed list
+    // The last list can't go.
+    expect(deleteList(prefs, 'main')).toBe(prefs);
+    expect(deleteList(prefs, 'gone')).toBe(prefs);
+  });
+
+  it('leaves a first-format choice alone until it is converted', () => {
+    const v1 = parsePrefs(JSON.stringify({ selectedIds: [b.id], custom: [] }));
+    expect(createList(v1, 'Work', 'work')).toBe(v1);
+    expect(switchList(v1, 'main')).toBe(v1);
+    expect(deleteList(v1, 'main')).toBe(v1);
   });
 });
 

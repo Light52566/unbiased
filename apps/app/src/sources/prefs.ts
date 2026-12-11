@@ -1,4 +1,4 @@
-import { SourceSchema, type FeedFilter, type Source } from '@unbiased/shared';
+import { SAVED_FEED_NAME_MAX, SourceSchema, type FeedFilter, type Source } from '@unbiased/shared';
 import { z } from 'zod';
 
 import { RegionSchema, type Region } from './region';
@@ -24,9 +24,9 @@ export interface SourcePrefs {
    */
   legacySelectedIds?: string[];
   /**
-   * Every saved list (format v2), kept so a write does not drop lists this version of
-   * the app cannot edit yet. `off`/`on` above are the active list's and replace its
-   * entry on write. Absent when the only list is `main`.
+   * Every saved list (format v2). `off`/`on` above are the active list's and replace its
+   * entry on write; the entry itself may be stale until then (use `sourceLists`). Absent
+   * when the only list is an unnamed `main`.
    */
   lists?: SavedList[];
   /** The id of the list `off`/`on` belong to; absent means `main`. */
@@ -36,18 +36,24 @@ export interface SourcePrefs {
 /** One saved list of changes to the predefined list (see `SourcePrefs`). */
 export interface SavedList {
   id: string;
+  /** The reader's name for it; absent for the first list, which shows a default name. */
+  name?: string;
   off: string[];
   on: string[];
 }
 
 export const DEFAULT_PREFS: SourcePrefs = { off: [], on: [], custom: [] };
 
+/** A list name: trimmed, not blank, at most as long as a saved feed's. */
+export const ListNameSchema = z.string().trim().min(1).max(SAVED_FEED_NAME_MAX);
+
 /**
- * Version 2 keeps a `lists` array so readers can later save several named lists; today
- * there is one, `main`, and `active` names the list in use.
+ * Version 2 keeps a `lists` array of named lists; `active` names the list in use. A
+ * reader who never made a second list has one, `main`.
  */
 const StoredListSchema = z.object({
   id: z.string().min(1),
+  name: ListNameSchema.optional(),
   off: z.array(z.uuid()),
   on: z.array(z.uuid()),
 });
@@ -88,7 +94,7 @@ export function parsePrefs(text: string | null): SourcePrefs {
     const list = lists.find((l) => l.id === active) ?? lists[0];
     if (!list) return withRegion({ off: [], on: [], custom }, region);
     const prefs: SourcePrefs = { off: list.off, on: list.on, custom };
-    if (lists.length > 1 || list.id !== MAIN_LIST) {
+    if (lists.length > 1 || list.id !== MAIN_LIST || list.name !== undefined) {
       prefs.lists = lists;
       prefs.active = list.id;
     }
@@ -107,24 +113,98 @@ export function parsePrefs(text: string | null): SourcePrefs {
  * format, so nothing is lost before `fromLegacy` can run.
  */
 export function serializePrefs(prefs: SourcePrefs): string {
-  const { off, on, custom, region, legacySelectedIds } = prefs;
+  const { custom, region, legacySelectedIds } = prefs;
   const regionField = region === undefined ? {} : { region };
   if (legacySelectedIds) {
     return JSON.stringify({ selectedIds: legacySelectedIds, custom, ...regionField });
   }
-  const active = prefs.active ?? MAIN_LIST;
-  const lists = prefs.lists ?? [];
-  const current = { id: active, off, on };
-  const saved = lists.some((l) => l.id === active)
-    ? lists.map((l) => (l.id === active ? current : l))
-    : [...lists, current];
   return JSON.stringify({
     version: 2,
-    active,
-    lists: saved,
+    active: activeListId(prefs),
+    lists: sourceLists(prefs),
     custom,
     ...regionField,
   });
+}
+
+/**
+ * Every saved list, the active one carrying the current `off`/`on`. A reader who never
+ * made a second list has one, `main`.
+ */
+export function sourceLists(prefs: SourcePrefs): SavedList[] {
+  const active = activeListId(prefs);
+  const lists = prefs.lists ?? [];
+  const { off, on } = prefs;
+  const saved = lists.find((l) => l.id === active);
+  if (!saved) return [...lists, { id: active, off, on }];
+  return lists.map((l) => (l.id === active ? { ...l, off, on } : l));
+}
+
+/** The id of the list in use. */
+export function activeListId(prefs: SourcePrefs): string {
+  return prefs.active ?? MAIN_LIST;
+}
+
+/** `prefs` using `list`, keeping `lists` (which holds it) as every saved list. */
+function withList(prefs: SourcePrefs, lists: SavedList[], list: SavedList): SourcePrefs {
+  const next: SourcePrefs = { ...prefs, off: list.off, on: list.on };
+  if (lists.length === 1 && list.id === MAIN_LIST && list.name === undefined) {
+    delete next.lists;
+    delete next.active;
+  } else {
+    next.lists = lists;
+    next.active = list.id;
+  }
+  return next;
+}
+
+/** An id unique on this device; lists never leave it until accounts exist. */
+export const newListId = () =>
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * Save a new list called `name`, starting from the predefined list, and switch to it.
+ * A blank name, a taken id or a choice still in the first format changes nothing.
+ */
+export function createList(prefs: SourcePrefs, name: string, id = newListId()): SourcePrefs {
+  const parsed = ListNameSchema.safeParse(name);
+  const lists = sourceLists(prefs);
+  if (!parsed.success || prefs.legacySelectedIds || lists.some((l) => l.id === id)) return prefs;
+  const list: SavedList = { id, name: parsed.data, off: [], on: [] };
+  return withList(prefs, [...lists, list], list);
+}
+
+/** Rename list `id`; a blank name or an unknown id changes nothing. */
+export function renameList(prefs: SourcePrefs, id: string, name: string): SourcePrefs {
+  const parsed = ListNameSchema.safeParse(name);
+  const lists = sourceLists(prefs);
+  if (!parsed.success || prefs.legacySelectedIds || !lists.some((l) => l.id === id)) return prefs;
+  const renamed = lists.map((l) => (l.id === id ? { ...l, name: parsed.data } : l));
+  const active = renamed.find((l) => l.id === activeListId(prefs))!;
+  return withList(prefs, renamed, active);
+}
+
+/**
+ * Delete list `id`. Deleting the list in use switches to the first one left. The last
+ * list, an unknown id or a choice still in the first format changes nothing.
+ */
+export function deleteList(prefs: SourcePrefs, id: string): SourcePrefs {
+  const lists = sourceLists(prefs);
+  const left = lists.filter((l) => l.id !== id);
+  if (prefs.legacySelectedIds || left.length === 0 || left.length === lists.length) return prefs;
+  const active = left.find((l) => l.id === activeListId(prefs)) ?? left[0]!;
+  return withList(prefs, left, active);
+}
+
+/**
+ * Use list `id`: the feed and the picker follow its sources. An unknown id or a choice
+ * still in the first format changes nothing.
+ */
+export function switchList(prefs: SourcePrefs, id: string): SourcePrefs {
+  const lists = sourceLists(prefs);
+  const list = lists.find((l) => l.id === id);
+  if (!list || prefs.legacySelectedIds) return prefs;
+  return withList(prefs, lists, list);
 }
 
 /**
