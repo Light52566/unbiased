@@ -1,4 +1,12 @@
-import { LIST_NOTE_MAX, ListNameSchema, type Article, type Source } from '@unbiased/shared';
+import {
+  DEFAULT_LIST_NAME,
+  LIST_NOTE_MAX,
+  ListNameSchema,
+  type Article,
+  type ListDetail,
+  type ListItem,
+  type Source,
+} from '@unbiased/shared';
 import { z } from 'zod';
 
 import { randomId } from '@/api/clientId';
@@ -159,6 +167,56 @@ export function toggleSaved(
     })),
     outbox: enqueue(state.outbox, { kind: 'putItem', listId, articleId: article.id, note: null }),
   };
+}
+
+const fromRemoteItem = (item: ListItem): LocalItem => ({
+  article: toSavedArticle(item.article),
+  note: item.note,
+  addedAt: item.addedAt,
+});
+
+/**
+ * Merge the reader's lists as the API has them into the device's copy. The server wins,
+ * except for changes still queued in the outbox: a pending create or rename keeps the local
+ * name, and a pending save, note or removal keeps the local item (or its absence). Lists
+ * never sent stay; lists deleted on another device go, with their queued changes.
+ */
+export function mergeRemote(state: ListsState, remote: readonly ListDetail[]): ListsState {
+  const byServerId = new Map(state.lists.flatMap((l) => (l.serverId ? [[l.serverId, l]] : [])));
+  const localDefault = state.lists.find((l) => l.id === DEFAULT_LIST_ID);
+
+  const merged = remote.map((r): LocalList => {
+    const local = byServerId.get(r.id) ?? (r.isDefault ? localDefault : undefined);
+    const id = local?.id ?? (r.isDefault ? DEFAULT_LIST_ID : r.id);
+    const ops = state.outbox.filter((o) => o.listId === id);
+    const nameQueued = ops.some((o) => o.kind === 'createList' || o.kind === 'renameList');
+    // The default list keeps its localized name until the reader renames it.
+    const remoteName = r.isDefault && r.name === DEFAULT_LIST_NAME ? null : r.name;
+
+    // enqueue keeps at most one item change per article, so this is the latest one.
+    const itemOps = new Map(
+      ops.flatMap((o) =>
+        o.kind === 'putItem' || o.kind === 'removeItem' ? [[o.articleId, o]] : [],
+      ),
+    );
+    const kept = (local?.items ?? []).filter((i) => itemOps.get(i.article.id)?.kind === 'putItem');
+    const fromServer = r.items.filter((i) => !itemOps.has(i.article.id)).map(fromRemoteItem);
+    const items = [...kept, ...fromServer].sort(
+      (a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt),
+    );
+
+    return { id, serverId: r.id, name: nameQueued && local ? local.name : remoteName, items };
+  });
+
+  const ids = new Set(merged.map((l) => l.id));
+  const unsent = state.lists.filter(
+    (l) => !ids.has(l.id) && (!l.serverId || l.id === DEFAULT_LIST_ID),
+  );
+  const lists = [...merged, ...unsent].sort(
+    (a, b) => Number(b.id === DEFAULT_LIST_ID) - Number(a.id === DEFAULT_LIST_ID),
+  );
+  const kept = new Set(lists.map((l) => l.id));
+  return { ...state, lists, outbox: state.outbox.filter((o) => kept.has(o.listId)) };
 }
 
 /** Set or clear (blank) the note on a saved item. */
