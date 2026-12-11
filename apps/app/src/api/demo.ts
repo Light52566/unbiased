@@ -1,17 +1,24 @@
 // Sample stories for builds with no API to talk to, such as PR previews before the
 // beta server exists. They go through the real API client (and its zod checks) via
 // a fake fetch, so the app behaves as it would against GET /feed, GET /articles/{id},
-// GET/POST /sources, GET /axes and GET /events.
+// GET/POST /sources, GET /axes, GET /events and GET /events/{id}.
 // Every headline here is made up; the feed shows a banner saying so.
-import type {
-  AddSourceRequest,
-  Article,
-  ArticleDetail,
-  Axis,
-  EventPage,
-  EventSummary,
-  FeedPage,
-  Source,
+import {
+  AXIS_IDS,
+  BLINDSPOT_MIN_SCORED,
+  BLINDSPOT_SHARE,
+  SPREAD_BINS,
+  type AddSourceRequest,
+  type Article,
+  type ArticleDetail,
+  type Axis,
+  type EventAxisSpread,
+  type EventDetail,
+  type EventPage,
+  type EventSummary,
+  type FeedItem,
+  type FeedPage,
+  type Source,
 } from '@unbiased/shared';
 
 type Sample = Pick<Article, 'title' | 'summary' | 'language' | 'country'>;
@@ -302,6 +309,99 @@ export function demoEventsPage(url: URL): EventPage {
   };
 }
 
+/**
+ * Where each demo event's coverage leans on each axis (economic, social, government
+ * alignment), in DEMO_EVENTS order. Strong leans on events with five or more articles give
+ * the compare screen blindspots to show; leans near 0 spread coverage over both sides.
+ */
+const EVENT_LEANS: readonly (readonly [number, number, number])[] = [
+  [0.1, 0.2, 0.7],
+  [-0.2, -0.1, 0],
+  [0, 0.3, 0.5],
+  [0.1, 0, -0.1],
+  [-0.7, 0, 0.1],
+  [0.2, 0.4, -0.3],
+  [0, 0.1, 0],
+  [-0.3, -0.2, -0.5],
+  [0.2, 0.5, 0.3],
+];
+
+/** How far each member article sits from its event's lean, cycled through by position. */
+const OFFSETS = [-0.4, 0.3, -0.15, 0.45, 0.05, -0.3, 0.2, -0.05, 0.35];
+
+const clampAxis = (v: number) => Math.round(Math.min(1, Math.max(-1, v)) * 100) / 100;
+
+/** Same fifths as the API's spread: [-1, -0.6), [-0.6, -0.2), [-0.2, 0.2), [0.2, 0.6), [0.6, 1]. */
+const fifth = (v: number) => [-0.6, -0.2, 0.2, 0.6].filter((edge) => v >= edge).length;
+
+/** Spread and blindspot per axis, computed as GET /events/{id} does (apps/api/src/spread.ts). */
+function demoSpread(articles: readonly FeedItem[]): EventAxisSpread[] {
+  return AXIS_IDS.map((axis) => {
+    const counts = Array.from({ length: SPREAD_BINS }, () => 0);
+    for (const article of articles) {
+      const score = article.scores.find((s) => s.axis === axis)?.score;
+      if (score !== null && score !== undefined) counts[fifth(score)]! += 1;
+    }
+    const scoredCount = counts.reduce((sum, n) => sum + n, 0);
+    const shares = counts.map((n) => (scoredCount > 0 ? n / scoredCount : 0));
+    const enough = scoredCount >= BLINDSPOT_MIN_SCORED;
+    const thinNegative = enough && shares[0]! + shares[1]! < BLINDSPOT_SHARE;
+    const thinPositive = enough && shares[3]! + shares[4]! < BLINDSPOT_SHARE;
+    const blindspot =
+      thinNegative && thinPositive
+        ? 'both'
+        : thinNegative
+          ? 'negative'
+          : thinPositive
+            ? 'positive'
+            : null;
+    return { axis, scoredCount, shares, blindspot };
+  });
+}
+
+/**
+ * Answers GET /events/{id} like the API does (limit, cursor), or undefined for an unknown id.
+ * Members are the event's `articleCount` newest samples from its countries and languages,
+ * with made-up scores on every axis so the compare screen has a spread to show.
+ */
+export function demoEvent(id: string, url: URL): EventDetail | undefined {
+  const index = DEMO_EVENTS.findIndex((e) => e.id === id);
+  if (index < 0) return undefined;
+  const { countries, languages, ...summary } = DEMO_EVENTS[index]!;
+  const leans = EVENT_LEANS[index]!;
+  const members: FeedItem[] = demoArticles
+    .filter((a) => countries.includes(a.country) && languages.includes(a.language))
+    .slice(0, summary.articleCount)
+    .map((a, i) => ({
+      ...a,
+      source: demoSourceOf(a),
+      scores: AXIS_IDS.map((axis, j) => {
+        const score = clampAxis(leans[j]! + OFFSETS[(i + 2 * j) % OFFSETS.length]!);
+        return {
+          axis,
+          score,
+          confidence: 0.7,
+          low: clampAxis(score - 0.15),
+          high: clampAxis(score + 0.15),
+          scorerVersion: 'blend@demo',
+          calibrated: false,
+        };
+      }),
+    }));
+  const spread = demoSpread(members);
+  const limit = whole(url.searchParams.get('limit'), 1, 50);
+  const offset = whole(url.searchParams.get('cursor'), 0, 0);
+  const end = offset + limit;
+  return {
+    ...summary,
+    articleCount: members.length,
+    articles: members.slice(offset, end),
+    nextCursor: end < members.length ? String(end) : null,
+    spread,
+    blindspot: spread.some((s) => s.blindspot !== null),
+  };
+}
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -325,5 +425,8 @@ export const demoFetch: typeof fetch = async (input, init) => {
   const articleId = /\/articles\/([^/]+)$/.exec(url.pathname)?.[1];
   const article = articleId ? demoArticle(decodeURIComponent(articleId)) : undefined;
   if (article) return json(article);
+  const eventId = /\/events\/([^/]+)$/.exec(url.pathname)?.[1];
+  const event = eventId ? demoEvent(decodeURIComponent(eventId), url) : undefined;
+  if (event) return json(event);
   return json({ error: 'not_found', message: 'Not found' }, 404);
 };
