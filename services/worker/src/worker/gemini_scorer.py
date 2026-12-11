@@ -92,8 +92,10 @@ def parse_response(data: dict[str, Any]) -> LLMResponse:
     )
     block = (data.get("promptFeedback") or {}).get("blockReason")
     candidates = data.get("candidates") or []
-    if block or not candidates:
+    if block:
         return LLMResponse("", input_tokens, output_tokens, f"prompt blocked ({block})")
+    if not candidates:
+        return LLMResponse("", input_tokens, output_tokens, "no candidates")
     candidate = candidates[0]
     parts = (candidate.get("content") or {}).get("parts") or []
     text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
