@@ -45,6 +45,17 @@ comparing only vectors of the same version. The model needs the `embed` dependen
 (`uv sync --dev --group embed`, CPU torch); without it the job does nothing. The similar-story
 tests use stored real vectors (`tests/make_embedding_fixture.py` regenerates them).
 
+Cluster step (`worker.cluster`): the `cluster_articles` cron job takes up to `CLUSTER_BATCH`
+embedded articles that are in no event, oldest first. It puts each one in the open event whose
+centroid is nearest by cosine similarity, if that similarity is at least
+`CLUSTER_SIMILARITY_THRESHOLD` (default 0.70); otherwise the article opens a new event. An event
+is open to articles published up to `CLUSTER_WINDOW` (10 days) after it was last seen. The job
+keeps `events.centroid` (the mean member vector, compared only within one `embedding_model`),
+`article_count`, `first_seen_at` and `last_seen_at` up to date, and stores
+`event_articles.similarity`. An article belongs to at most one event (a unique index), so
+re-runs never attach it twice. The tests use the stored BGE-M3 vectors: the same rate hike in
+English, Turkish and German scores 0.76 to 0.85, and the nearest unrelated story about 0.61.
+
 Scorer contract (`worker.scoring`): a `Scorer` has a `version` and the `axes` it supports, and
 `await scorer.score(text, language=..., country=..., axis=...)` returns a `ScoreResult`: score
 -1..1, confidence 0..1, evidence spans (`quote == text[start:end]`), `scorer_version` and a

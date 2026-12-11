@@ -274,6 +274,13 @@ export const events = pgTable(
     /** Publication time of the earliest and latest member article. */
     firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull(),
+    /** Mean of the member articles' embeddings; the worker's cluster step compares new
+     * articles against it. Null for events not built by the cluster step. */
+    centroid: vector('centroid', { dimensions: EMBEDDING_DIMENSIONS }),
+    /** Embedding model of `centroid`; only articles embedded by the same model join. */
+    embeddingModel: text('embedding_model'),
+    /** Member articles, kept up to date by the cluster step. */
+    articleCount: integer('article_count').notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [index('events_last_seen_idx').on(t.lastSeenAt)],
@@ -294,7 +301,8 @@ export const eventArticles = pgTable(
   },
   (t) => [
     primaryKey({ name: 'event_articles_pkey', columns: [t.eventId, t.articleId] }),
-    index('event_articles_article_idx').on(t.articleId),
+    /** An article belongs to at most one event. */
+    uniqueIndex('event_articles_article_idx').on(t.articleId),
   ],
 );
 

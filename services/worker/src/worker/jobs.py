@@ -1,7 +1,7 @@
 """Background job runner (arq on Redis).
 
 Run with: `uv run arq worker.jobs.WorkerSettings`.
-Later pipeline jobs (cluster) are added here by later issues.
+Pipeline: fetch_feeds -> embed_articles -> score_articles, cluster_articles.
 """
 
 import asyncio
@@ -18,8 +18,9 @@ from arq.cron import CronJob, cron
 from psycopg_pool import AsyncConnectionPool
 
 from worker.budget import MemorySpendLedger, PostgresSpendLedger, SpendLedger, daily_budget
+from worker.cluster import cluster_pending
 from worker.config import Settings, get_settings
-from worker.embed import BgeM3Embedder, Embedder, EmbedResult, embed_pending
+from worker.embed import MODEL_VERSION, BgeM3Embedder, Embedder, EmbedResult, embed_pending
 from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.llm_scorer import MemoryCache, build_llm_scorer
@@ -29,6 +30,7 @@ from worker.score_step import score_pending
 from worker.scoring import DummyScorer, ScorerRegistry
 from worker.store import (
     PostgresArticleStore,
+    PostgresClusterStore,
     PostgresEmbedStore,
     PostgresFetchStore,
     PostgresScoreStore,
@@ -46,6 +48,8 @@ EXTRACT_BATCH = 100
 EMBED_BATCH = 128
 #: Articles scored per run: 3 axes each, 8 LLM calls at once, inside the time limit.
 SCORE_BATCH = 40
+#: Articles put in events per run: two small queries each, well inside the time limit.
+CLUSTER_BATCH = 500
 #: A page that fails transiently is retried after 10, 20, 40 and 80 minutes; the
 #: fifth attempt gives up on the page and keeps the feed's title and summary.
 EXTRACT_RETRY_DELAY = timedelta(minutes=10)
@@ -143,6 +147,18 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
     return asdict(result)
 
 
+async def cluster_articles(ctx: dict[str, Any]) -> dict[str, int]:
+    """Cron job: put each newly embedded article in the nearest open event above
+    CLUSTER_SIMILARITY_THRESHOLD, or open a new event for it."""
+    result = await cluster_pending(
+        PostgresClusterStore(ctx["pool"]),
+        model_version=MODEL_VERSION,
+        threshold=get_settings().cluster_similarity_threshold,
+        limit=CLUSTER_BATCH,
+    )
+    return asdict(result)
+
+
 def build_scorers(settings: Settings, ledger: SpendLedger | None = None) -> ScorerRegistry:
     """Text scorers to run: the dummy scorer when SCORER=dummy, else the LLM rubric scorer
     only when an API key is set, capped by LLM_DAILY_BUDGET_USD when set (spend kept in
@@ -229,6 +245,12 @@ class WorkerSettings:
             score_articles,
             # After fetch_feeds has extracted the run's new articles.
             minute=set(range(3, 60, FETCH_EVERY_MINUTES)),
+            timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
+        ),
+        cron(
+            cluster_articles,
+            # After embed_articles has stored the run's new vectors.
+            minute=set(range(4, 60, FETCH_EVERY_MINUTES)),
             timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
         ),
     ]
