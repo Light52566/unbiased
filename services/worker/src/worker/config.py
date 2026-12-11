@@ -35,9 +35,10 @@ class Settings(BaseSettings):
     #: USD per million tokens for the Gemini model; thinking tokens are billed as output.
     gemini_input_usd_per_mtok: float = Field(default=0.30, ge=0)
     gemini_output_usd_per_mtok: float = Field(default=2.50, ge=0)
-    #: Share of LLM_DAILY_BUDGET_USD the Gemini scorer may use in the score step: Gemini
-    #: calls stop once the day's total spend reaches this share, so the rest stays for
-    #: Claude, and articles get a Claude-only blend until the next UTC day (#523).
+    #: Share of LLM_DAILY_BUDGET_USD the Gemini scorer may use in the score step when both
+    #: keys are set; Claude gets the rest. Each share is counted on that model's own spend
+    #: (#583). A family that reaches its share pauses until the next UTC day and articles
+    #: get a blend of the other family's scores (#523).
     gemini_budget_share: float = Field(default=0.5, gt=0, le=1)
     #: Most USD spent on LLM calls (Claude and Gemini together) per UTC day, summed from
     #: the logged cost. Empty = no cap.

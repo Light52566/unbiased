@@ -3,6 +3,8 @@ import { axesQueryKey } from '@unbiased/shared';
 import { useEffect, useSyncExternalStore } from 'react';
 
 import { api } from '@/api/client';
+import { axisDocument } from '@/settings/documents';
+import { pushSettings } from '@/settings/push';
 
 import { DEFAULT_AXIS_PREFS, parseAxisPrefs, serializeAxisPrefs, type AxisPrefs } from './prefs';
 import { readStoredAxes, writeStoredAxes } from './storage';
@@ -47,7 +49,18 @@ export function updateAxisPrefs(change: (prefs: AxisPrefs) => AxisPrefs) {
     void loadAxisPrefs().then(() => updateAxisPrefs(change));
     return;
   }
-  const prefs = change(state.prefs);
+  const before = state.prefs;
+  const prefs = change(before);
+  set({ loaded: true, prefs });
+  void writeStoredAxes(serializeAxisPrefs(prefs));
+  if (prefs !== before) pushSettings({ axes: axisDocument(prefs) });
+}
+
+/** The current choice, outside React. */
+export const getAxisPrefs = () => state.prefs;
+
+/** Take the account's copy: keep it on the device too, without sending it back. */
+export function replaceAxisPrefs(prefs: AxisPrefs) {
   set({ loaded: true, prefs });
   void writeStoredAxes(serializeAxisPrefs(prefs));
 }

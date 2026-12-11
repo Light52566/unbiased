@@ -1,6 +1,9 @@
 import type { SavedFeed } from '@unbiased/shared';
 import { useEffect, useSyncExternalStore } from 'react';
 
+import { savedFeedsDocument } from '@/settings/documents';
+import { pushSettings } from '@/settings/push';
+
 import { parseSavedFeeds, serializeSavedFeeds } from './feeds';
 import { readStoredFeeds, writeStoredFeeds } from './storage';
 
@@ -31,7 +34,18 @@ export function updateSavedFeeds(change: (feeds: SavedFeed[]) => SavedFeed[]) {
     void loadSavedFeeds().then(() => updateSavedFeeds(change));
     return;
   }
-  const feeds = change(state.feeds);
+  const before = state.feeds;
+  const feeds = change(before);
+  set({ loaded: true, feeds });
+  void writeStoredFeeds(serializeSavedFeeds(feeds));
+  if (feeds !== before) pushSettings({ savedFeeds: savedFeedsDocument(feeds) });
+}
+
+/** The current list, outside React. */
+export const getSavedFeeds = () => state.feeds;
+
+/** Take the account's copy: keep it on the device too, without sending it back. */
+export function replaceSavedFeeds(feeds: SavedFeed[]) {
   set({ loaded: true, feeds });
   void writeStoredFeeds(serializeSavedFeeds(feeds));
 }

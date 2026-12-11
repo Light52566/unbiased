@@ -25,6 +25,7 @@ import {
   type ScoreSnippetRequest,
   type ScoreSnippetResponse,
 } from './score.ts';
+import { UserSettingsSchema, type UserSettings, type UserSettingsInput } from './settings.ts';
 import {
   SourceListSchema,
   SourceSchema,
@@ -106,6 +107,25 @@ export interface ApiClient {
    * with status 404.
    */
   getSharedList(token: string, options?: { signal?: AbortSignal }): Promise<SharedList>;
+  /**
+   * The signed-in reader's synced settings (`GET /me/settings`); each kind is null until
+   * saved. Needs a `fetch` that sends the session; signed out this throws ApiError 401.
+   */
+  getSettings(options?: { signal?: AbortSignal }): Promise<UserSettings>;
+  /** Replace the kinds given (`PATCH /me/settings`); returns every kind after the change. */
+  patchSettings(
+    input: UserSettingsInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<UserSettings>;
+  /**
+   * Upload a device's settings on sign-in (`POST /me/settings/import`): each kind is
+   * written only when the account has none yet. Returns what the account holds after,
+   * which the device should adopt.
+   */
+  importSettings(
+    input: UserSettingsInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<UserSettings>;
 }
 
 /** `Retry-After` in whole seconds; undefined when missing or an HTTP date. */
@@ -127,6 +147,8 @@ async function errorCode(response: Response): Promise<string | undefined> {
   return undefined;
 }
 
+const SETTINGS = '/me/settings';
+
 /** Typed client for the Unbiased REST API. Responses are validated with the shared schemas. */
 export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOptions): ApiClient {
   const root = baseUrl.replace(/\/+$/, '');
@@ -135,7 +157,11 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
 
   async function requestJson(
     path: string,
-    { signal, body }: { signal?: AbortSignal; body?: unknown } = {},
+    {
+      signal,
+      body,
+      method = 'POST',
+    }: { signal?: AbortSignal; body?: unknown; method?: 'POST' | 'PATCH' } = {},
   ): Promise<unknown> {
     let response: Response;
     try {
@@ -144,7 +170,7 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
         body === undefined
           ? { headers: { accept: 'application/json' }, signal }
           : {
-              method: 'POST',
+              method,
               headers: { accept: 'application/json', 'content-type': 'application/json' },
               body: JSON.stringify(body),
               signal,
@@ -227,6 +253,20 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
     async getSharedList(token, { signal } = {}) {
       const path = `/shared/lists/${encodeURIComponent(token)}`;
       return parse(SharedListSchema, await requestJson(path, { signal }), path);
+    },
+
+    async getSettings({ signal } = {}) {
+      return parse(UserSettingsSchema, await requestJson(SETTINGS, { signal }), SETTINGS);
+    },
+
+    async patchSettings(input, { signal } = {}) {
+      const body = await requestJson(SETTINGS, { signal, body: input, method: 'PATCH' });
+      return parse(UserSettingsSchema, body, SETTINGS);
+    },
+
+    async importSettings(input, { signal } = {}) {
+      const path = `${SETTINGS}/import`;
+      return parse(UserSettingsSchema, await requestJson(path, { signal, body: input }), path);
     },
   };
 }
