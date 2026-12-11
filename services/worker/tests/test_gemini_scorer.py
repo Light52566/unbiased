@@ -227,7 +227,8 @@ def test_build_scorers_enables_both_families_under_one_budget() -> None:
         claude, gemini = registry.enabled(axis)
         assert claude.version.startswith("llm-rubric@")
         assert gemini.version.startswith(f"{BASE_VERSION}+")
-        assert claude._budget is gemini._budget is not None  # type: ignore[attr-defined]
+        # One ledger; Gemini's cap is its share of it (#521).
+        assert claude._budget.ledger is gemini._budget.ledger  # type: ignore[attr-defined]
 
 
 def test_gemini_alone_and_empty_key() -> None:
@@ -294,3 +295,57 @@ async def test_no_blend_when_every_text_scorer_fails() -> None:
     result = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
     assert (result.scored, result.failed, result.partial) == (0, len(AXIS_IDS), 0)
     assert store.rows == {}
+
+
+async def test_gemini_stops_at_its_budget_share_and_claude_blends_stand() -> None:
+    """#521: Gemini may use only GEMINI_BUDGET_SHARE of the cap; Claude keeps the rest."""
+    from worker.budget import secondary_budget
+
+    ledger = MemorySpendLedger()
+    settings = Settings(llm_daily_budget_usd=1.0, gemini_budget_share=0.5)
+    gemini_budget = secondary_budget(settings, ledger)
+    assert gemini_budget is not None and gemini_budget.limit_usd == 0.5
+    gemini_budget._now = lambda: NOW
+    ledger.days[NOW.date()] = 0.6  # past Gemini's share, under the cap
+
+    claude = fake_scorer(FakeClient(), budget=DailyBudget(ledger, 1.0, now=lambda: NOW))
+    fake = FakeGemini()
+    registry = ScorerRegistry()
+    registry.enable(claude)
+    registry.enable(gemini_scorer(fake, budget=gemini_budget))
+    prior = SourcePriorScorer()
+    store = MemoryScoreStore([tr_article("a")])
+
+    result = await score_pending(store, prior, registry, now=NOW, limit=10)
+    assert fake.requests == []
+    n = len(AXIS_IDS)
+    assert (result.scored, result.partial, result.over_budget) == (0, n, n)
+    assert result.failed == 0
+    fallback = blend_version([prior.version, claude.version])
+    full = blend_versions(prior, registry)
+    for axis in AXIS_IDS:
+        assert ("a", axis, fallback) in store.rows
+        # Over budget is not a failed attempt: the full blend is simply tried again.
+        assert ("a", axis, full[axis]) not in store.attempts
+
+
+async def test_nothing_is_stored_when_the_whole_cap_is_spent() -> None:
+    ledger = MemorySpendLedger()
+    ledger.days[NOW.date()] = 1.0
+    budget = DailyBudget(ledger, 1.0, now=lambda: NOW)
+    registry = ScorerRegistry()
+    registry.enable(fake_scorer(FakeClient(), budget=budget))
+    registry.enable(gemini_scorer(budget=DailyBudget(ledger, 0.5, now=lambda: NOW)))
+    store = MemoryScoreStore([tr_article("a")])
+    result = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
+    assert (result.scored, result.partial, result.over_budget) == (0, 0, len(AXIS_IDS))
+    assert store.rows == {}
+
+
+def test_build_scorers_caps_gemini_at_its_share() -> None:
+    settings = Settings(anthropic_api_key="sk", gemini_api_key="g", llm_daily_budget_usd=2.0,
+                        gemini_budget_share=0.25)  # fmt: skip
+    claude, gemini = build_scorers(settings).enabled("economic")
+    assert claude._budget.limit_usd == 2.0  # type: ignore[attr-defined]
+    assert gemini._budget.limit_usd == 0.5  # type: ignore[attr-defined]
+    assert claude._budget.ledger is gemini._budget.ledger  # type: ignore[attr-defined]
