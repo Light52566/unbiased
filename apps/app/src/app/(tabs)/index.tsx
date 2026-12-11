@@ -13,6 +13,7 @@ import { useFeed } from '@/feed/useFeed';
 import { filterFromParams, filterToParams, orderFromParams, orderToParams } from '@/feed/urlFilter';
 import { FeedFilters } from '@/components/FeedFilters';
 import { useRegionName } from '@/components/RegionPicker';
+import { SaveFeed } from '@/components/SaveFeed';
 import { feedFilterFor, pickerSources, setRegion } from '@/sources/prefs';
 import { useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
@@ -40,13 +41,17 @@ export default function FeedScreen() {
     ? { ...choice, ...urlFilter }
     : choice && { ...choice, ...urlFilter };
   const filterBar = (
-    <FeedFilters
-      filter={urlFilter}
-      onChange={(next) => navigate(next, order)}
-      order={order}
-      onOrderChange={(next) => navigate(urlFilter, next)}
-      sources={pickerSources(sources.data ?? [], prefs)}
-    />
+    <View style={{ gap: spacing.sm }}>
+      <FeedFilters
+        filter={urlFilter}
+        onChange={(next) => navigate(next, order)}
+        order={order}
+        onOrderChange={(next) => navigate(urlFilter, next)}
+        sources={pickerSources(sources.data ?? [], prefs)}
+      />
+      {/* Saves the filter the feed requests, so a saved feed asks for the same stories later. */}
+      {ready && filter ? <SaveFeed filter={filter} order={order} /> : null}
+    </View>
   );
   const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null, order });
   const [refreshing, setRefreshing] = useState(false);

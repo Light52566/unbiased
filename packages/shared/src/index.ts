@@ -5,6 +5,7 @@ export * from './common.ts';
 export * from './event.ts';
 export * from './feed.ts';
 export * from './filter.ts';
+export * from './savedFeed.ts';
 export * from './score.ts';
 export * from './source.ts';
 export * from './topic.ts';

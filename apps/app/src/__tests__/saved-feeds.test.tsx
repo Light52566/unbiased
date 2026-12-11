@@ -1,0 +1,178 @@
+import { renderHook } from '@testing-library/react-native';
+import { feedSearchParams, savedFeedOrder, type SavedFeed } from '@unbiased/shared';
+import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+
+import { apiBaseUrl } from '@/api/client';
+import TabsLayout from '@/app/(tabs)/_layout';
+import FeedScreen from '@/app/(tabs)/index';
+import SavedScreen from '@/app/(tabs)/saved';
+import RootLayout from '@/app/_layout';
+import { FEED_PAGE_SIZE } from '@/feed/useFeed';
+import { resources } from '@/i18n';
+import {
+  makeSavedFeed,
+  parseSavedFeeds,
+  removeSavedFeed,
+  renameSavedFeed,
+  savedFeedParams,
+  serializeSavedFeeds,
+} from '@/savedFeeds/feeds';
+import { readStoredFeeds } from '@/savedFeeds/storage';
+import {
+  loadSavedFeeds,
+  resetSavedFeedsMemory,
+  updateSavedFeeds,
+  useSavedFeeds,
+} from '@/savedFeeds/useSavedFeeds';
+import { makeArticle, mockFeedPages } from '@/test-utils/mockFeed';
+
+// A Turkish reader: the Saved tab must come out in Turkish.
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageCode: 'tr', languageTag: 'tr-TR' }],
+}));
+
+const routes = {
+  _layout: RootLayout,
+  '(tabs)/_layout': TabsLayout,
+  '(tabs)/index': FeedScreen,
+  '(tabs)/saved': SavedScreen,
+};
+const tr = resources.tr.savedFeeds;
+const named = (text: string, name: string) => text.replace('{{name}}', name);
+
+const turkish: SavedFeed = {
+  id: 'tr-1',
+  name: 'Türkiye, dengeli',
+  filter: {
+    countries: ['TR'],
+    languages: ['tr'],
+    axisRanges: [{ axis: 'government_alignment', min: -0.3 }],
+  },
+  sort: 'balanced',
+  balance: [1, 2, 1],
+};
+const newest: SavedFeed = { id: 'us-1', name: 'US', filter: { countries: ['US'] }, sort: 'newest' };
+
+/** What the device holds right now, read the way a fresh app start reads it. */
+const stored = async () => parseSavedFeeds(await readStoredFeeds());
+
+describe('saved feeds on the device', () => {
+  it('round-trips through storage and drops damaged entries', () => {
+    expect(parseSavedFeeds(serializeSavedFeeds([turkish, newest]))).toEqual([turkish, newest]);
+    const damaged = JSON.stringify({
+      version: 1,
+      feeds: [turkish, { ...newest, name: ' ' }, { ...newest, filter: { countries: [] } }],
+    });
+    expect(parseSavedFeeds(damaged)).toEqual([turkish]);
+    expect(parseSavedFeeds('not json')).toEqual([]);
+    expect(parseSavedFeeds(null)).toEqual([]);
+  });
+
+  it('saves the current filter, sort and balance under a trimmed name', () => {
+    const feed = makeSavedFeed(
+      '  Türkiye, dengeli ',
+      turkish.filter,
+      { sort: 'balanced', balance: [1, 2, 1] },
+      'tr-1',
+    );
+    expect(feed).toEqual(turkish);
+    expect(makeSavedFeed('US', newest.filter, {}, 'us-1')).toEqual(newest);
+    expect(makeSavedFeed('   ', {}, {})).toBeUndefined();
+  });
+
+  it('renames and deletes one feed, ignoring a blank name', () => {
+    const list = [turkish, newest];
+    expect(renameSavedFeed(list, 'us-1', ' ABD ')).toEqual([turkish, { ...newest, name: 'ABD' }]);
+    expect(renameSavedFeed(list, 'us-1', '  ')).toEqual(list);
+    expect(removeSavedFeed(list, 'tr-1')).toEqual([newest]);
+  });
+
+  it('survives an app restart', async () => {
+    await loadSavedFeeds();
+    updateSavedFeeds((feeds) => [...feeds, turkish, newest]);
+    updateSavedFeeds((feeds) => renameSavedFeed(feeds, 'tr-1', 'Türkiye'));
+    updateSavedFeeds((feeds) => removeSavedFeed(feeds, 'us-1'));
+    await act(async () => {});
+
+    resetSavedFeedsMemory();
+    await loadSavedFeeds();
+    const { result } = await renderHook(() => useSavedFeeds());
+    expect(result.current).toEqual({ loaded: true, feeds: [{ ...turkish, name: 'Türkiye' }] });
+  });
+});
+
+describe('saved feeds on screen', () => {
+  let view: Awaited<ReturnType<typeof renderRouter>>;
+  const feedUrls = (fetchMock: jest.Mock) => fetchMock.mock.calls.map(([url]) => url as string);
+
+  /** The first-page request for a saved feed, as the feed screen sends it. */
+  const firstPage = (feed: SavedFeed) =>
+    `${apiBaseUrl}/feed?${feedSearchParams({
+      filter: feed.filter,
+      order: savedFeedOrder(feed),
+      limit: FEED_PAGE_SIZE,
+    })}`;
+
+  it('saves the filter, sort and balance of the query the feed is requesting', async () => {
+    const fetchMock = mockFeedPages({
+      items: [makeArticle(1, { title: 'Meclis bütçeyi kabul etti', language: 'tr' })],
+      nextCursor: null,
+    });
+    view = await renderRouter(routes, {
+      initialUrl: '/?languages=tr&axis.economic=-0.3%2C&sort=balanced&balance=1%2C2%2C1',
+    });
+    await screen.findByText('Meclis bütçeyi kabul etti');
+
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.saveCurrent)));
+    await act(async () => fireEvent.changeText(screen.getByLabelText(tr.nameLabel), 'Meclis'));
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.save)));
+
+    expect(screen.getByText(named(tr.savedAs, 'Meclis'))).toBeTruthy();
+    const [feed] = await stored();
+    expect(feed).toMatchObject({ name: 'Meclis', sort: 'balanced', balance: [1, 2, 1] });
+    expect(feedUrls(fetchMock)).toEqual([firstPage(feed!)]);
+  });
+
+  it('switching to a saved feed requests exactly the /feed query it was saved with', async () => {
+    await loadSavedFeeds();
+    updateSavedFeeds(() => [turkish, newest]);
+    const fetchMock = mockFeedPages({ items: [], nextCursor: null });
+    view = await renderRouter(routes, { initialUrl: '/saved' });
+
+    const open = await screen.findByLabelText(named(tr.open, turkish.name));
+    await act(async () => fireEvent.press(open));
+    await screen.findByText(resources.tr.feed.empty);
+
+    expect(view).toHavePathnameWithParams(`/?${new URLSearchParams(savedFeedParams(turkish))}`);
+    expect(feedUrls(fetchMock)).toEqual([firstPage(turkish)]);
+  });
+
+  it('renames and deletes feeds in the Saved tab', async () => {
+    await loadSavedFeeds();
+    updateSavedFeeds(() => [turkish, newest]);
+    mockFeedPages({ items: [], nextCursor: null });
+    await renderRouter(routes, { initialUrl: '/saved' });
+
+    const rename = await screen.findByLabelText(named(tr.renameNamed, 'US'));
+    await act(async () => fireEvent.press(rename));
+    const input = screen.getByLabelText(tr.nameLabel);
+    expect(input.props.value).toBe('US');
+    await act(async () => fireEvent.changeText(input, 'ABD haberleri'));
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.rename)));
+
+    expect(screen.getByText('ABD haberleri')).toBeTruthy();
+    expect(await stored()).toEqual([turkish, { ...newest, name: 'ABD haberleri' }]);
+
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(named(tr.deleteNamed, turkish.name))),
+    );
+    expect(screen.queryByText(turkish.name)).toBeNull();
+    expect(await stored()).toEqual([{ ...newest, name: 'ABD haberleri' }]);
+
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(named(tr.deleteNamed, 'ABD haberleri'))),
+    );
+    expect(screen.getByText(tr.empty)).toBeTruthy();
+    expect(await stored()).toEqual([]);
+  });
+});
