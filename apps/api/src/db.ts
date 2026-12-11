@@ -1,7 +1,10 @@
-import postgres from 'postgres';
+import postgres, { type ISql } from 'postgres';
 import type { DbStatus } from './app.js';
 
 export type Sql = ReturnType<typeof postgres>;
+
+/** What runs a query: the pool or a transaction from `sql.begin`. */
+export type Queryable = ISql;
 
 /** One small pool per process. Returns undefined when DATABASE_URL is unset. */
 export function connect(url = process.env.DATABASE_URL): Sql | undefined {

@@ -10,7 +10,7 @@ import {
 } from '@unbiased/shared';
 
 import { globalScore, latestBlends, type BlendRow } from './blend.js';
-import type { Sql } from './db.js';
+import type { Queryable, Sql } from './db.js';
 
 export const FEED_DEFAULT_LIMIT = 20;
 export const FEED_MAX_LIMIT = 100;
@@ -232,7 +232,7 @@ interface FeedRow extends ArticleSourceRow {
 }
 
 /** Latest blend row per (article, axis) for one page of articles, in a single query. */
-export function readPageBlends(sql: Sql, ids: readonly string[]) {
+export function readPageBlends(sql: Queryable, ids: readonly string[]) {
   return sql<(BlendRow & { article_id: string })[]>`
     select article_id, axis_id, scorer_version, value, confidence, calibrated
     from (${latestBlends(sql, sql`article_id = any(${ids}::uuid[])`)}) b

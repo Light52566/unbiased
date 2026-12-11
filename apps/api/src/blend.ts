@@ -2,7 +2,7 @@ import type { AxisId, FeedAxisScore } from '@unbiased/shared';
 import type { PendingQuery, Row } from 'postgres';
 
 import { uncertaintyBand } from './band.js';
-import type { Sql } from './db.js';
+import type { Queryable } from './db.js';
 
 /**
  * The latest blend row per (article, axis) among the `article_scores` rows matching `where`:
@@ -10,7 +10,7 @@ import type { Sql } from './db.js';
  * The one definition GET /feed, GET /articles/{id} and the axis-range filter share; the
  * partial index `article_scores_latest_blend_idx` serves it. Selects every column.
  */
-export function latestBlends(sql: Sql, where: PendingQuery<Row[]>) {
+export function latestBlends(sql: Queryable, where: PendingQuery<Row[]>) {
   return sql`
     select distinct on (article_id, axis_id) *
     from article_scores

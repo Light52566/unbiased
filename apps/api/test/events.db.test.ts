@@ -188,6 +188,65 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     expect(EventDetailSchema.parse(await followed.json()).title).toBe(titles.rates);
   });
 
+  it('reads one snapshot when membership changes between reads', async () => {
+    // After the member-id read resolves, a second connection adds an article to the event and
+    // commits. Without one transaction the page would see it while articleCount would not.
+    const storm = eventIds[titles.storm]!;
+    let added: string | undefined;
+    const addMember = async () => {
+      const [link] = await sql<{ article_id: string }[]>`
+        with a as (
+          insert into articles (source_id, url, title, language, country, published_at)
+          values (${inserted.sources[0]!}, ${`https://events-test.example/${run}/late`},
+            'Fırtına sahili vurdu', 'tr', 'TR', ${at('01:00:00')}::timestamptz)
+          returning id)
+        insert into event_articles (event_id, article_id) select ${storm}, id from a
+        returning article_id`;
+      added = link!.article_id;
+      inserted.articles.push(added);
+    };
+    const isMemberRead = (args: unknown[]) =>
+      Array.isArray(args[0]) &&
+      String(args[0][0]).includes('select article_id from event_articles');
+    // Proxies the pool and any transaction it begins; only the member-id query is delayed.
+    const intercept = <T extends object>(target: T): T =>
+      new Proxy(target, {
+        apply(fn, self, args: unknown[]) {
+          const query = Reflect.apply(fn as (...a: unknown[]) => unknown, self, args);
+          if (!isMemberRead(args)) return query;
+          const rows = (query as Promise<unknown>).then(async (r) => {
+            await addMember();
+            return r;
+          });
+          return { then: rows.then.bind(rows) };
+        },
+        get(obj, prop, receiver) {
+          if (prop !== 'begin') return Reflect.get(obj, prop, receiver);
+          return (...args: unknown[]) => {
+            const cb = args.pop() as (tx: object) => unknown;
+            return (obj as unknown as Sql).begin(
+              ...(args as [string]),
+              (tx) => cb(intercept(tx)) as Promise<unknown>,
+            );
+          };
+        },
+      });
+
+    const event = await makeGetEvent(intercept(sql))(storm, { limit: 100 });
+    expect(added).toBeDefined();
+    expect(event).toMatchObject({ articleCount: 1 });
+    const detail = event as { articles: { id: string }[]; articleCount: number };
+    expect(detail.articles.map((a) => a.id)).not.toContain(added);
+    expect(detail.articles).toHaveLength(detail.articleCount);
+
+    // The next request sees the new member everywhere.
+    const after = EventDetailSchema.parse(
+      await (await app.request(`/events/${storm}?limit=100`)).json(),
+    );
+    expect(after.articleCount).toBe(2);
+    expect(after.articles.map((a) => a.id)).toContain(added);
+  });
+
   it('answers 404 for an unknown event', async () => {
     const res = await app.request(`/events/${crypto.randomUUID()}`);
     expect(res.status).toBe(404);
