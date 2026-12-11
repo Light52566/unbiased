@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { ArticleDetailSchema, makeGetArticle } from '../src/articles.js';
 import { connect, type Sql } from '../src/db.js';
+import { seedAxes } from './seed-axes.js';
 import { AXIS_IDS, type ArticleAxisScore } from '@unbiased/shared';
 
 const url = process.env.DATABASE_URL;
@@ -78,14 +79,7 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
       checkDb: async () => 'ok',
       getArticle: makeGetArticle(sql),
     });
-    // Scores reference bias_axes, which the test database may not have seeded yet.
-    for (const id of AXIS_IDS) {
-      const text = sql.json({ en: id, tr: id });
-      await sql`
-        insert into bias_axes (id, name, description, negative_pole, positive_pole)
-        values (${id}, ${text}, ${text}, ${text}, ${text})
-        on conflict (id) do nothing`;
-    }
+    await seedAxes(sql);
     await source('tr', 'Örnek Haber', 'TR', 'tr');
     await source('us', 'Example Times', 'US', 'en');
     await article(
