@@ -6,8 +6,11 @@ component `scorer_version` plus one blended row whose version names the componen
 Rows are only ever inserted, never updated, so re-running or changing a scorer adds new
 versions next to the old ones.
 
-An axis whose text scorer fails is left unblended and retried on a later run, after a
-delay that doubles per failure (`SCORE_RETRY_DELAY`). After `max_attempts` failures with
+An axis whose text scorer fails is retried on a later run, after a delay that doubles per
+failure (`SCORE_RETRY_DELAY`). Until then, if another text scorer did answer, the answering
+components are blended under the blend version of that smaller set (#500), so one failing
+provider does not leave articles unscored; a later full blend is newer and replaces it in
+the API. With no text scorer answering, the axis stays unblended. After `max_attempts` failures with
 the same blend version the axis is no longer retried (#374). Once the day's LLM budget is
 spent (`worker.budget`) the remaining axes are left pending too; that is not a failure.
 """
@@ -97,6 +100,8 @@ class ScoreRunResult:
     scored: int = 0
     #: (article, axis) pairs left for a later run because a scorer failed.
     failed: int = 0
+    #: Of `failed`, pairs that got a blend of the scorers that did answer meanwhile.
+    partial: int = 0
     #: (article, axis) pairs left for the next UTC day because the LLM budget is spent.
     over_budget: int = 0
 
@@ -130,10 +135,12 @@ async def score_pending(
     gate = asyncio.Semaphore(concurrency)
     over_budget: set[tuple[str, AxisId]] = set()
 
-    async def run(article: PendingArticle, axis: AxisId) -> list[ScoreResult] | None:
+    async def run(article: PendingArticle, axis: AxisId) -> tuple[list[ScoreResult], bool] | None:
+        """Rows to store and whether every scorer answered; None = nothing to store."""
         text = score_text(article)
         calibrated = is_calibrated(article.country, article.language)
         results = [prior.prior(article.source, axis=axis, article_kind="news", now=now)]
+        complete = True
         for scorer in registry.enabled(axis):
             try:
                 async with gate:
@@ -148,8 +155,12 @@ async def score_pending(
             except Exception:
                 log.exception("scoring article %s on %s with %s failed", article.id, axis,
                               scorer.version)  # fmt: skip
-                return None
+                complete = False
+                continue
             results.append(r)
+        if not complete and len(results) == 1:
+            return None  # no text scorer answered
+        version = versions[axis] if complete else blend_version([r.scorer_version for r in results])
         # A component is calibrated only where a labelled set exists for the article.
         results = [replace(r, calibrated=r.calibrated and calibrated) for r in results]
         b = blend([(r.score, r.confidence) for r in results])
@@ -159,28 +170,32 @@ async def score_pending(
             b.score,
             b.confidence,
             tuple(spans[k] for k in sorted(spans)),
-            versions[axis],
+            version,
             calibrated=calibrated and all(r.calibrated for r in results),
         )
-        return [*results, blended]
+        return [*results, blended], complete
 
     jobs = [(a, axis) for a in articles for axis in a.axes]
     outcomes = await asyncio.gather(*(run(a, axis) for a, axis in jobs))
     by_article: dict[str, list[ScoreResult]] = {}
     failures: list[tuple[str, AxisId, str]] = []
-    for (article, axis), rows in zip(jobs, outcomes, strict=True):
-        if rows is not None:
+    scored = partial = 0
+    for (article, axis), outcome in zip(jobs, outcomes, strict=True):
+        if outcome is not None:
+            rows, complete = outcome
             by_article.setdefault(article.id, []).extend(rows)
-        elif (article.id, axis) not in over_budget:
+            scored += complete
+            partial += not complete
+        if (outcome is None or not outcome[1]) and (article.id, axis) not in over_budget:
             failures.append((article.id, axis, versions[axis]))
     for article_id, rows in by_article.items():
         await store.save_scores(article_id, rows)
     if failures:
         await store.record_score_failures(failures, now=now, delay=retry_delay)
-    scored = sum(rows is not None for rows in outcomes)
     return ScoreRunResult(
         articles=len(articles),
         scored=scored,
         failed=len(jobs) - scored - len(over_budget),
+        partial=partial,
         over_budget=len(over_budget),
     )
