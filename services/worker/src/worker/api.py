@@ -10,7 +10,8 @@ The language is detected from the text (the caller's `language` is only a fallba
 each score comes with a band that is wider for low confidence and for short text. With no
 LLM API key configured the endpoint answers 503, and so it does (with detail code
 `llm_budget_exhausted`) once LLM_DAILY_BUDGET_USD is spent for the current UTC day by
-any scorer.
+any scorer, or with detail code `llm_disabled` while LLM scoring is switched off on the
+admin dashboard.
 With SCORER=dummy it scores with the placeholder `DummyScorer` instead, key or not.
 The response also carries loaded-language highlights and a frame tag (`worker.flags`), which
 are separate from the axis scores.
@@ -27,7 +28,7 @@ from pydantic import BaseModel, Field
 
 from worker import __version__
 from worker.blend import blend_version
-from worker.budget import BudgetExhausted, PostgresSpendLedger, daily_budget
+from worker.budget import BudgetExhausted, LLMDisabled, PostgresSpendLedger, daily_budget
 from worker.config import get_settings
 from worker.extract import detect_language
 from worker.flags import DummyFlagger, Flagger, FlagResult, FrameId, LLMFlagger, build_llm_flagger
@@ -149,8 +150,8 @@ async def get_scorers() -> ScorerRegistry | None:
         return registry
     if not (settings.anthropic_api_key or settings.gemini_api_key):
         return None
-    if settings.llm_daily_budget_usd is not None:
-        await _spend_pool().open()  # a no-op once open
+    # The budget reads llm_control (the dashboard's switch and budget) before every call.
+    await _spend_pool().open()  # a no-op once open
     return _configured_scorers()
 
 
@@ -168,8 +169,7 @@ async def get_flagger() -> Flagger | None:
         return DummyFlagger()
     if not settings.anthropic_api_key:
         return None
-    if settings.llm_daily_budget_usd is not None:
-        await _spend_pool().open()
+    await _spend_pool().open()
     return _configured_flagger()
 
 
@@ -228,8 +228,9 @@ def _axis_score(result: ScoreResult, text: str, words: int) -> AxisScore:
     responses={
         502: {"description": "The model gave no usable answer"},
         503: {
-            "description": "No LLM API key, or today's LLM budget is spent "
-            "(detail.code `llm_budget_exhausted`)"
+            "description": "No LLM API key, today's LLM budget is spent "
+            "(detail.code `llm_budget_exhausted`), or LLM scoring is switched off "
+            "(detail.code `llm_disabled`)"
         },
     },
 )
@@ -260,6 +261,9 @@ async def score(
         )
     except LLMScoreError as e:
         raise HTTPException(502, "The scorer gave no usable answer; try again") from e
+    except LLMDisabled as e:
+        detail = {"code": e.code, "message": "LLM scoring is switched off; try again later"}
+        raise HTTPException(503, detail) from e
     except BudgetExhausted as e:
         detail = {"code": e.code, "message": "Today's LLM scoring budget is spent; try tomorrow"}
         raise HTTPException(503, detail) from e

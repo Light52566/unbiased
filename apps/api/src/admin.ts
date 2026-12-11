@@ -1,0 +1,220 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
+import {
+  AdminStatsSchema,
+  CLIENT_ID_HEADER,
+  LlmControlUpdateSchema,
+  SourceActiveUpdateSchema,
+  StatsPeriodSchema,
+  type AdminStats,
+  type LlmState,
+  type StatsPeriod,
+} from '@unbiased/shared';
+import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { MiddlewareHandler } from 'hono';
+
+import { periodStart, type AdminStore, type LlmControlRow } from './admin-store.js';
+import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
+
+/**
+ * Admin dashboard routes (GET /admin/stats, POST /admin/llm-control, GET /admin/sources,
+ * POST /admin/sources/active). They are left out of
+ * the public OpenAPI document and answer 404 unless ADMIN_TOKEN is set; each request needs
+ * `Authorization: Bearer <ADMIN_TOKEN>`. Provider keys stay in the server's env: the
+ * dashboard only learns whether each one is set.
+ */
+export interface AdminDeps {
+  /** ADMIN_TOKEN. Unset or shorter than MIN_ADMIN_TOKEN_LENGTH: admin routes are off. */
+  token?: string;
+  store?: AdminStore;
+  /** LLM_DAILY_BUDGET_USD, the budget when the dashboard sets none. */
+  envBudgetUsd: number | null;
+  /** GEMINI_BUDGET_SHARE. */
+  geminiBudgetShare: number;
+  providers: { anthropic: boolean; gemini: boolean };
+  /** Per-client limit on admin requests (wrong tokens included). Default 30 a minute. */
+  rateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
+  now?: () => Date;
+}
+
+export const MIN_ADMIN_TOKEN_LENGTH = 24;
+/** A provider call this recent counts as `active`. */
+export const ACTIVE_WINDOW_MS = 15 * 60_000;
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+/** Constant-time check of an `Authorization` header against the token. */
+export function isAdmin(header: string | undefined, token: string): boolean {
+  const presented = header?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+  if (!presented) return false;
+  return timingSafeEqual(digest(presented), digest(token));
+}
+
+export function llmState(
+  control: LlmControlRow,
+  budgetUsd: number | null,
+  todaySpentUsd: number,
+  lastCallAt: string | null,
+  providers: AdminDeps['providers'],
+  now: Date,
+): LlmState {
+  if (!control.enabled) return 'off';
+  if (!providers.anthropic && !providers.gemini) return 'no_key';
+  if (budgetUsd !== null && todaySpentUsd >= budgetUsd) return 'budget_reached';
+  if (lastCallAt && now.getTime() - Date.parse(lastCallAt) < ACTIVE_WINDOW_MS) return 'active';
+  return 'idle';
+}
+
+/** Every bucket start from `from` (or the first bucket with data) to today. */
+function bucketStarts(from: string | null, today: string, bucket: 'day' | 'month', first?: string) {
+  const startOf = (d: string) => (bucket === 'month' ? `${d.slice(0, 7)}-01` : d);
+  const begin = from ?? first;
+  if (!begin) return [];
+  const out: string[] = [];
+  const cursor = new Date(`${startOf(begin)}T00:00:00Z`);
+  const end = startOf(today);
+  while (out.length < 1000) {
+    const start = cursor.toISOString().slice(0, 10);
+    if (start > end) break;
+    out.push(start);
+    if (bucket === 'month') cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+    else cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return out;
+}
+
+export async function buildStats(
+  deps: AdminDeps & { store: AdminStore },
+  period: StatsPeriod,
+): Promise<AdminStats> {
+  const now = deps.now?.() ?? new Date();
+  const today = now.toISOString().slice(0, 10);
+  const from = periodStart(period, today);
+  const bucket = period === 'year' || period === 'all' ? 'month' : 'day';
+  const snap = await deps.store.stats({ from, today, bucket });
+
+  const dashboardBudget = snap.control.dailyBudgetUsd;
+  const budget = dashboardBudget ?? deps.envBudgetUsd;
+  const empty = { costUsd: 0, inputTokens: 0, outputTokens: 0, articlesScored: 0, activeUsers: 0 };
+  const byStart = new Map(snap.buckets.map((b) => [b.start, b]));
+  const series = bucketStarts(from, today, bucket, snap.buckets[0]?.start).map(
+    (start) => byStart.get(start) ?? { start, ...empty },
+  );
+
+  return AdminStatsSchema.parse({
+    period,
+    from,
+    to: today,
+    bucket,
+    llm: {
+      enabled: snap.control.enabled,
+      state: llmState(
+        snap.control,
+        budget,
+        snap.todaySpentUsd,
+        snap.lastCallAt,
+        deps.providers,
+        now,
+      ),
+      dailyBudgetUsd: budget,
+      budgetSource: dashboardBudget !== null ? 'dashboard' : budget !== null ? 'env' : 'none',
+      envBudgetUsd: deps.envBudgetUsd,
+      geminiBudgetShare: deps.geminiBudgetShare,
+      todaySpentUsd: snap.todaySpentUsd,
+      lastCallAt: snap.lastCallAt,
+      providers: deps.providers,
+    },
+    totals: snap.totals,
+    models: snap.models,
+    series,
+  });
+}
+
+const notFound = { error: 'not_found' as const, message: 'Not found' };
+
+export function registerAdminRoutes(app: OpenAPIHono, deps: AdminDeps): void {
+  const { token, store } = deps;
+  const enabled = !!token && token.length >= MIN_ADMIN_TOKEN_LENGTH;
+
+  app.use(
+    '/admin/*',
+    rateLimit({
+      limit: deps.rateLimit?.limit ?? 30,
+      windowMs: deps.rateLimit?.windowMs ?? 60_000,
+      clientKey: deps.rateLimit?.clientKey ?? clientAddress(false),
+    }),
+  );
+  const guard: MiddlewareHandler = async (c, next) => {
+    c.header('Cache-Control', 'no-store');
+    if (!enabled || !token) return c.json(notFound, 404);
+    if (!isAdmin(c.req.header('authorization'), token)) {
+      return c.json({ error: 'unauthorized' as const, message: 'Admin token required' }, 401);
+    }
+    if (!store) {
+      return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
+    }
+    await next();
+  };
+  app.use('/admin/*', guard);
+
+  app.get('/admin/stats', async (c) => {
+    const period = StatsPeriodSchema.safeParse(c.req.query('period') ?? 'week');
+    if (!period.success) {
+      return c.json({ error: 'invalid_request' as const, message: 'Invalid period' }, 400);
+    }
+    return c.json(await buildStats({ ...deps, store: store! }, period.data), 200);
+  });
+
+  app.post('/admin/llm-control', async (c) => {
+    const body = LlmControlUpdateSchema.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) {
+      return c.json({ error: 'invalid_request' as const, message: 'Invalid update' }, 400);
+    }
+    await store!.updateControl(body.data);
+    return c.json(await buildStats({ ...deps, store: store! }, 'day'), 200);
+  });
+
+  app.get('/admin/sources', async (c) => c.json({ sources: await store!.listSources() }, 200));
+
+  app.post('/admin/sources/active', async (c) => {
+    const body = SourceActiveUpdateSchema.safeParse(await c.req.json().catch(() => undefined));
+    if (!body.success) {
+      return c.json({ error: 'invalid_request' as const, message: 'Invalid update' }, 400);
+    }
+    const updated = await store!.setSourcesActive(body.data.ids, body.data.active);
+    return c.json({ updated }, 200);
+  });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_SEEN = 100_000;
+
+/**
+ * Counts the app install behind a GET /feed as active today: the random install id in the
+ * `x-unbiased-client` header is hashed and stored once per UTC day. Runs after the
+ * response is built and never fails the request.
+ */
+export function trackActiveClients(
+  record: AdminStore['recordClient'],
+  now: () => Date = () => new Date(),
+): MiddlewareHandler {
+  let seenDay = '';
+  const seen = new Set<string>();
+  return async (c, next) => {
+    await next();
+    const id = c.req.header(CLIENT_ID_HEADER);
+    if (!id || !UUID.test(id) || c.res.status >= 400) return;
+    const day = now().toISOString().slice(0, 10);
+    if (day !== seenDay || seen.size >= MAX_SEEN) {
+      seen.clear();
+      seenDay = day;
+    }
+    const hash = createHash('sha256').update(id.toLowerCase()).digest('hex');
+    if (seen.has(hash)) return;
+    seen.add(hash);
+    record(day, hash).catch((error: unknown) => {
+      seen.delete(hash);
+      console.warn('could not record an active client', error);
+    });
+  };
+}

@@ -47,6 +47,14 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="admin"
+            options={{
+              headerShown: true,
+              title: t('admin.title'),
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+          <Stack.Screen
             name="story/[id]"
             options={{ headerShown: true, title: '', headerBackButtonDisplayMode: 'minimal' }}
           />

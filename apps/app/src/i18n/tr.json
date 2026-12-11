@@ -216,5 +216,88 @@
     "delete": "Sil",
     "deleteNamed": "{{name}} akışını sil",
     "followsSourceChoice": "Güncel kaynak seçiminizi izler"
+  },
+  "admin": {
+    "title": "Yönetim paneli",
+    "tokenIntro": "Paneli açmak için yönetici anahtarını (sunucudaki ADMIN_TOKEN) girin.",
+    "tokenLabel": "Yönetici anahtarı",
+    "signIn": "Paneli aç",
+    "signOut": "Panelden çıkış yap",
+    "wrongToken": "Anahtar doğru değil. Tekrar deneyin.",
+    "off": "Bu sunucuda yönetim paneli kapalı. Açmak için ADMIN_TOKEN ayarlayın.",
+    "loading": "Yükleniyor…",
+    "error": "Panel yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "saveFailed": "Değişiklik kaydedilemedi. Tekrar deneyin.",
+    "period": {
+      "day": "Bugün",
+      "week": "7 gün",
+      "month": "30 gün",
+      "year": "12 ay",
+      "all": "Tüm zamanlar"
+    },
+    "bucket": {
+      "day": "gün",
+      "month": "ay"
+    },
+    "llm": {
+      "title": "LLM puanlama",
+      "scoring": "Durum",
+      "switch": "LLM puanlama açık",
+      "state": {
+        "off": "Kapalı",
+        "no_key": "API anahtarı yok",
+        "budget_reached": "Durdu, bugünkü bütçe doldu",
+        "active": "Çalışıyor",
+        "idle": "Açık, boşta"
+      },
+      "today": "Bugün harcanan (UTC): {{spent}} / {{budget}}",
+      "noCap": "sınırsız",
+      "providers": "Claude anahtarı: {{anthropic}} · Gemini anahtarı: {{gemini}}",
+      "keySet": "var",
+      "keyMissing": "yok",
+      "lastCall": "Son LLM çağrısı: {{at}}",
+      "budgetLabel": "Günlük bütçe (USD, 00:00 UTC'de sıfırlanır)",
+      "budgetSource": {
+        "dashboard": "Burada ayarlandı. .env değeri {{env}}. Gemini bunun %{{share}} kadarını kullanabilir.",
+        "env": ".env dosyasından. Gemini bunun %{{share}} kadarını kullanabilir.",
+        "none": "Bütçe ayarlı değil: harcama sınırsız."
+      },
+      "save": "Bütçeyi kaydet",
+      "useEnv": ".env değerini kullan"
+    },
+    "totals": {
+      "cost": "LLM maliyeti",
+      "calls": "LLM çağrısı",
+      "inputTokens": "Girdi tokenı",
+      "outputTokens": "Çıktı tokenı",
+      "articlesFetched": "Çekilen haber",
+      "articlesScored": "Puanlanan haber",
+      "articlesLlmScored": "LLM ile puanlanan",
+      "activeUsers": "Aktif kullanıcı"
+    },
+    "metric": {
+      "cost": "Maliyet",
+      "tokens": "Token",
+      "articles": "Haber",
+      "users": "Kullanıcı"
+    },
+    "chart": {
+      "cost": "{{bucket}} başına LLM maliyeti",
+      "tokens": "{{bucket}} başına token",
+      "articles": "{{bucket}} başına puanlanan haber",
+      "users": "{{bucket}} başına aktif kullanıcı"
+    },
+    "models": "Modele göre kullanım",
+    "modelRow": "{{model}}: {{calls}} çağrı, {{input}} girdi, {{output}} çıktı, {{cost}}",
+    "sources": {
+      "title": "Haber kaynakları",
+      "intro": "Worker yalnızca açık kaynakları çeker. {{total}} kaynaktan {{active}} tanesi açık. Kapatılan kaynağın eski haberleri kalır.",
+      "search": "Ada, ülkeye veya dile göre ara",
+      "allOn": "{{count}} kaynağı aç",
+      "allOff": "{{count}} kaynağı kapat",
+      "row": "{{country}} · {{language}} · 7 günde {{count}} haber",
+      "noFeed": "akış yok",
+      "switch": "{{name}} kaynağını çek"
+    }
   }
 }

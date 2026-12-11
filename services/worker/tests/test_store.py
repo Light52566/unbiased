@@ -269,6 +269,16 @@ async def test_list_sources_returns_only_sources_with_a_feed(backend: Backend) -
     assert await backend.store.list_sources() == [tr]
 
 
+async def test_list_sources_skips_sources_switched_off(backend: Backend) -> None:
+    if backend.pool is None:
+        pytest.skip("the active flag lives in Postgres")
+    on = await backend.add_source("https://haber.example.com.tr/atom", "TR", "tr")
+    off = await backend.add_source("https://news.example.com/rss", "US", "en")
+    async with backend.pool.connection() as conn:
+        await conn.execute("UPDATE sources SET active = false WHERE id = %s", (off.id,))
+    assert await backend.store.list_sources() == [on]
+
+
 async def test_refetch_stores_no_duplicates(backend: Backend) -> None:
     # A server without ETag support re-sends the full feed every time.
     source = await backend.add_source("https://haber.example.com.tr/atom.xml", "TR", "tr")

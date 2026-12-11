@@ -1,6 +1,7 @@
 import { createApiClient } from '@unbiased/shared';
 import { Platform } from 'react-native';
 
+import { withClientId } from './clientId';
 import { demoFetch } from './demo';
 
 /**
@@ -37,4 +38,8 @@ export const demoMode = resolveDemoMode({
 
 export const api = demoMode
   ? createApiClient({ baseUrl: 'https://demo.invalid', fetch: demoFetch })
-  : createApiClient({ baseUrl: apiBaseUrl });
+  : createApiClient({
+      baseUrl: apiBaseUrl,
+      // Read the global at call time, so test doubles installed later are used.
+      fetch: withClientId(() => globalThis.fetch),
+    });

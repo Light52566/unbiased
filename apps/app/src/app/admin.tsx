@@ -1,0 +1,523 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  STATS_PERIODS,
+  type AdminSource,
+  type AdminStats,
+  type LlmControlUpdate,
+  type StatsPeriod,
+  type StatsPoint,
+} from '@unbiased/shared';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+
+import { AdminError, adminApi, readAdminToken, writeAdminToken } from '@/admin/api';
+import { BarChart } from '@/admin/BarChart';
+import { useTheme } from '@/theme/useTheme';
+
+/**
+ * Owner-only dashboard at /admin: LLM usage and status, articles, active users, the LLM
+ * switch and daily budget, and which news sources the worker fetches. Not linked from the
+ * app; every call needs the server's ADMIN_TOKEN, which the owner types in here.
+ */
+export default function AdminScreen() {
+  const [token, setToken] = useState(readAdminToken);
+  const [error, setError] = useState<string>();
+  const signOut = (reason?: string) => {
+    writeAdminToken(null);
+    setToken(null);
+    setError(reason);
+  };
+  if (!token) {
+    return (
+      <SignIn
+        error={error}
+        onSignIn={(t) => {
+          writeAdminToken(t);
+          setToken(t);
+          setError(undefined);
+        }}
+      />
+    );
+  }
+  return <Dashboard token={token} onSignOut={signOut} />;
+}
+
+function SignIn({ onSignIn, error }: { onSignIn: (token: string) => void; error?: string }) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const [value, setValue] = useState('');
+  return (
+    <View style={{ flex: 1, padding: spacing.lg, backgroundColor: colors.background }}>
+      <Text style={{ color: colors.text, fontSize: fontSize.md, marginBottom: spacing.sm }}>
+        {t('admin.tokenIntro')}
+      </Text>
+      <TextInput
+        accessibilityLabel={t('admin.tokenLabel')}
+        value={value}
+        onChangeText={setValue}
+        secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
+        onSubmitEditing={() => value.trim() && onSignIn(value.trim())}
+        style={{
+          color: colors.text,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: radius.md,
+          padding: spacing.md,
+          marginBottom: spacing.sm,
+        }}
+      />
+      {error ? <Text style={{ color: colors.text, marginBottom: spacing.sm }}>{error}</Text> : null}
+      <Button label={t('admin.signIn')} onPress={() => value.trim() && onSignIn(value.trim())} />
+    </View>
+  );
+}
+
+function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: string) => void }) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize } = useTheme();
+  const [period, setPeriod] = useState<StatsPeriod>('week');
+  const queryClient = useQueryClient();
+  const stats = useQuery({
+    queryKey: ['admin', 'stats', period, token],
+    queryFn: () => adminApi.stats(token, period),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    retry: (count, error) => !(error instanceof AdminError && error.status) && count < 1,
+  });
+  const update = useMutation({
+    mutationFn: (change: LlmControlUpdate) => adminApi.updateLlm(token, change),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] }),
+  });
+
+  const status = stats.error instanceof AdminError ? stats.error.status : undefined;
+  useEffect(() => {
+    if (status !== 401 && status !== 404) return;
+    queryClient.removeQueries({ queryKey: ['admin'] });
+    onSignOut(t(status === 401 ? 'admin.wrongToken' : 'admin.off'));
+  }, [status, onSignOut, queryClient, t]);
+
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      style={{ flex: 1, backgroundColor: colors.background }}
+      contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}
+    >
+      <View
+        accessibilityRole="radiogroup"
+        style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}
+      >
+        {STATS_PERIODS.map((p) => (
+          <Chip
+            key={p}
+            label={t(`admin.period.${p}`)}
+            selected={p === period}
+            onPress={() => setPeriod(p)}
+          />
+        ))}
+      </View>
+      {stats.isPending ? (
+        <Text style={{ color: colors.textMuted }}>{t('admin.loading')}</Text>
+      ) : stats.isError ? (
+        <Text style={{ color: colors.text }}>{t('admin.error')}</Text>
+      ) : (
+        <>
+          <LlmCard
+            stats={stats.data}
+            saving={update.isPending}
+            failed={update.isError}
+            onChange={(change) => update.mutate(change)}
+          />
+          <Totals stats={stats.data} />
+          <Charts stats={stats.data} />
+          <Models stats={stats.data} />
+        </>
+      )}
+      <Sources token={token} />
+      <Pressable accessibilityRole="button" onPress={() => onSignOut()}>
+        <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('admin.signOut')}</Text>
+      </Pressable>
+    </ScrollView>
+  );
+}
+
+const usd = (v: number) => `$${v < 10 ? v.toFixed(4) : v.toFixed(2)}`;
+const count = (v: number) => Math.round(v).toLocaleString();
+
+function LlmCard({
+  stats,
+  saving,
+  failed,
+  onChange,
+}: {
+  stats: AdminStats;
+  saving: boolean;
+  failed: boolean;
+  onChange: (change: LlmControlUpdate) => void;
+}) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const { llm } = stats;
+  const [draft, setDraft] = useState<string | null>(null);
+  const budgetText = draft ?? (llm.dailyBudgetUsd === null ? '' : String(llm.dailyBudgetUsd));
+  const parsed = Number(budgetText.replace(',', '.'));
+  const valid =
+    budgetText.trim() !== '' && Number.isFinite(parsed) && parsed >= 0 && parsed <= 1000;
+  const muted = { color: colors.textMuted, fontSize: fontSize.sm };
+
+  return (
+    <Card title={t('admin.llm.title')}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+          {t('admin.llm.scoring')}: {t(`admin.llm.state.${llm.state}`)}
+        </Text>
+        <Switch
+          accessibilityLabel={t('admin.llm.switch')}
+          value={llm.enabled}
+          disabled={saving}
+          onValueChange={(enabled) => onChange({ enabled })}
+        />
+      </View>
+      <Text style={muted}>
+        {t('admin.llm.today', {
+          spent: usd(llm.todaySpentUsd),
+          budget: llm.dailyBudgetUsd === null ? t('admin.llm.noCap') : usd(llm.dailyBudgetUsd),
+        })}
+      </Text>
+      <Text style={muted}>
+        {t('admin.llm.providers', {
+          anthropic: t(llm.providers.anthropic ? 'admin.llm.keySet' : 'admin.llm.keyMissing'),
+          gemini: t(llm.providers.gemini ? 'admin.llm.keySet' : 'admin.llm.keyMissing'),
+        })}
+      </Text>
+      <Text style={muted}>
+        {t('admin.llm.lastCall', {
+          at: llm.lastCallAt ? new Date(llm.lastCallAt).toLocaleString() : '—',
+        })}
+      </Text>
+      <Text style={{ color: colors.text, fontSize: fontSize.md, marginTop: spacing.sm }}>
+        {t('admin.llm.budgetLabel')}
+      </Text>
+      <Text style={muted}>
+        {t(`admin.llm.budgetSource.${llm.budgetSource}`, {
+          env: llm.envBudgetUsd === null ? t('admin.llm.noCap') : usd(llm.envBudgetUsd),
+          share: Math.round(llm.geminiBudgetShare * 100),
+        })}
+      </Text>
+      <View
+        style={{ flexDirection: 'row', gap: spacing.sm, alignItems: 'center', flexWrap: 'wrap' }}
+      >
+        <TextInput
+          accessibilityLabel={t('admin.llm.budgetLabel')}
+          value={budgetText}
+          onChangeText={setDraft}
+          keyboardType="decimal-pad"
+          placeholder="1.00"
+          placeholderTextColor={colors.textMuted}
+          style={{
+            color: colors.text,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: radius.md,
+            padding: spacing.sm,
+            minWidth: 100,
+          }}
+        />
+        <Button
+          label={t('admin.llm.save')}
+          disabled={!valid || saving}
+          onPress={() => {
+            onChange({ dailyBudgetUsd: parsed });
+            setDraft(null);
+          }}
+        />
+        {llm.budgetSource === 'dashboard' ? (
+          <Button
+            label={t('admin.llm.useEnv')}
+            disabled={saving}
+            onPress={() => {
+              onChange({ dailyBudgetUsd: null });
+              setDraft(null);
+            }}
+          />
+        ) : null}
+      </View>
+      {failed ? <Text style={{ color: colors.text }}>{t('admin.saveFailed')}</Text> : null}
+    </Card>
+  );
+}
+
+function Totals({ stats }: { stats: AdminStats }) {
+  const { t } = useTranslation();
+  const { totals } = stats;
+  const tiles: [string, string][] = [
+    [t('admin.totals.cost'), usd(totals.costUsd)],
+    [t('admin.totals.calls'), count(totals.calls)],
+    [t('admin.totals.inputTokens'), count(totals.inputTokens)],
+    [t('admin.totals.outputTokens'), count(totals.outputTokens)],
+    [t('admin.totals.articlesFetched'), count(totals.articlesFetched)],
+    [t('admin.totals.articlesScored'), count(totals.articlesScored)],
+    [t('admin.totals.articlesLlmScored'), count(totals.articlesLlmScored)],
+    [t('admin.totals.activeUsers'), count(totals.activeUsers)],
+  ];
+  const { colors, spacing, fontSize, radius } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+      {tiles.map(([label, value]) => (
+        <View
+          key={label}
+          accessible
+          accessibilityLabel={`${label}: ${value}`}
+          style={{
+            flexGrow: 1,
+            flexBasis: 150,
+            padding: spacing.md,
+            borderRadius: radius.md,
+            backgroundColor: colors.surface,
+          }}
+        >
+          <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>{label}</Text>
+          <Text style={{ color: colors.text, fontSize: fontSize.lg }}>{value}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+type Metric = 'cost' | 'tokens' | 'articles' | 'users';
+const METRICS: Record<Metric, { value: (p: StatsPoint) => number; format: (v: number) => string }> =
+  {
+    cost: { value: (p) => p.costUsd, format: usd },
+    tokens: { value: (p) => p.inputTokens + p.outputTokens, format: count },
+    articles: { value: (p) => p.articlesScored, format: count },
+    users: { value: (p) => p.activeUsers, format: count },
+  };
+
+function Charts({ stats }: { stats: AdminStats }) {
+  const { t } = useTranslation();
+  const { spacing } = useTheme();
+  const [metric, setMetric] = useState<Metric>('cost');
+  if (stats.series.length < 2) return null;
+  const title = t(`admin.chart.${metric}`, { bucket: t(`admin.bucket.${stats.bucket}`) });
+  return (
+    <Card title={title}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}>
+        {(Object.keys(METRICS) as Metric[]).map((m) => (
+          <Chip
+            key={m}
+            label={t(`admin.metric.${m}`)}
+            selected={m === metric}
+            onPress={() => setMetric(m)}
+          />
+        ))}
+      </View>
+      <BarChart points={stats.series} label={title} {...METRICS[metric]} />
+    </Card>
+  );
+}
+
+function Models({ stats }: { stats: AdminStats }) {
+  const { t } = useTranslation();
+  const { colors, fontSize } = useTheme();
+  if (stats.models.length === 0) return null;
+  return (
+    <Card title={t('admin.models')}>
+      {stats.models.map((m) => (
+        <Text key={m.model} style={{ color: colors.text, fontSize: fontSize.sm }}>
+          {t('admin.modelRow', {
+            model: m.model,
+            calls: count(m.calls),
+            input: count(m.inputTokens),
+            output: count(m.outputTokens),
+            cost: usd(m.costUsd),
+          })}
+        </Text>
+      ))}
+    </Card>
+  );
+}
+
+function Sources({ token }: { token: string }) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const sources = useQuery({
+    queryKey: ['admin', 'sources', token],
+    queryFn: () => adminApi.sources(token),
+  });
+  const toggle = useMutation({
+    mutationFn: ({ ids, active }: { ids: string[]; active: boolean }) =>
+      adminApi.setSourcesActive(token, ids, active),
+    onMutate: ({ ids, active }) => {
+      const key = ['admin', 'sources', token];
+      queryClient.setQueryData<AdminSource[]>(key, (old) =>
+        old?.map((s) => (ids.includes(s.id) ? { ...s, active } : s)),
+      );
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin', 'sources'] }),
+  });
+  const shown = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase();
+    const all = sources.data ?? [];
+    if (!q) return all;
+    return all.filter((s) =>
+      [s.name, s.country, s.language, s.url].some((f) => f.toLocaleLowerCase().includes(q)),
+    );
+  }, [sources.data, search]);
+  const activeCount = (sources.data ?? []).filter((s) => s.active).length;
+
+  return (
+    <Card title={t('admin.sources.title')}>
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+        {t('admin.sources.intro', { active: activeCount, total: sources.data?.length ?? 0 })}
+      </Text>
+      <TextInput
+        accessibilityLabel={t('admin.sources.search')}
+        placeholder={t('admin.sources.search')}
+        placeholderTextColor={colors.textMuted}
+        value={search}
+        onChangeText={setSearch}
+        style={{
+          color: colors.text,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: radius.md,
+          padding: spacing.sm,
+        }}
+      />
+      {shown.length > 0 ? (
+        <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+          <Button
+            label={t('admin.sources.allOn', { count: shown.length })}
+            onPress={() => toggle.mutate({ ids: shown.map((s) => s.id), active: true })}
+          />
+          <Button
+            label={t('admin.sources.allOff', { count: shown.length })}
+            onPress={() => toggle.mutate({ ids: shown.map((s) => s.id), active: false })}
+          />
+        </View>
+      ) : null}
+      {sources.isPending ? (
+        <Text style={{ color: colors.textMuted }}>{t('admin.loading')}</Text>
+      ) : sources.isError ? (
+        <Text style={{ color: colors.text }}>{t('admin.error')}</Text>
+      ) : (
+        shown.map((s) => (
+          <View
+            key={s.id}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingVertical: spacing.xs,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.border,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontSize: fontSize.md }}>{s.name}</Text>
+              <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+                {t('admin.sources.row', {
+                  country: s.country,
+                  language: s.language,
+                  count: s.articlesLast7Days,
+                })}
+                {s.hasFeed ? '' : ` · ${t('admin.sources.noFeed')}`}
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel={t('admin.sources.switch', { name: s.name })}
+              value={s.active}
+              onValueChange={(active) => toggle.mutate({ ids: [s.id], active })}
+            />
+          </View>
+        ))
+      )}
+      {toggle.isError ? <Text style={{ color: colors.text }}>{t('admin.saveFailed')}</Text> : null}
+    </Card>
+  );
+}
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  const { colors, spacing, fontSize, radius } = useTheme();
+  return (
+    <View
+      style={{
+        gap: spacing.sm,
+        padding: spacing.md,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.border,
+      }}
+    >
+      <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.lg }}>
+        {title}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
+function Chip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const { colors, spacing, fontSize, radius } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={{
+        paddingVertical: spacing.xs,
+        paddingHorizontal: spacing.sm,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: selected ? colors.primary : colors.border,
+        backgroundColor: colors.surface,
+      }}
+    >
+      <Text style={{ color: selected ? colors.primary : colors.text, fontSize: fontSize.sm }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function Button({
+  label,
+  onPress,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const { colors, spacing, fontSize, radius } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        paddingVertical: spacing.sm,
+        paddingHorizontal: spacing.md,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.primary,
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{label}</Text>
+    </Pressable>
+  );
+}
