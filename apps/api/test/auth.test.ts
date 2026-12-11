@@ -160,6 +160,46 @@ describe('/auth/*', () => {
     expect(me.status).toBe(200);
     expect(await me.json()).toEqual({ email: 'okur@example.org' });
   });
+
+  it('hands the session cookie to the phone app on its unbiased:// redirect', async () => {
+    const { app, sent } = authApp({
+      secret: SECRET,
+      apiUrl: 'http://api.test/api',
+      magicLink: { smtpUrl: 'smtp://unused', from: 'noreply@example.org' },
+    });
+    // What the Expo client sends: no Origin, the app's scheme in expo-origin.
+    const ask = await app.request('http://api.test/auth/sign-in/magic-link', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'expo-origin': 'unbiased://' },
+      body: JSON.stringify({ email: 'okur@example.org', callbackURL: 'unbiased://auth-callback' }),
+    });
+    expect(ask.status).toBe(200);
+    const link = new URL(sent[0]!.url);
+    const verify = await app.request(`http://api.test/auth/magic-link/verify${link.search}`);
+    const location = new URL(verify.headers.get('location')!);
+    expect(location.protocol).toBe('unbiased:');
+    expect(location.searchParams.get('cookie')).toMatch(/session_token=/);
+  });
+});
+
+describe('GET /auth/providers', () => {
+  it('reports every method off when auth is off', async () => {
+    const app = createApp({ version: 't', checkDb: async () => 'ok' });
+    const res = await app.request('/auth/providers');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ emailLink: false, apple: false, google: false });
+  });
+
+  it('reports only the methods whose env vars are set', async () => {
+    const { app } = authApp({
+      secret: SECRET,
+      apiUrl: 'http://api.test/api',
+      magicLink: { smtpUrl: 'smtp://unused', from: 'noreply@example.org' },
+      google: { clientId: 'g', clientSecret: 'gs' },
+    });
+    const res = await app.request('http://api.test/auth/providers');
+    expect(await res.json()).toEqual({ emailLink: true, apple: false, google: true });
+  });
 });
 
 describe('magic link email', () => {

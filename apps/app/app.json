@@ -24,7 +24,7 @@
       "bundler": "metro",
       "output": "server"
     },
-    "plugins": ["expo-router", "expo-status-bar"],
+    "plugins": ["expo-router", "expo-status-bar", "expo-secure-store", "expo-web-browser"],
     "experiments": {
       "typedRoutes": true
     },
