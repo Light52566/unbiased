@@ -84,8 +84,31 @@
     }
   },
   "placeholder": {
-    "events": "Coverage of the same event, side by side, will appear here.",
     "saved": "Stories you save will appear here."
+  },
+  "events": {
+    "loading": "Loading events",
+    "error": "Couldn't load events. Check your connection and try again.",
+    "retry": "Try again",
+    "empty": "No recent events for your sources yet. Check back soon.",
+    "untitled": "Untitled event",
+    "articleCount_one": "{{count}} story",
+    "articleCount_other": "{{count}} stories",
+    "openHint": "Compares how outlets covered this event",
+    "notFound": "This event isn't available. It may have been merged or removed.",
+    "compare": {
+      "countries": "Countries: {{list}}",
+      "languages": "Languages: {{list}}",
+      "blindspot": "Blindspot",
+      "blindspotHint": "On at least one axis, one side has under 10% of the coverage.",
+      "blindspotSide": "Little coverage from the {{pole}} side",
+      "blindspotBoth": "Coverage only from the centre",
+      "placement": "{{source}}, {{country}}, {{language}}: {{value}} on a scale from {{negative}} (-1) to {{positive}} (+1)",
+      "unscored_one": "{{count}} story is not scored on this axis yet.",
+      "unscored_other": "{{count}} stories are not scored on this axis yet.",
+      "noAxes": "Pick at least one axis in Settings to compare outlets.",
+      "uncalibratedNote": "Hollow dots are uncalibrated scores: rough estimates not yet checked for that country and language."
+    }
   },
   "score": {
     "title": "Score a snippet",

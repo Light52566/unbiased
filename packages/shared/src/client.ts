@@ -3,8 +3,10 @@ import type { z } from 'zod';
 import { ArticleDetailSchema, type ArticleDetail } from './article.ts';
 import { AxisListSchema, type Axis } from './axis.ts';
 import {
+  EventDetailSchema,
   EventPageSchema,
   eventSearchParams,
+  type EventDetail,
   type EventPage,
   type EventPageRequest,
 } from './event.ts';
@@ -77,6 +79,11 @@ export interface ApiClient {
   addSource(request: AddSourceRequest, options?: { signal?: AbortSignal }): Promise<Source>;
   /** Recent events, most recently seen first, to pick which events the feed shows. */
   getEvents(request?: EventPageRequest & { signal?: AbortSignal }): Promise<EventPage>;
+  /**
+   * One event with its member articles (each with its outlet and global scores) and the
+   * coverage spread per axis. A missing event throws ApiError with status 404.
+   */
+  getEvent(id: string, options?: { signal?: AbortSignal }): Promise<EventDetail>;
   /** Every bias axis with localized names, descriptions and pole labels. */
   getAxes(options?: { signal?: AbortSignal }): Promise<Axis[]>;
   /**
@@ -187,6 +194,11 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
       const query = eventSearchParams(request).toString();
       const body = await requestJson(query ? `/events?${query}` : '/events', { signal });
       return parse(EventPageSchema, body, '/events');
+    },
+
+    async getEvent(id, { signal } = {}) {
+      const path = `/events/${encodeURIComponent(id)}`;
+      return parse(EventDetailSchema, await requestJson(path, { signal }), path);
     },
 
     async getAxes({ signal } = {}) {
