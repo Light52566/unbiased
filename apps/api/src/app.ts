@@ -16,6 +16,7 @@ import {
   type GetEvent,
   type ListEvents,
 } from './events.js';
+import { AUTH_MOUNT, sessionMiddleware, type AuthService } from './auth.js';
 import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
 import type { AdminStore } from './admin-store.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
@@ -69,6 +70,8 @@ export interface AppDeps {
   admin?: AdminDeps;
   /** Counts app installs that load the feed (active users). Omit to count nothing. */
   recordClient?: AdminStore['recordClient'];
+  /** Accounts (Better Auth). Omit and /auth/* answers 503 and every request is anonymous. */
+  auth?: AuthService;
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
@@ -78,7 +81,7 @@ export const DEFAULT_SCORE_RATE_WINDOW_MS = 60_000;
 
 export const ErrorSchema = z
   .object({
-    error: z.enum(['invalid_request', 'not_found', 'unavailable']),
+    error: z.enum(['invalid_request', 'not_found', 'unauthorized', 'unavailable']),
     message: z.string(),
     issues: z
       .array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }))
@@ -304,6 +307,15 @@ export function createApp(deps: AppDeps) {
   if (deps.corsOrigins?.length) {
     app.use('*', cors({ origin: [...deps.corsOrigins], allowMethods: ['GET', 'HEAD', 'POST'] }));
   }
+
+  // Sign-in (/api/auth/* behind Caddy). Better Auth answers these itself, outside OpenAPI.
+  app.on(['GET', 'POST'], `${AUTH_MOUNT}/*`, (c) =>
+    deps.auth
+      ? deps.auth.handler(c.req.raw)
+      : c.json({ error: 'unavailable' as const, message: 'Sign-in is not configured' }, 503),
+  );
+  // Every other route sees the reader (or null); requireUser gates those that need one.
+  app.use('*', sessionMiddleware(deps.auth));
 
   app.openapi(healthRoute, async (c) => {
     const db = await deps.checkDb();
