@@ -39,7 +39,7 @@ describe('app shell', () => {
     const view = await renderRouter(routes, { initialUrl: '/events' });
 
     expect(view).toHavePathname('/events');
-    expect(await screen.findByText(resources.en.placeholder.events)).toBeTruthy();
+    expect(await screen.findByText(resources.en.events.empty)).toBeTruthy();
   });
 
   it('has a Turkish string for every English key', () => {

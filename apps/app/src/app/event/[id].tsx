@@ -1,0 +1,137 @@
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { useTranslation } from 'react-i18next';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { selectedAxes } from '@/axes/prefs';
+import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
+import { EventAxisCompare } from '@/components/EventCompare';
+import { blindspotsOn, eventCoverage } from '@/events/compare';
+import { useEvent } from '@/events/useEvent';
+import { firstParam, isStoryId } from '@/story/params';
+import { isNotFound } from '@/story/useArticle';
+import { useTheme } from '@/theme/useTheme';
+
+/**
+ * The same event across outlets: on each axis the reader picked, where every outlet's story
+ * sits, with the countries and languages covering it and a badge when a side is missing.
+ */
+export default function EventScreen() {
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const raw = firstParam(params.id);
+  // Event ids are UUIDs; anything else cannot exist, so it is not looked up.
+  const id = isStoryId(raw) ? raw : undefined;
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const event = useEvent(id);
+  const axes = useAxes();
+  const axisPrefs = useAxisPrefs();
+  const title = event.data ? (event.data.title ?? t('events.untitled')) : '';
+  const header = <Stack.Screen options={{ title }} />;
+  const muted = { color: colors.textMuted, fontSize: fontSize.sm };
+
+  if (id === undefined || event.isError) {
+    const notFound = id === undefined || isNotFound(event.error);
+    return (
+      <View
+        style={[
+          styles.center,
+          { backgroundColor: colors.background, padding: spacing.lg, gap: spacing.md },
+        ]}
+      >
+        {header}
+        <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center' }}>
+          {notFound ? t('events.notFound') : t('events.error')}
+        </Text>
+        {notFound ? null : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void event.refetch()}
+            style={[
+              styles.outline,
+              {
+                borderColor: colors.primary,
+                borderRadius: radius.md,
+                paddingHorizontal: spacing.md,
+              },
+            ]}
+          >
+            <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
+              {t('events.retry')}
+            </Text>
+          </Pressable>
+        )}
+      </View>
+    );
+  }
+
+  if (event.isPending || !axes.data || !axisPrefs.loaded) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        {header}
+        <ActivityIndicator accessibilityLabel={t('events.loading')} color={colors.primary} />
+      </View>
+    );
+  }
+
+  const data = event.data;
+  const picked = selectedAxes(axisPrefs.prefs);
+  const shown = axes.data.filter((a) => picked.includes(a.id));
+  const { countries, languages } = eventCoverage(data.articles);
+  const blindspot = blindspotsOn(data.spread, picked).length > 0;
+
+  return (
+    <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={[styles.page, { padding: spacing.lg, gap: spacing.lg }]}
+    >
+      {header}
+      <View style={{ gap: spacing.xs }}>
+        <Text
+          accessibilityRole="header"
+          style={{ color: colors.text, fontSize: fontSize.xl, fontWeight: '700' }}
+        >
+          {title}
+        </Text>
+        <Text style={muted}>{t('events.articleCount', { count: data.articleCount })}</Text>
+        <Text testID="event-countries" style={muted}>
+          {t('events.compare.countries', { list: countries.join(', ') })}
+        </Text>
+        <Text testID="event-languages" style={muted}>
+          {t('events.compare.languages', { list: languages.join(', ') })}
+        </Text>
+      </View>
+      {blindspot ? (
+        <View
+          testID="blindspot-badge"
+          accessible
+          style={[
+            styles.banner,
+            { borderColor: colors.primary, borderRadius: radius.md, padding: spacing.sm },
+          ]}
+        >
+          <Text style={{ color: colors.primary, fontSize: fontSize.md, fontWeight: '700' }}>
+            {t('events.compare.blindspot')}
+          </Text>
+          <Text style={{ color: colors.text, fontSize: fontSize.sm }}>
+            {t('events.compare.blindspotHint')}
+          </Text>
+        </View>
+      ) : null}
+      {shown.length === 0 ? <Text style={muted}>{t('events.compare.noAxes')}</Text> : null}
+      {shown.map((axis) => (
+        <EventAxisCompare key={axis.id} axis={axis} event={data} />
+      ))}
+      {data.articles.some((a) => a.scores.some((s) => s.score !== null && !s.calibrated)) ? (
+        <Text style={muted}>{t('events.compare.uncalibratedNote')}</Text>
+      ) : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  outline: { borderWidth: 1, paddingVertical: 8 },
+  banner: { borderWidth: 1, gap: 4 },
+});

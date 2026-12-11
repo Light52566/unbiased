@@ -50,6 +50,10 @@ export default function RootLayout() {
             name="story/[id]"
             options={{ headerShown: true, title: '', headerBackButtonDisplayMode: 'minimal' }}
           />
+          <Stack.Screen
+            name="event/[id]"
+            options={{ headerShown: true, title: '', headerBackButtonDisplayMode: 'minimal' }}
+          />
         </Stack>
         <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
       </ThemeProvider>

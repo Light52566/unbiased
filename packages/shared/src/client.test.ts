@@ -6,6 +6,7 @@ import {
   articleQueryKey,
   axesQueryKey,
   createApiClient,
+  eventQueryKey,
   feedQueryKey,
   feedSearchParams,
   isSourceErrorCode,
@@ -13,6 +14,7 @@ import {
   sourcesQueryKey,
   type ArticleDetail,
   type Axis,
+  type EventDetail,
   type EventPage,
   type FeedPage,
   type Source,
@@ -222,6 +224,47 @@ describe('createApiClient().getEvents', () => {
     const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
 
     await assert.rejects(client.getEvents(), ApiError);
+  });
+});
+
+describe('createApiClient().getEvent', () => {
+  const EVENT: EventDetail = {
+    id: '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c',
+    title: 'Merkez Bankası faiz kararı',
+    articleCount: 1,
+    firstSeenAt: '2026-12-07T09:00:00.000Z',
+    lastSeenAt: '2026-12-08T09:00:00.000Z',
+    articles: PAGE.items,
+    spread: [
+      {
+        axis: 'government_alignment',
+        scoredCount: 1,
+        shares: [0, 0, 0, 0, 1],
+        blindspot: 'negative',
+      },
+    ],
+    blindspot: true,
+  };
+
+  test('calls GET /events/{id} and returns the event', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(EVENT));
+    const client = createApiClient({ baseUrl: 'https://example.org/api', fetch: fetchFn });
+
+    assert.deepEqual(await client.getEvent(EVENT.id), EVENT);
+    assert.deepEqual(urls, [`https://example.org/api/events/${EVENT.id}`]);
+    assert.deepEqual(eventQueryKey(EVENT.id), ['event', EVENT.id]);
+  });
+
+  test('throws ApiError with status 404 for a missing event', async () => {
+    const { fetchFn } = recordingFetch(() =>
+      Response.json({ error: 'not_found', message: 'No event' }, { status: 404 }),
+    );
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await assert.rejects(
+      client.getEvent(EVENT.id),
+      (e) => e instanceof ApiError && e.status === 404,
+    );
   });
 });
 

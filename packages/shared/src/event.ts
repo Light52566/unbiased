@@ -80,3 +80,6 @@ export function eventSearchParams({ countries, languages, cursor, limit }: Event
 
 export const eventsQueryKey = (request: Omit<EventPageRequest, 'cursor'> = {}) =>
   ['events', request] as const;
+
+/** TanStack Query key for one event (`GET /events/{id}`). */
+export const eventQueryKey = (id: string) => ['event', id] as const;

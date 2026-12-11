@@ -84,8 +84,31 @@
     }
   },
   "placeholder": {
-    "events": "Aynı olayın farklı kaynaklardaki haberleri burada yan yana görünecek.",
     "saved": "Kaydettiğiniz haberler burada görünecek."
+  },
+  "events": {
+    "loading": "Olaylar yükleniyor",
+    "error": "Olaylar yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "retry": "Tekrar dene",
+    "empty": "Kaynaklarınız için henüz yakın zamanda olay yok. Daha sonra tekrar bakın.",
+    "untitled": "Adsız olay",
+    "articleCount_one": "{{count}} haber",
+    "articleCount_other": "{{count}} haber",
+    "openHint": "Kaynakların bu olayı nasıl haberleştirdiğini karşılaştırır",
+    "notFound": "Bu olaya ulaşılamıyor. Birleştirilmiş ya da kaldırılmış olabilir.",
+    "compare": {
+      "countries": "Ülkeler: {{list}}",
+      "languages": "Diller: {{list}}",
+      "blindspot": "Kör nokta",
+      "blindspotHint": "En az bir eksende, bir taraf haberlerin %10'undan azına sahip.",
+      "blindspotSide": "{{pole}} taraftan az haber var",
+      "blindspotBoth": "Haberler yalnızca merkezden",
+      "placement": "{{source}}, {{country}}, {{language}}: {{negative}} (-1) ile {{positive}} (+1) arasındaki ölçekte {{value}}",
+      "unscored_one": "{{count}} haber bu eksende henüz puanlanmadı.",
+      "unscored_other": "{{count}} haber bu eksende henüz puanlanmadı.",
+      "noAxes": "Kaynakları karşılaştırmak için Ayarlar'dan en az bir eksen seçin.",
+      "uncalibratedNote": "İçi boş noktalar kalibre edilmemiş puanlardır: o ülke ve dil için henüz doğrulanmamış kaba tahminler."
+    }
   },
   "score": {
     "title": "Metin puanla",
