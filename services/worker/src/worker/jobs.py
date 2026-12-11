@@ -25,10 +25,11 @@ from worker.embed import MODEL_VERSION, BgeM3Embedder, Embedder, EmbedResult, em
 from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.gemini_scorer import build_gemini_scorer
-from worker.llm_scorer import MemoryCache, build_llm_scorer
+from worker.llm_scorer import MemoryCache, ResponseCache, build_llm_scorer
 from worker.merge import merge_events
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
+from worker.response_cache import RedisCache, RedisLike
 from worker.score_step import score_pending
 from worker.scoring import DummyScorer, ScorerRegistry
 from worker.store import (
@@ -180,22 +181,27 @@ async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:
     return asdict(result)
 
 
-def build_scorers(settings: Settings, ledger: SpendLedger | None = None) -> ScorerRegistry:
+def build_scorers(
+    settings: Settings, ledger: SpendLedger | None = None, redis: RedisLike | None = None
+) -> ScorerRegistry:
     """Text scorers to run: the dummy scorer when SCORER=dummy, else the Claude rubric
     scorer when ANTHROPIC_API_KEY is set and the Gemini one when GEMINI_API_KEY is set.
-    Both share one LLM_DAILY_BUDGET_USD cap when set (spend kept in `ledger`)."""
+    Both share one LLM_DAILY_BUDGET_USD cap when set (spend kept in `ledger`) and one
+    response cache: on `redis` when given, so answers survive a restart, else in memory."""
     registry = ScorerRegistry()
     if settings.scorer == "dummy":
         log.warning("SCORER=dummy; articles get placeholder scores, not real bias measures")
         registry.enable(DummyScorer())
         return registry
     budget = daily_budget(settings, ledger or MemorySpendLedger())
+    # Keys start with the scorer version, so both families can share one cache.
+    cache: ResponseCache = RedisCache(redis) if redis is not None else MemoryCache()
     if settings.anthropic_api_key:
-        registry.enable(build_llm_scorer(settings, cache=MemoryCache(), budget=budget))
+        registry.enable(build_llm_scorer(settings, cache=cache, budget=budget))
     else:
         log.warning("ANTHROPIC_API_KEY not set; no Claude rubric scorer")
     if settings.gemini_api_key:
-        registry.enable(build_gemini_scorer(settings, cache=MemoryCache(), budget=budget))
+        registry.enable(build_gemini_scorer(settings, cache=cache, budget=budget))
     if not (settings.anthropic_api_key or settings.gemini_api_key):
         log.warning("no LLM API key set; scoring with the source prior only")
     return registry
@@ -241,8 +247,8 @@ async def startup(ctx: dict[str, Any]) -> None:
         ctx["embedder"] = BgeM3Embedder()
     else:
         log.warning("sentence-transformers missing (uv group `embed`); articles stay unembedded")
-    # One registry for the life of the worker keeps the LLM response cache warm.
-    ctx["scorers"] = build_scorers(settings, PostgresSpendLedger(pool))
+    # LLM answers are cached in arq's Redis, so a restart does not pay for them again.
+    ctx["scorers"] = build_scorers(settings, PostgresSpendLedger(pool), ctx["redis"])
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:

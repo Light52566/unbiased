@@ -100,7 +100,9 @@ LLM rubric scorer (`worker.llm_scorer`): `build_llm_scorer()` scores with `LLM_M
 `claude-haiku-5-5`, at low effort) using the axis rubric in `docs/rubrics/` and the country's anchors. The
 model answers in structured JSON with verbatim quotes; quotes not found in the text are dropped.
 Its `version` hashes the model, every rubric and every anchors file, so any change gives a new
-`scorer_version`. Responses are cached by input hash + version; each call logs tokens and cost
+`scorer_version`. Responses are cached by input hash + version (in the jobs worker on Redis
+for 3 days, `worker.response_cache`, so a restart does not pay for them again; if Redis is
+down the API is called instead); each call logs tokens and cost
 (`LLM_*_USD_PER_MTOK`), and a country without an anchors file logs a warning once. Results are
 uncalibrated. Unit tests use a fake client (`tests/fake_llm.py`); the live test needs
 `ANTHROPIC_API_KEY` and runs with `uv run pytest -m llm`.
