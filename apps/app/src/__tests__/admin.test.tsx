@@ -1,0 +1,196 @@
+import type { AdminSource, AdminStats } from '@unbiased/shared';
+import { CLIENT_ID_HEADER } from '@unbiased/shared';
+import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+
+import { writeAdminToken } from '@/admin/api';
+import { apiBaseUrl } from '@/api/client';
+import { randomId, withClientId } from '@/api/clientId';
+import AdminScreen from '@/app/admin';
+import RootLayout from '@/app/_layout';
+import { resources } from '@/i18n';
+
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageCode: 'en', languageTag: 'en-US', regionCode: 'US' }],
+}));
+
+const routes = { _layout: RootLayout, admin: AdminScreen };
+const en = resources.en.admin;
+const TOKEN = 'owner-token-0123456789abcdef';
+
+function stats(enabled = true, budget: number | null = 1): AdminStats {
+  return {
+    period: 'week',
+    from: '2026-12-05',
+    to: '2026-12-11',
+    bucket: 'day',
+    llm: {
+      enabled,
+      state: enabled ? 'active' : 'off',
+      dailyBudgetUsd: budget,
+      budgetSource: 'env',
+      envBudgetUsd: 1,
+      geminiBudgetShare: 0.5,
+      todaySpentUsd: 0.42,
+      lastCallAt: '2026-12-11T09:55:00.000Z',
+      providers: { anthropic: true, gemini: false },
+    },
+    totals: {
+      costUsd: 3.5,
+      calls: 1200,
+      inputTokens: 900000,
+      outputTokens: 120000,
+      articlesFetched: 640,
+      articlesScored: 512,
+      articlesLlmScored: 500,
+      activeUsers: 37,
+    },
+    models: [
+      {
+        model: 'claude-haiku-5-5',
+        calls: 1200,
+        inputTokens: 900000,
+        outputTokens: 120000,
+        costUsd: 3.5,
+      },
+    ],
+    series: ['2026-12-10', '2026-12-11'].map((start, i) => ({
+      start,
+      costUsd: i + 1,
+      inputTokens: 10,
+      outputTokens: 2,
+      articlesScored: 5,
+      activeUsers: 3,
+    })),
+  };
+}
+
+const haber: AdminSource = {
+  id: '6f1c2a0e-1b7d-4c3a-9a51-2f0c8d6e7b11',
+  name: 'Örnek Haber',
+  url: 'https://haber.example.com.tr/',
+  country: 'TR',
+  language: 'tr',
+  hasFeed: true,
+  active: true,
+  isCurated: true,
+  articlesLast7Days: 14,
+  lastFetchedAt: null,
+};
+
+const respond = (body: unknown, status = 200) =>
+  ({ ok: status < 400, status, json: async () => body }) as Response;
+
+function mockAdminApi({ status = 200 } = {}) {
+  let current = stats();
+  let source = haber;
+  const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+    if (status !== 200) return respond({ error: 'unauthorized' }, status);
+    if (url.startsWith(`${apiBaseUrl}/admin/llm-control`)) {
+      const body = JSON.parse(String(init?.body)) as { enabled?: boolean };
+      current = stats(body.enabled ?? current.llm.enabled);
+      return respond(current);
+    }
+    if (url.startsWith(`${apiBaseUrl}/admin/stats`)) return respond(current);
+    if (url.startsWith(`${apiBaseUrl}/admin/sources/active`)) {
+      source = {
+        ...source,
+        active: (JSON.parse(String(init?.body)) as { active: boolean }).active,
+      };
+      return respond({ updated: 1 });
+    }
+    if (url.startsWith(`${apiBaseUrl}/admin/sources`)) return respond({ sources: [source] });
+    return respond({}, 404);
+  });
+  global.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
+}
+
+afterEach(() => writeAdminToken(null));
+
+describe('Admin dashboard', () => {
+  it('asks for the token and sends it as a bearer token', async () => {
+    const fetchMock = mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await fireEvent.changeText(screen.getByLabelText(en.tokenLabel), TOKEN);
+    await fireEvent.press(screen.getByText(en.signIn));
+
+    expect(await screen.findByText('37')).toBeTruthy();
+    const [, init] = fetchMock.mock.calls.find(([u]) => u.includes('/admin/stats'))!;
+    expect(fetchMock.mock.calls.map(([u]) => u)).toContain(`${apiBaseUrl}/admin/stats?period=week`);
+    expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
+    expect(screen.getByText('$3.5000')).toBeTruthy();
+    expect(screen.getByText(/Claude key: set · Gemini key: missing/)).toBeTruthy();
+  });
+
+  it('switches LLM scoring off and changes the period', async () => {
+    writeAdminToken(TOKEN);
+    const fetchMock = mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText('37');
+
+    await fireEvent(screen.getByRole('switch', { name: en.llm.switch }), 'valueChange', false);
+    const post = fetchMock.mock.calls.find(([u]) => u.endsWith('/admin/llm-control'));
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ enabled: false });
+    expect(await screen.findByText(`${en.llm.scoring}: ${en.llm.state.off}`)).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('radio', { name: en.period.year }));
+    await screen.findByText('37');
+    expect(fetchMock.mock.calls.some(([u]) => u.endsWith('/admin/stats?period=year'))).toBe(true);
+  });
+
+  it('saves a new daily budget', async () => {
+    writeAdminToken(TOKEN);
+    const fetchMock = mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText('37');
+
+    await fireEvent.changeText(screen.getByLabelText(en.llm.budgetLabel), '2,5');
+    await fireEvent.press(screen.getByText(en.llm.save));
+    const post = fetchMock.mock.calls.find(([u]) => u.endsWith('/admin/llm-control'));
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ dailyBudgetUsd: 2.5 });
+  });
+
+  it('switches a news source off', async () => {
+    writeAdminToken(TOKEN);
+    const fetchMock = mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    const name = en.sources.switch.replace('{{name}}', haber.name);
+    await screen.findByText(haber.name);
+
+    await fireEvent(screen.getByRole('switch', { name }), 'valueChange', false);
+    const post = fetchMock.mock.calls.find(([u]) => u.endsWith('/admin/sources/active'));
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ ids: [haber.id], active: false });
+    expect(await screen.findByText(/0 of 1 are on/)).toBeTruthy();
+    expect(screen.getByRole('switch', { name }).props.value).toBe(false);
+  });
+
+  it('forgets a wrong token and asks again', async () => {
+    writeAdminToken('wrong-token');
+    mockAdminApi({ status: 401 });
+    await renderRouter(routes, { initialUrl: '/admin' });
+    expect(await screen.findByText(en.wrongToken)).toBeTruthy();
+    expect(screen.getByLabelText(en.tokenLabel)).toBeTruthy();
+  });
+});
+
+describe('Install id', () => {
+  it('is a random v4 uuid', () => {
+    const a = randomId();
+    expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(randomId()).not.toBe(a);
+  });
+
+  it('goes only on feed requests, with the same id each time', async () => {
+    const inner = jest.fn(async () => respond({}));
+    const wrapped = withClientId(() => inner as unknown as typeof fetch);
+    await wrapped(`${apiBaseUrl}/feed?limit=20`, { headers: { accept: 'application/json' } });
+    await wrapped(`${apiBaseUrl}/feed?limit=20&cursor=x`);
+    await wrapped(`${apiBaseUrl}/axes`);
+    const headers = (inner.mock.calls as unknown as [string, RequestInit?][]).map(([, init]) =>
+      new Headers(init?.headers).get(CLIENT_ID_HEADER),
+    );
+    expect(headers[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(headers[1]).toBe(headers[0]);
+    expect(headers[2]).toBeNull();
+  });
+});

@@ -216,5 +216,88 @@
     "delete": "Delete",
     "deleteNamed": "Delete {{name}}",
     "followsSourceChoice": "Follows your current source choice"
+  },
+  "admin": {
+    "title": "Admin dashboard",
+    "tokenIntro": "Enter the admin token (ADMIN_TOKEN on the server) to open the dashboard.",
+    "tokenLabel": "Admin token",
+    "signIn": "Open dashboard",
+    "signOut": "Sign out of the dashboard",
+    "wrongToken": "That token is not right. Try again.",
+    "off": "The admin dashboard is off on this server. Set ADMIN_TOKEN to turn it on.",
+    "loading": "Loading…",
+    "error": "Couldn't load the dashboard. Check your connection and try again.",
+    "saveFailed": "Couldn't save the change. Try again.",
+    "period": {
+      "day": "Today",
+      "week": "7 days",
+      "month": "30 days",
+      "year": "12 months",
+      "all": "All time"
+    },
+    "bucket": {
+      "day": "day",
+      "month": "month"
+    },
+    "llm": {
+      "title": "LLM scoring",
+      "scoring": "Status",
+      "switch": "LLM scoring on",
+      "state": {
+        "off": "Off",
+        "no_key": "No API key",
+        "budget_reached": "Paused, today's budget is spent",
+        "active": "Running",
+        "idle": "On, idle"
+      },
+      "today": "Spent today (UTC): {{spent}} of {{budget}}",
+      "noCap": "no cap",
+      "providers": "Claude key: {{anthropic}} · Gemini key: {{gemini}}",
+      "keySet": "set",
+      "keyMissing": "missing",
+      "lastCall": "Last LLM call: {{at}}",
+      "budgetLabel": "Daily budget (USD, resets 00:00 UTC)",
+      "budgetSource": {
+        "dashboard": "Set here. The .env value is {{env}}. Gemini may use {{share}}% of it.",
+        "env": "From .env. Gemini may use {{share}}% of it.",
+        "none": "No budget set: spending is not capped."
+      },
+      "save": "Save budget",
+      "useEnv": "Use the .env value"
+    },
+    "totals": {
+      "cost": "LLM cost",
+      "calls": "LLM calls",
+      "inputTokens": "Input tokens",
+      "outputTokens": "Output tokens",
+      "articlesFetched": "Articles fetched",
+      "articlesScored": "Articles scored",
+      "articlesLlmScored": "Scored by an LLM",
+      "activeUsers": "Active users"
+    },
+    "metric": {
+      "cost": "Cost",
+      "tokens": "Tokens",
+      "articles": "Articles",
+      "users": "Users"
+    },
+    "chart": {
+      "cost": "LLM cost per {{bucket}}",
+      "tokens": "Tokens per {{bucket}}",
+      "articles": "Articles scored per {{bucket}}",
+      "users": "Active users per {{bucket}}"
+    },
+    "models": "Usage by model",
+    "modelRow": "{{model}}: {{calls}} calls, {{input}} in, {{output}} out, {{cost}}",
+    "sources": {
+      "title": "News sources",
+      "intro": "The worker fetches only sources that are on. {{active}} of {{total}} are on. Turning one off keeps its old articles.",
+      "search": "Search by name, country or language",
+      "allOn": "Turn on {{count}}",
+      "allOff": "Turn off {{count}}",
+      "row": "{{country}} · {{language}} · {{count}} articles in 7 days",
+      "noFeed": "no feed",
+      "switch": "Fetch {{name}}"
+    }
   }
 }
