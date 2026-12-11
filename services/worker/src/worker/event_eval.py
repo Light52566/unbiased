@@ -82,6 +82,8 @@ class MemoryEventStore:
     events: dict[str, _Event] = field(default_factory=dict)
     #: article id -> (event id, similarity)
     members: dict[str, tuple[str, float]] = field(default_factory=dict)
+    #: absorbed event id -> final surviving event id (`event_redirects`)
+    redirects: dict[str, str] = field(default_factory=dict)
 
     def add(
         self,
@@ -159,6 +161,10 @@ class MemoryEventStore:
             keep.first, keep.last = min(keep.first, e.first), max(keep.last, e.last)
             del self.events[id_]
         absorbed = {id_ for id_, _ in gone}
+        for from_, to in self.redirects.items():
+            if to in absorbed:
+                self.redirects[from_] = merge.keep
+        self.redirects.update(dict.fromkeys(absorbed, merge.keep))
         for article_id, (event_id, similarity) in list(self.members.items()):
             if event_id in absorbed:
                 self.members[article_id] = (merge.keep, similarity)

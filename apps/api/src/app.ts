@@ -200,6 +200,17 @@ const eventRoute = createRoute({
       description: 'The event',
       content: { 'application/json': { schema: EventDetailSchema } },
     },
+    301: {
+      description:
+        'The event was merged into another; `Location` points to the surviving event, ' +
+        'with the same query',
+      headers: z.object({
+        Location: z.string().openapi({
+          description: 'Relative URL of the surviving event',
+          example: '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c?limit=50',
+        }),
+      }),
+    },
     400: {
       description: 'The id is not a uuid, or the limit or cursor is invalid',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -380,6 +391,10 @@ export function createApp(deps: AppDeps) {
     const event = await deps.getEvent(id, { limit, cursor });
     if (!event) {
       return c.json({ error: 'not_found' as const, message: 'No event has this id' }, 404);
+    }
+    if ('movedTo' in event) {
+      // Relative to /events/{id}, so it holds behind any path prefix; paging params carry over.
+      return c.redirect(`${event.movedTo}${new URL(c.req.url).search}`, 301);
     }
     return c.json(event, 200);
   });

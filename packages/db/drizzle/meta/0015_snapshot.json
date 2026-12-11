@@ -1,5 +1,5 @@
 {
-  "id": "78c1b5e2-63c9-4e3c-a120-3b58f8169124",
+  "id": "3de8fa28-38e6-4f9c-a5f8-85060f192065",
   "prevId": "214405cc-0657-45af-b0e6-5e9aac63b435",
   "version": "7",
   "dialect": "postgresql",
@@ -579,36 +579,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.client_activity": {
-      "name": "client_activity",
-      "schema": "",
-      "columns": {
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_hash": {
-          "name": "client_hash",
-          "type": "char(64)",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "client_activity_pkey": {
-          "name": "client_activity_pkey",
-          "columns": ["day", "client_hash"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.event_articles": {
       "name": "event_articles",
       "schema": "",
@@ -685,6 +655,69 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.event_redirects": {
+      "name": "event_redirects",
+      "schema": "",
+      "columns": {
+        "from_event_id": {
+          "name": "from_event_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "to_event_id": {
+          "name": "to_event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "merged_at": {
+          "name": "merged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "event_redirects_to_idx": {
+          "name": "event_redirects_to_idx",
+          "columns": [
+            {
+              "expression": "to_event_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "event_redirects_to_event_id_events_id_fk": {
+          "name": "event_redirects_to_event_id_events_id_fk",
+          "tableFrom": "event_redirects",
+          "tableTo": "events",
+          "columnsFrom": ["to_event_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "event_redirects_not_self_check": {
+          "name": "event_redirects_not_self_check",
+          "value": "\"event_redirects\".\"from_event_id\" <> \"event_redirects\".\"to_event_id\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.events": {
@@ -767,55 +800,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.llm_control": {
-      "name": "llm_control",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "default": 1
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "daily_budget_usd": {
-          "name": "daily_budget_usd",
-          "type": "numeric(12, 6)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "llm_control_single_row": {
-          "name": "llm_control_single_row",
-          "value": "\"llm_control\".\"id\" = 1"
-        },
-        "llm_control_budget_check": {
-          "name": "llm_control_budget_check",
-          "value": "\"llm_control\".\"daily_budget_usd\" IS NULL OR \"llm_control\".\"daily_budget_usd\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.llm_spend": {
       "name": "llm_spend",
       "schema": "",
@@ -852,71 +836,6 @@
           "value": "\"llm_spend\".\"usd\" >= 0"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.llm_usage": {
-      "name": "llm_usage",
-      "schema": "",
-      "columns": {
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "calls": {
-          "name": "calls",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "input_tokens": {
-          "name": "input_tokens",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "output_tokens": {
-          "name": "output_tokens",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "usd": {
-          "name": "usd",
-          "type": "numeric(12, 6)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'0'"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "llm_usage_pkey": {
-          "name": "llm_usage_pkey",
-          "columns": ["day", "model"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.raw_items": {
@@ -1301,13 +1220,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "active": {
-          "name": "active",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         },
         "created_at": {
           "name": "created_at",

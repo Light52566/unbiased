@@ -227,7 +227,7 @@ def test_build_scorers_enables_both_families_under_one_budget() -> None:
         claude, gemini = registry.enabled(axis)
         assert claude.version.startswith("llm-rubric@")
         assert gemini.version.startswith(f"{BASE_VERSION}+")
-        # One ledger; Gemini's cap is its share of it (#521).
+        # One ledger; Gemini's cap is its share of it (#523).
         assert claude._budget.ledger is gemini._budget.ledger  # type: ignore[attr-defined]
 
 
@@ -298,7 +298,7 @@ async def test_no_blend_when_every_text_scorer_fails() -> None:
 
 
 async def test_gemini_stops_at_its_budget_share_and_claude_blends_stand() -> None:
-    """#521: Gemini may use only GEMINI_BUDGET_SHARE of the cap; Claude keeps the rest."""
+    """#523: Gemini may use only GEMINI_BUDGET_SHARE of the cap; Claude keeps the rest."""
     from worker.budget import secondary_budget
 
     ledger = MemorySpendLedger()

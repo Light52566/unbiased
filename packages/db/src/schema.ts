@@ -315,6 +315,27 @@ export const eventArticles = pgTable(
 );
 
 /**
+ * Where events deleted by the worker's nightly merge went, so links to them keep working.
+ * Chains are collapsed when written: `to_event_id` is always the final, surviving event,
+ * so one lookup resolves any absorbed id. The row goes when the surviving event does.
+ */
+export const eventRedirects = pgTable(
+  'event_redirects',
+  {
+    /** The absorbed (deleted) event; no foreign key, since that row is gone. */
+    fromEventId: uuid('from_event_id').primaryKey(),
+    toEventId: uuid('to_event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    mergedAt: timestamp('merged_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('event_redirects_to_idx').on(t.toEventId),
+    check('event_redirects_not_self_check', sql`${t.fromEventId} <> ${t.toEventId}`),
+  ],
+);
+
+/**
  * Topics readers can filter on. The id is a language-neutral slug (TopicIdSchema in
  * @unbiased/shared); `name` holds the label per UI locale. See docs/decisions/0002-topics.md.
  */

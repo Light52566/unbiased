@@ -132,6 +132,14 @@ class Backend(Protocol):
         """Member keys -> (article_count, first_seen_at, last_seen_at, centroid)."""
         ...
 
+    async def event_of(self, key: str) -> str:
+        """Id of the event the article `key` belongs to."""
+        ...
+
+    async def redirects(self) -> dict[str, str]:
+        """Absorbed event id -> surviving event id."""
+        ...
+
 
 class MemoryBackend:
     def __init__(self) -> None:
@@ -150,6 +158,12 @@ class MemoryBackend:
             frozenset(members[id_]): (e.count, e.first, e.last, e.centroid)
             for id_, e in self.store.events.items()
         }
+
+    async def event_of(self, key: str) -> str:
+        return self.store.event_of(ids[key])
+
+    async def redirects(self) -> dict[str, str]:
+        return dict(self.store.redirects)
 
 
 class PostgresBackend:
@@ -184,6 +198,22 @@ class PostgresBackend:
         return {
             frozenset(keys[a] for a in m): (n, f, la, _parse_vector(c)) for m, n, f, la, c in rows
         }
+
+    async def event_of(self, key: str) -> str:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT event_id::text FROM event_articles WHERE article_id = %s", (ids[key],)
+            )
+            row = await cur.fetchone()
+        assert row is not None
+        return str(row[0])
+
+    async def redirects(self) -> dict[str, str]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT from_event_id::text, to_event_id::text FROM event_redirects"
+            )
+            return dict(await cur.fetchall())
 
 
 @pytest.fixture
@@ -236,6 +266,7 @@ async def test_events_in_different_languages_about_one_happening_are_merged(
     # Strict enough that the Turkish story (0.80 to the en+de centroid) opens its own.
     await cluster(backend, threshold=0.82)
     hike = frozenset({"en_rates", "de_rates", "tr_rates"})
+    split_off, kept = await backend.event_of("tr_rates"), await backend.event_of("en_rates")
     assert set(await backend.snapshot()) == {
         frozenset({"en_rates", "de_rates"}),
         frozenset({"tr_rates"}),
@@ -250,9 +281,28 @@ async def test_events_in_different_languages_about_one_happening_are_merged(
     assert (count, first, last) == (3, T0, T0 + timedelta(hours=3))
     mean = weighted_centroid((STORIES[k]["vector"], 1) for k in sorted(hike))
     assert _close(centroid, mean)
+    # The absorbed event's id now leads to the surviving one.
+    assert await backend.redirects() == {split_off: kept}
     # A second run finds nothing left to merge.
     assert await merge(backend) == MergeResult(events=2, merged=0)
     assert await backend.snapshot() == events
+    assert await backend.redirects() == {split_off: kept}
+
+
+async def test_chains_of_merges_redirect_to_the_final_event(backend: Backend) -> None:
+    stories = ["en_quake", "en_metro", "en_ecb", "tr_metro"]
+    for hours, key in enumerate(stories):
+        await backend.add(key, hours)
+    await cluster(backend, threshold=0.999)  # every article opens its own event
+    a, b, c, d = [await backend.event_of(key) for key in stories]
+    store = backend.merge_store
+
+    assert await store.merge(Merge(b, (a,))) == 1
+    assert await backend.redirects() == {a: b}
+    # b is absorbed in turn, along with d: a now skips b and goes straight to c.
+    assert await store.merge(Merge(c, (b, d))) == 2
+    assert await backend.redirects() == {a: c, b: c, d: c}
+    assert len(await backend.snapshot()) == 1
 
 
 async def test_only_open_events_of_the_same_model_are_merged(backend: Backend) -> None:
