@@ -13,6 +13,7 @@ import {
   makeListEvents,
   type EventPage,
 } from '../src/events.js';
+import { AXIS_IDS } from '@unbiased/shared';
 
 const url = process.env.DATABASE_URL;
 
@@ -47,6 +48,14 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
       listEvents: makeListEvents(sql),
       getEvent: makeGetEvent(sql),
     });
+    // Scores reference bias_axes, which the test database may not have seeded yet.
+    for (const id of AXIS_IDS) {
+      const text = sql.json({ en: id, tr: id });
+      await sql`
+        insert into bias_axes (id, name, description, negative_pole, positive_pole)
+        values (${id}, ${text}, ${text}, ${text}, ${text})
+        on conflict (id) do nothing`;
+    }
     const [source] = await sql<{ id: string }[]>`
       insert into sources (name, url, country, language)
       values ('Events test', ${`https://events-test.example/${run}`}, 'TR', 'tr') returning id`;
