@@ -125,5 +125,36 @@ describe('GET /articles/{id}', () => {
     const responses = Object.keys(doc.paths['/articles/{id}']?.get?.responses ?? {});
     expect(responses.sort()).toEqual(['200', '400', '404', '503']);
     expect(JSON.stringify(doc.components.schemas.ArticleDetail)).toContain('"evidence"');
+    expect(JSON.stringify(doc.components.schemas.ArticleDetail)).toContain(
+      '"disagreement":{"type":["number","null"]',
+    );
+  });
+
+  it('returns each score with its judge disagreement, or null with one judge', async () => {
+    const base = {
+      confidence: 0.8,
+      low: 0,
+      high: 0.5,
+      scorerVersion: 'blend@1.0.0+abc',
+      calibrated: false,
+      evidence: [],
+      relative: { event: null, feed: null, outlet: null },
+    };
+    const scored: ArticleDetail = {
+      ...article,
+      scores: [
+        { ...base, axis: 'economic', score: 0.25, disagreement: 0.4 },
+        { ...base, axis: 'social', score: -0.1, disagreement: null },
+      ],
+    };
+    const app = createApp({
+      version: 'test',
+      checkDb: async () => 'ok',
+      getArticle: async () => scored,
+    });
+    const res = await app.request(`/articles/${ID}`);
+    expect(res.status).toBe(200);
+    const { scores } = ArticleDetailSchema.parse(await res.json());
+    expect(scores.map((s) => s.disagreement)).toEqual([0.4, null]);
   });
 });
