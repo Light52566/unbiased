@@ -447,7 +447,13 @@ export function createApp(deps: AppDeps) {
 
   app.openapi(eventRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const { limit, cursor: rawCursor } = c.req.valid('query');
+    const { languages: rawLanguages, limit, cursor: rawCursor } = c.req.valid('query');
+    // Validated like the feed's languages filter; here it only picks the fallback title.
+    const filter = filterFromSearchParams({ languages: rawLanguages }, []);
+    if (!filter.success) {
+      return c.json(invalidRequest('Invalid filter', filter.error.issues), 400);
+    }
+    const { languages } = filter.data;
     const cursor = rawCursor === undefined ? undefined : decodeCursor(rawCursor);
     if (rawCursor !== undefined && !cursor) {
       return c.json(
@@ -460,7 +466,7 @@ export function createApp(deps: AppDeps) {
     if (!deps.getEvent) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
-    const event = await deps.getEvent(id, { limit, cursor });
+    const event = await deps.getEvent(id, { languages, limit, cursor });
     if (!event) {
       return c.json({ error: 'not_found' as const, message: 'No event has this id' }, 404);
     }
