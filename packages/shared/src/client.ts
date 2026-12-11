@@ -5,7 +5,9 @@ import { AxisListSchema, type Axis } from './axis.ts';
 import {
   EventDetailSchema,
   EventPageSchema,
+  eventArticlesSearchParams,
   eventSearchParams,
+  type EventArticlesRequest,
   type EventDetail,
   type EventPage,
   type EventPageRequest,
@@ -80,10 +82,14 @@ export interface ApiClient {
   /** Recent events, most recently seen first, to pick which events the feed shows. */
   getEvents(request?: EventPageRequest & { signal?: AbortSignal }): Promise<EventPage>;
   /**
-   * One event with its member articles (each with its outlet and global scores) and the
-   * coverage spread per axis. A missing event throws ApiError with status 404.
+   * One event with a page of its member articles (each with its outlet and global scores) and
+   * the coverage spread per axis over every member. Pass `nextCursor` as `cursor` for the next
+   * page. A missing event throws ApiError with status 404.
    */
-  getEvent(id: string, options?: { signal?: AbortSignal }): Promise<EventDetail>;
+  getEvent(
+    id: string,
+    options?: EventArticlesRequest & { signal?: AbortSignal },
+  ): Promise<EventDetail>;
   /** Every bias axis with localized names, descriptions and pole labels. */
   getAxes(options?: { signal?: AbortSignal }): Promise<Axis[]>;
   /**
@@ -196,9 +202,11 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
       return parse(EventPageSchema, body, '/events');
     },
 
-    async getEvent(id, { signal } = {}) {
+    async getEvent(id, { signal, ...request } = {}) {
       const path = `/events/${encodeURIComponent(id)}`;
-      return parse(EventDetailSchema, await requestJson(path, { signal }), path);
+      const query = eventArticlesSearchParams(request).toString();
+      const body = await requestJson(query ? `${path}?${query}` : path, { signal });
+      return parse(EventDetailSchema, body, path);
     },
 
     async getAxes({ signal } = {}) {

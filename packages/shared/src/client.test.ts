@@ -235,6 +235,7 @@ describe('createApiClient().getEvent', () => {
     firstSeenAt: '2026-12-07T09:00:00.000Z',
     lastSeenAt: '2026-12-08T09:00:00.000Z',
     articles: PAGE.items,
+    nextCursor: null,
     spread: [
       {
         axis: 'government_alignment',
@@ -253,6 +254,14 @@ describe('createApiClient().getEvent', () => {
     assert.deepEqual(await client.getEvent(EVENT.id), EVENT);
     assert.deepEqual(urls, [`https://example.org/api/events/${EVENT.id}`]);
     assert.deepEqual(eventQueryKey(EVENT.id), ['event', EVENT.id]);
+  });
+
+  test('sends the article limit and cursor', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(EVENT));
+    const client = createApiClient({ baseUrl: 'https://example.org/api', fetch: fetchFn });
+
+    await client.getEvent(EVENT.id, { limit: 10, cursor: 'abc' });
+    assert.deepEqual(urls, [`https://example.org/api/events/${EVENT.id}?limit=10&cursor=abc`]);
   });
 
   test('throws ApiError with status 404 for a missing event', async () => {

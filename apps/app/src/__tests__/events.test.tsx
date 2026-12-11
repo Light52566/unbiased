@@ -60,6 +60,7 @@ const DETAIL: EventDetail = {
   firstSeenAt: '2026-12-07T09:00:00.000Z',
   lastSeenAt: '2026-12-08T09:00:00.000Z',
   articles: ARTICLES,
+  nextCursor: null,
   spread: [
     { axis: 'economic', scoredCount: 0, shares: [0, 0, 0, 0, 0], blindspot: null },
     { axis: 'social', scoredCount: 0, shares: [0, 0, 0, 0, 0], blindspot: null },

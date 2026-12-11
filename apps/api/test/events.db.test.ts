@@ -149,6 +149,33 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     expect(event.blindspot).toBe(false);
   });
 
+  it('pages member articles while spread covers every member', async () => {
+    // Runs after the test above, so the rates event has three scored articles. Same
+    // published_at: paging falls back to id order, so ties are neither skipped nor repeated.
+    const detail = async (query: string) => {
+      const res = await app.request(`/events/${eventIds[titles.rates]}?${query}`);
+      expect(res.status).toBe(200);
+      return EventDetailSchema.parse(await res.json());
+    };
+    const all = await detail('limit=100');
+    expect(all.nextCursor).toBeNull();
+
+    const first = await detail('limit=2');
+    expect(first.articles.map((a) => a.id)).toEqual(all.articles.slice(0, 2).map((a) => a.id));
+    expect(first.nextCursor).not.toBeNull();
+    const second = await detail(`limit=2&cursor=${first.nextCursor}`);
+    expect(second.articles.map((a) => a.id)).toEqual(all.articles.slice(2).map((a) => a.id));
+    expect(second.nextCursor).toBeNull();
+
+    // Spread, blindspot and count describe the whole event on every page.
+    for (const page of [first, second]) {
+      expect(page.articleCount).toBe(3);
+      expect(page.spread).toEqual(all.spread);
+      expect(page.blindspot).toBe(all.blindspot);
+    }
+    expect(second.spread.find((s) => s.axis === 'economic')?.scoredCount).toBe(3);
+  });
+
   it('answers 404 for an unknown event', async () => {
     const res = await app.request(`/events/${crypto.randomUUID()}`);
     expect(res.status).toBe(404);

@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import {
+  AXIS_IDS,
   EventAxisSpreadSchema as SharedEventAxisSpreadSchema,
   EventDetailSchema as SharedEventDetailSchema,
   EventSummarySchema as SharedEventSummarySchema,
@@ -7,6 +8,7 @@ import {
   type EventPage,
 } from '@unbiased/shared';
 
+import { globalScore } from './blend.js';
 import type { Sql } from './db.js';
 import {
   encodeCursor,
@@ -105,8 +107,19 @@ export function makeListEvents(sql: Sql): ListEvents {
 
 export type { EventDetail };
 
-/** Reads one event with its member articles and spread; undefined when no event has this id. */
-export type GetEvent = (id: string) => Promise<EventDetail | undefined>;
+export const EVENT_ARTICLES_DEFAULT_LIMIT = 50;
+
+export interface EventArticlesQuery {
+  limit: number;
+  /** Position after the last article of a page, as on GET /feed. */
+  cursor?: FeedCursor;
+}
+
+/**
+ * Reads one event with a page of its member articles and the spread over all of them;
+ * undefined when no event has this id.
+ */
+export type GetEvent = (id: string, query: EventArticlesQuery) => Promise<EventDetail | undefined>;
 
 export const EventParamsSchema = z.object({
   id: z.uuid().openapi({
@@ -115,10 +128,19 @@ export const EventParamsSchema = z.object({
   }),
 });
 
+/** Paging for the member articles: same limit/cursor params as GET /feed, larger default. */
+export const EventArticlesQuerySchema = FeedQuerySchema.pick({ limit: true, cursor: true }).extend({
+  limit: FeedQuerySchema.shape.limit.default(EVENT_ARTICLES_DEFAULT_LIMIT),
+});
+
 export const EventAxisSpreadSchema = SharedEventAxisSpreadSchema.openapi('EventAxisSpread');
 
 export const EventDetailSchema = SharedEventDetailSchema.extend({
   articles: z.array(FeedItemSchema),
+  nextCursor: z
+    .string()
+    .nullable()
+    .openapi({ description: 'Pass as `cursor` for the next page of `articles`; null on the last' }),
   spread: z.array(EventAxisSpreadSchema),
 }).openapi('EventDetail');
 
@@ -129,41 +151,77 @@ interface EventHeadRow {
   last_seen_at: Date;
 }
 
+interface EventArticleRow extends ArticleSourceRow {
+  cursor_at: string;
+}
+
 /**
- * Event lookup backed by Postgres: every member article (newest first) with its outlet and
- * latest global score per axis, and the coverage spread computed from those scores.
+ * Event lookup backed by Postgres: one page of member articles (newest first, keyset paging
+ * on (published_at, id)) with their outlet and latest global score per axis, and the coverage
+ * spread over every member article, whatever the page.
  */
 export function makeGetEvent(sql: Sql): GetEvent {
-  return async (id) => {
+  return async (id, { limit, cursor }) => {
     const [event] = await sql<EventHeadRow[]>`
       select id, title, first_seen_at, last_seen_at from events where id = ${id}::uuid
     `;
     if (!event) return undefined;
-    const rows = await sql<ArticleSourceRow[]>`
+    const memberIds = (
+      await sql<{ article_id: string }[]>`
+        select article_id from event_articles where event_id = ${id}::uuid
+      `
+    ).map((row) => row.article_id);
+    // Latest blends of every member: the spread covers the whole event, not this page.
+    const blends = memberIds.length > 0 ? await readPageBlends(sql, memberIds) : [];
+    const after = cursor
+      ? sql`and (a.published_at, a.id) < (${cursor.publishedAt}::timestamptz, ${cursor.id}::uuid)`
+      : sql``;
+    // One extra row tells us whether another page exists.
+    const rows = await sql<EventArticleRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
-        s.name as source_name, s.url as source_url
+        s.name as source_name, s.url as source_url,
+        to_char(a.published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from event_articles ea
       join articles a on a.id = ea.article_id
       join sources s on s.id = a.source_id
-      where ea.event_id = ${id}::uuid
+      where ea.event_id = ${id}::uuid ${after}
       order by a.published_at desc, a.id desc
+      limit ${limit + 1}
     `;
-    const blends =
-      rows.length > 0
-        ? await readPageBlends(
-            sql,
-            rows.map((row) => row.id),
-          )
-        : [];
-    const articles = rows.map((row) => toFeedItem(row, blends));
-    const spread = coverageSpread(articles);
+    const page = rows.slice(0, limit);
+    const last = page.at(-1);
+    // Grouped by article so large events are not scanned once per member.
+    const byArticle = new Map<string, (typeof blends)[number][]>();
+    for (const blend of blends) {
+      const own = byArticle.get(blend.article_id);
+      if (own) own.push(blend);
+      else byArticle.set(blend.article_id, [blend]);
+    }
+    const blendsOf = (articleId: string) => byArticle.get(articleId) ?? [];
+    const spread = coverageSpread(
+      memberIds.map((articleId) => {
+        const own = blendsOf(articleId);
+        return {
+          scores: AXIS_IDS.map((axis) =>
+            globalScore(
+              axis,
+              own.find((b) => b.axis_id === axis),
+            ),
+          ),
+        };
+      }),
+    );
     return {
       id: event.id,
       title: event.title,
-      articleCount: articles.length,
+      articleCount: memberIds.length,
       firstSeenAt: event.first_seen_at.toISOString(),
       lastSeenAt: event.last_seen_at.toISOString(),
-      articles,
+      articles: page.map((row) => toFeedItem(row, blendsOf(row.id))),
+      nextCursor:
+        rows.length > limit && last
+          ? encodeCursor({ publishedAt: last.cursor_at, id: last.id })
+          : null,
       spread,
       blindspot: spread.some((axis) => axis.blindspot !== null),
     };

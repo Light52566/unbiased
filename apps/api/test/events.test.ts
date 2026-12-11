@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { AXIS_IDS } from '@unbiased/shared';
 import {
+  EVENT_ARTICLES_DEFAULT_LIMIT,
   EVENTS_DEFAULT_LIMIT,
   EventDetailSchema,
   EventPageSchema,
+  type EventArticlesQuery,
   type EventDetail,
   type EventQuery,
 } from '../src/events.js';
@@ -87,6 +89,7 @@ const detail: EventDetail = {
   ...page.items[0]!,
   articleCount: 0,
   articles: [],
+  nextCursor: null,
   spread: AXIS_IDS.map((axis) => ({
     axis,
     scoredCount: 0,
@@ -97,13 +100,13 @@ const detail: EventDetail = {
 };
 
 function detailApp(withDb = true) {
-  const calls: string[] = [];
+  const calls: [string, EventArticlesQuery][] = [];
   const app = createApp({
     version: 'test',
     checkDb: async () => 'ok',
     getEvent: withDb
-      ? async (id) => {
-          calls.push(id);
+      ? async (id, query) => {
+          calls.push([id, query]);
           return id === eventId ? detail : undefined;
         }
       : undefined,
@@ -112,12 +115,39 @@ function detailApp(withDb = true) {
 }
 
 describe('GET /events/{id}', () => {
-  it('returns the event', async () => {
+  it('returns the event with the default article limit', async () => {
     const { app, calls } = detailApp();
     const res = await app.request(`/events/${eventId}`);
     expect(res.status).toBe(200);
     expect(EventDetailSchema.parse(await res.json())).toEqual(detail);
-    expect(calls).toEqual([eventId]);
+    expect(calls).toEqual([[eventId, { limit: EVENT_ARTICLES_DEFAULT_LIMIT, cursor: undefined }]]);
+  });
+
+  it('passes the article limit and cursor', async () => {
+    const { app, calls } = detailApp();
+    const cursor = { publishedAt: '2026-12-08T09:00:00.000000Z', id: eventId };
+    const res = await app.request(`/events/${eventId}?limit=5&cursor=${encodeCursor(cursor)}`);
+    expect(res.status).toBe(200);
+    expect(calls).toEqual([[eventId, { limit: 5, cursor }]]);
+  });
+
+  it.each(['limit=0', 'limit=101', 'cursor=nope'])('answers 400 for %s', async (query) => {
+    const { app, calls } = detailApp();
+    const res = await app.request(`/events/${eventId}?${query}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'invalid_request' });
+    expect(calls).toEqual([]);
+  });
+
+  it('documents limit, cursor and nextCursor in OpenAPI', async () => {
+    const res = await detailApp().app.request('/openapi.json');
+    const doc = (await res.json()) as {
+      paths: Record<string, { get: { parameters: { name: string }[] } }>;
+      components: { schemas: Record<string, { required?: string[] }> };
+    };
+    const names = doc.paths['/events/{id}']!.get.parameters.map((p) => p.name);
+    expect(names).toEqual(expect.arrayContaining(['id', 'limit', 'cursor']));
+    expect(doc.components.schemas.EventDetail?.required).toContain('nextCursor');
   });
 
   it('answers 404 for an unknown id', async () => {
