@@ -96,6 +96,11 @@
     "articleCount_other": "{{count}} haber",
     "openHint": "Kaynakların bu olayı nasıl haberleştirdiğini karşılaştırır",
     "notFound": "Bu olaya ulaşılamıyor. Birleştirilmiş ya da kaldırılmış olabilir.",
+    "loadMore": "Daha fazla haber yükle",
+    "loadingMore": "Daha fazla haber yükleniyor",
+    "moreError": "Daha fazla haber yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "shownOf_one": "{{count}} haberden {{shown}} tanesi gösteriliyor",
+    "shownOf_other": "{{count}} haberden {{shown}} tanesi gösteriliyor",
     "compare": {
       "countries": "Ülkeler: {{list}}",
       "languages": "Diller: {{list}}",

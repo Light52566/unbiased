@@ -1,17 +1,41 @@
-import { skipToken, useQuery } from '@tanstack/react-query';
-import { eventQueryKey } from '@unbiased/shared';
+import { skipToken, useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
+import { eventQueryKey, type EventDetail } from '@unbiased/shared';
 
 import { api } from '@/api/client';
 import { isNotFound } from '@/story/useArticle';
 
+export const EVENT_ARTICLES_PAGE_SIZE = 50;
+
 /**
- * One event with its member articles and coverage spread (GET /events/{id}). A 404 is final,
- * so it is not retried. With no id the query is skipped; the caller shows not-found.
+ * Pages of one event joined into one detail. The event's own facts (title, articleCount,
+ * spread, blindspot) come from the first page, so they stay the same while more articles load.
+ */
+export function mergeEventPages(data: InfiniteData<EventDetail>): EventDetail {
+  const [first, ...rest] = data.pages as [EventDetail, ...EventDetail[]];
+  if (rest.length === 0) return first;
+  return {
+    ...first,
+    articles: data.pages.flatMap((page) => page.articles),
+    nextCursor: rest[rest.length - 1]!.nextCursor,
+  };
+}
+
+/**
+ * One event with its member articles and coverage spread (GET /events/{id}), paged:
+ * `fetchNextPage` follows `nextCursor` and `data.articles` holds every page loaded so far.
+ * A 404 is final, so it is not retried. With no id the query is skipped; the caller shows
+ * not-found.
  */
 export function useEvent(id: string | undefined) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: eventQueryKey(id ?? ''),
-    queryFn: id ? ({ signal }) => api.getEvent(id, { signal }) : skipToken,
+    queryFn: id
+      ? ({ pageParam, signal }) =>
+          api.getEvent(id, { limit: EVENT_ARTICLES_PAGE_SIZE, cursor: pageParam, signal })
+      : skipToken,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    select: mergeEventPages,
     retry: (failureCount, error) => !isNotFound(error) && failureCount < 1,
     staleTime: 5 * 60 * 1000,
   });

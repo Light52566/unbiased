@@ -96,6 +96,11 @@
     "articleCount_other": "{{count}} stories",
     "openHint": "Compares how outlets covered this event",
     "notFound": "This event isn't available. It may have been merged or removed.",
+    "loadMore": "Load more stories",
+    "loadingMore": "Loading more stories",
+    "moreError": "Couldn't load more stories. Check your connection and try again.",
+    "shownOf_one": "Showing {{shown}} of {{count}} story",
+    "shownOf_other": "Showing {{shown}} of {{count}} stories",
     "compare": {
       "countries": "Countries: {{list}}",
       "languages": "Languages: {{list}}",

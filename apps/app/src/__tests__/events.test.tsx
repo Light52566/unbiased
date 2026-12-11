@@ -94,18 +94,31 @@ const PAGE: EventPage = {
   nextCursor: null,
 };
 
-/** A fake API for GET /sources, /axes, /events and /events/{id}; returns the URLs asked for. */
-function mockApi({ detail = DETAIL as EventDetail | null, page = PAGE } = {}) {
+/**
+ * A fake API for GET /sources, /axes, /events and /events/{id}; returns the URLs asked for.
+ * `more` maps a cursor to the event page it answers; `failing` makes those cursors fail.
+ */
+function mockApi({
+  detail = DETAIL as EventDetail | null,
+  page = PAGE,
+  more = {} as Record<string, EventDetail>,
+  failing = new Set<string>(),
+} = {}) {
   const respond = (body: unknown, status = 200) =>
     ({ ok: status < 400, status, json: async () => body }) as Response;
   const urls: string[] = [];
   global.fetch = (async (url: string) => {
     urls.push(url);
-    const path = new URL(url, 'http://test.invalid').pathname;
+    const { pathname: path, searchParams } = new URL(url, 'http://test.invalid');
     if (path.endsWith('/sources')) return respond({ sources: [] });
     if (path.endsWith('/axes')) return respond({ axes: DEMO_AXES });
     if (path.endsWith('/events')) return respond(page);
-    if (detail && path.endsWith(`/events/${detail.id}`)) return respond(detail);
+    const cursor = searchParams.get('cursor');
+    if (detail && path.endsWith(`/events/${detail.id}`)) {
+      if (cursor === null) return respond(detail);
+      if (failing.has(cursor)) return respond({ error: 'internal', message: 'Boom' }, 500);
+      if (more[cursor]) return respond(more[cursor]);
+    }
     return respond({ error: 'not_found', message: 'Not found' }, 404);
   }) as unknown as typeof fetch;
   return urls;
@@ -227,5 +240,86 @@ describe('event compare screen', () => {
     await renderRouter(routes, { initialUrl: '/event/not-a-uuid' });
     expect(await screen.findByText(en.notFound)).toBeTruthy();
     expect(urls.some((u) => u.includes('not-a-uuid'))).toBe(false);
+  });
+});
+
+describe('event compare screen paging', () => {
+  const many = (from: number, count: number, overrides: Partial<FeedItem> = {}) =>
+    Array.from({ length: count }, (_, i) =>
+      makeArticle(from + i, {
+        source: {
+          id: `00000000-0000-4000-9000-${String(from + i).padStart(12, '0')}`,
+          name: `Outlet ${from + i}`,
+          url: 'https://example.com',
+        },
+        language: 'tr',
+        country: 'TR',
+        scores: [
+          score('economic', null),
+          score('social', null),
+          score('government_alignment', 0.6),
+        ],
+        ...overrides,
+      }),
+    );
+  // 52 articles: the first page has 50, the second the last two, one of them from the US.
+  const FIRST: EventDetail = {
+    ...DETAIL,
+    articleCount: 52,
+    articles: many(1, 50),
+    nextCursor: 'c2',
+  };
+  const SECOND: EventDetail = {
+    ...FIRST,
+    articles: [...many(51, 1), ...many(52, 1, { language: 'en', country: 'US' })],
+    nextCursor: null,
+  };
+
+  it('loads every page and keeps the count, spread and blindspot from the first', async () => {
+    const urls = mockApi({ detail: FIRST, more: { c2: SECOND } });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    expect(await screen.findByTestId('blindspot-badge')).toBeTruthy();
+    expect(screen.getByText('52 stories')).toBeTruthy();
+    expect(screen.getByText('Showing 50 of 52 stories')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Outlet 52, US, en/)).toBeNull();
+    expect(urls.some((u) => /\/events\/[^?]+\?limit=50$/.test(u))).toBe(true);
+
+    await fireEvent.press(screen.getByText(en.loadMore));
+    expect(await screen.findByLabelText(/^Outlet 52, US, en: \+0\.60/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Outlet 1, TR, tr: \+0\.60/)).toBeTruthy();
+    expect(urls.some((u) => u.includes('cursor=c2'))).toBe(true);
+    expect(screen.getByText('52 stories')).toBeTruthy();
+    expect(screen.getByTestId('blindspot-badge')).toBeTruthy();
+    expect(screen.getByTestId('blindspot-government_alignment')).toBeTruthy();
+    expect(screen.getByTestId('event-countries')).toHaveTextContent('Countries: TR, US');
+    // Every page is loaded, so there is nothing more to offer.
+    expect(screen.queryByTestId('event-more')).toBeNull();
+  });
+
+  it('keeps the loaded articles and offers a retry when a page fails', async () => {
+    const failing = new Set(['c2']);
+    mockApi({ detail: FIRST, more: { c2: SECOND }, failing });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    await fireEvent.press(await screen.findByText(en.loadMore));
+    expect(await screen.findByText(en.moreError, {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByTestId('blindspot-badge')).toBeTruthy();
+    expect(screen.getByLabelText(/^Outlet 1, TR, tr/)).toBeTruthy();
+    expect(screen.queryByText(en.error)).toBeNull();
+
+    failing.clear();
+    await fireEvent.press(screen.getByText(en.retry));
+    expect(await screen.findByLabelText(/^Outlet 52, US, en/)).toBeTruthy();
+    expect(screen.queryByText(en.moreError)).toBeNull();
+  });
+
+  it('reads the paging controls in Turkish', async () => {
+    mockApi({ detail: FIRST, more: { c2: SECOND } });
+    await act(() => setLocale('tr'));
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    expect(await screen.findByText(tr.loadMore)).toBeTruthy();
+    expect(screen.getByText('52 haberden 50 tanesi gösteriliyor')).toBeTruthy();
   });
 });
