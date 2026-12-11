@@ -29,7 +29,8 @@ export default function EventScreen() {
   const header = <Stack.Screen options={{ title }} />;
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
 
-  if (id === undefined || event.isError) {
+  // A failed next page keeps the loaded articles; only a failed first page replaces the screen.
+  if (id === undefined || (event.isError && !event.data)) {
     const notFound = id === undefined || isNotFound(event.error);
     return (
       <View
@@ -64,7 +65,7 @@ export default function EventScreen() {
     );
   }
 
-  if (event.isPending || !axes.data || !axisPrefs.loaded) {
+  if (!event.data || !axes.data || !axisPrefs.loaded) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         {header}
@@ -78,12 +79,34 @@ export default function EventScreen() {
   const shown = axes.data.filter((a) => picked.includes(a.id));
   const { countries, languages } = eventCoverage(data.articles);
   const blindspot = blindspotsOn(data.spread, picked).length > 0;
+  const loadMore = () => {
+    if (event.hasNextPage && !event.isFetchingNextPage && !event.isFetchNextPageError) {
+      void event.fetchNextPage();
+    }
+  };
+  const button = (label: string, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={[
+        styles.outline,
+        { borderColor: colors.primary, borderRadius: radius.md, paddingHorizontal: spacing.md },
+      ]}
+    >
+      <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{label}</Text>
+    </Pressable>
+  );
 
   return (
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[styles.page, { padding: spacing.lg, gap: spacing.lg }]}
+      scrollEventThrottle={200}
+      onScroll={({ nativeEvent: { layoutMeasurement, contentOffset, contentSize } }) => {
+        // Near the end of the screen, fetch the next page of articles.
+        if (layoutMeasurement.height + contentOffset.y >= contentSize.height - 200) loadMore();
+      }}
     >
       {header}
       <View style={{ gap: spacing.xs }}>
@@ -124,6 +147,26 @@ export default function EventScreen() {
       ))}
       {data.articles.some((a) => a.scores.some((s) => s.score !== null && !s.calibrated)) ? (
         <Text style={muted}>{t('events.compare.uncalibratedNote')}</Text>
+      ) : null}
+      {event.hasNextPage ? (
+        <View testID="event-more" style={{ alignItems: 'center', gap: spacing.sm }}>
+          <Text style={muted}>
+            {t('events.shownOf', { shown: data.articles.length, count: data.articleCount })}
+          </Text>
+          {event.isFetchingNextPage ? (
+            <ActivityIndicator
+              accessibilityLabel={t('events.loadingMore')}
+              color={colors.primary}
+            />
+          ) : event.isFetchNextPageError ? (
+            <>
+              <Text style={[muted, { textAlign: 'center' }]}>{t('events.moreError')}</Text>
+              {button(t('events.retry'), () => void event.fetchNextPage())}
+            </>
+          ) : (
+            button(t('events.loadMore'), loadMore)
+          )}
+        </View>
       ) : null}
     </ScrollView>
   );
