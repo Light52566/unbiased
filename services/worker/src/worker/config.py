@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     #: Failed scoring attempts per article, axis and scorer version before the score step
     #: gives up on the pair (#374). Attempts are 10, 20, 40, ... minutes apart.
     score_max_attempts: int = Field(default=4, ge=1, le=20)
+    #: Least cosine similarity between an article and an open event's centroid for the
+    #: cluster step to attach it; below it the article opens a new event (#45).
+    cluster_similarity_threshold: float = Field(default=0.70, gt=0, le=1)
 
     @field_validator("llm_daily_budget_usd", mode="before")
     @classmethod

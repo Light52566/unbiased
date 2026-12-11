@@ -18,6 +18,9 @@
 - `article_score_attempts`: failed scoring attempts per article, axis and blend version,
   with `next_attempt_at` for the back-off. At SCORE_MAX_ATTEMPTS the pair is no longer
   pending; delete its row to retry it.
+- `events` / `event_articles`: the cluster step keeps each event's `centroid` (mean member
+  vector, with its `embedding_model`), `article_count`, `first_seen_at` and `last_seen_at`
+  up to date. An article is in at most one event (unique index on `article_id`).
 """
 
 from collections.abc import Mapping, Sequence
@@ -28,6 +31,7 @@ from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from worker.cluster import ClusterItem, EventMatch, updated_centroid
 from worker.embed import EmbedItem
 from worker.extract import Article, summary_hash
 from worker.fetch import FetchState, FetchStatus, RawItem, SkippedSitemap, Source
@@ -375,6 +379,96 @@ class PostgresEmbedStore:
             )
             rows = await cur.fetchall()
         return [(id_, float(similarity)) for id_, similarity in rows]
+
+
+def _parse_vector(text: str) -> list[float]:
+    """A pgvector text value ('[0.1,0.2]') as floats."""
+    return [float(x) for x in text.strip("[]").split(",")]
+
+
+class PostgresClusterStore:
+    """`worker.cluster.ClusterStore` on `events` and `event_articles`."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def pending_clusters(self, model_version: str, limit: int) -> list[ClusterItem]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT a.id::text, a.published_at, a.embedding::text FROM articles a"
+                " WHERE a.embedding IS NOT NULL AND a.embedding_model = %s"
+                " AND NOT EXISTS (SELECT 1 FROM event_articles ea WHERE ea.article_id = a.id)"
+                " ORDER BY a.published_at, a.id LIMIT %s",
+                (model_version, limit),
+            )
+            rows = await cur.fetchall()
+        return [ClusterItem(id_, at, _parse_vector(v)) for id_, at, v in rows]
+
+    async def nearest_event(
+        self, vector: Sequence[float], model_version: str, *, since: datetime, until: datetime
+    ) -> EventMatch | None:
+        literal = _vector(vector)
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT id::text, 1 - (centroid <=> %s::vector) FROM events"
+                " WHERE centroid IS NOT NULL AND embedding_model = %s"
+                " AND last_seen_at >= %s AND first_seen_at <= %s"
+                " ORDER BY centroid <=> %s::vector, id LIMIT 1",
+                (literal, model_version, since, until, literal),
+            )
+            row = await cur.fetchone()
+        return None if row is None else EventMatch(row[0], float(row[1]))
+
+    async def attach(self, item: ClusterItem, match: EventMatch) -> bool:
+        async with self.pool.connection() as conn, conn.transaction():
+            # Lock the event so concurrent attaches cannot lose a centroid update.
+            cur = await conn.execute(
+                "SELECT centroid::text, article_count FROM events WHERE id = %s FOR UPDATE",
+                (match.event_id,),
+            )
+            row = await cur.fetchone()
+            if row is None or row[0] is None:
+                return False
+            cur = await conn.execute(
+                "INSERT INTO event_articles (event_id, article_id, similarity)"
+                " VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                (match.event_id, item.id, match.similarity),
+            )
+            if cur.rowcount == 0:
+                return False
+            centroid = updated_centroid(_parse_vector(row[0]), row[1], item.vector)
+            await conn.execute(
+                "UPDATE events SET centroid = %s::vector, article_count = article_count + 1,"
+                " first_seen_at = LEAST(first_seen_at, %s),"
+                " last_seen_at = GREATEST(last_seen_at, %s) WHERE id = %s",
+                (_vector(centroid), item.published_at, item.published_at, match.event_id),
+            )
+        return True
+
+    async def open_event(self, item: ClusterItem, model_version: str) -> bool:
+        async with self.pool.connection() as conn:
+            try:
+                async with conn.transaction():
+                    cur = await conn.execute(
+                        "INSERT INTO events (first_seen_at, last_seen_at, centroid,"
+                        " embedding_model, article_count)"
+                        " VALUES (%s, %s, %s::vector, %s, 1) RETURNING id",
+                        (item.published_at, item.published_at, _vector(item.vector),
+                         model_version),
+                    )  # fmt: skip
+                    row = await cur.fetchone()
+                    assert row is not None
+                    # The similarity of the first article to its own centroid is 1.
+                    await conn.execute(
+                        "INSERT INTO event_articles (event_id, article_id, similarity)"
+                        " VALUES (%s, %s, 1)",
+                        (row[0], item.id),
+                    )
+            except errors.UniqueViolation:
+                # Another run put the article in an event first; the new event is
+                # rolled back with it.
+                return False
+        return True
 
 
 def _rating(entry: object) -> PriorRating | None:

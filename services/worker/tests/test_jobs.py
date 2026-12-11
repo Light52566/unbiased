@@ -9,6 +9,7 @@ from worker.fetch import FeedFetcher, FetchStatus, MemoryFetchStore, Source
 from worker.jobs import (
     FETCH_EVERY_MINUTES,
     WorkerSettings,
+    cluster_articles,
     embed_articles,
     fetch_feeds,
     guarded_client,
@@ -105,7 +106,9 @@ async def test_ping_job_returns_pong() -> None:
 
 def test_worker_settings_register_jobs() -> None:
     assert ping in WorkerSettings.functions
-    fetch, embed, score = WorkerSettings.cron_jobs
+    fetch, embed, score, cluster = WorkerSettings.cron_jobs
+    assert cluster.coroutine is cluster_articles
+    assert cluster.minute == set(range(4, 60, FETCH_EVERY_MINUTES))
     assert score.coroutine is score_articles
     assert score.minute == set(range(3, 60, FETCH_EVERY_MINUTES))
     assert fetch.coroutine is fetch_feeds
@@ -130,3 +133,13 @@ def test_fetch_concurrency_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("FETCH_CONCURRENCY", "0")
     with pytest.raises(ValueError):
         Settings()
+
+
+def test_cluster_threshold_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().cluster_similarity_threshold == 0.70
+    monkeypatch.setenv("CLUSTER_SIMILARITY_THRESHOLD", "0.8")
+    assert Settings().cluster_similarity_threshold == 0.8
+    for bad in ("0", "1.5"):
+        monkeypatch.setenv("CLUSTER_SIMILARITY_THRESHOLD", bad)
+        with pytest.raises(ValueError):
+            Settings()
