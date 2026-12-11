@@ -25,7 +25,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import spacy
+import spacy  # type: ignore[import-not-found]
 
 from worker.config import Settings
 from worker.event_eval import SAMPLE, STRICT_CLUSTER_THRESHOLD, evaluate
