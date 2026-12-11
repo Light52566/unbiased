@@ -8,7 +8,8 @@ import { feedConditions, FeedPageSchema, makeListFeed, type FeedFilter } from '.
 import { createApp } from '../src/app.js';
 import { connect, type Sql } from '../src/db.js';
 import { cursorArb } from './cursor-arbitrary.js';
-import { AXIS_IDS, feedSearchParams } from '@unbiased/shared';
+import { seedAxes } from './seed-axes.js';
+import { feedSearchParams } from '@unbiased/shared';
 import { filterArb } from '@unbiased/shared/testing';
 
 const url = process.env.DATABASE_URL;
@@ -35,12 +36,7 @@ describe.skipIf(!url)('Filter-to-SQL on Postgres', () => {
 
   beforeAll(async () => {
     sql = connect(url)!;
-    for (const id of AXIS_IDS) {
-      const text = sql.json({ en: id, tr: id });
-      await sql`
-        insert into bias_axes (id, name, description, negative_pole, positive_pole)
-        values (${id}, ${text}, ${text}, ${text}, ${text}) on conflict (id) do nothing`;
-    }
+    await seedAxes(sql);
     const [source] = await sql<{ id: string }[]>`
       insert into sources (name, url, country, language)
       values ('Filtre testi', ${`https://filter-test.example/${run}`}, 'TR', 'tr') returning id`;

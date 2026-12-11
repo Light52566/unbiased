@@ -7,6 +7,7 @@ import {
   orderFromSearchParams,
   type AxisId,
   type FeedOrder,
+  type FeedOrderSearchParams,
   type FeedFilterSearchParams,
   type AxisRange,
   type Filter,
@@ -65,24 +66,21 @@ export const orderToParams = (order: FeedOrder): Record<string, string> =>
 
 /**
  * The feed order in URL search params, decoded by the same `orderFromSearchParams` as
- * GET /feed. A bad `balance` or `balance.<axis>` is dropped on its own (keeping `sort`);
- * a bad `sort` drops them all.
+ * GET /feed, with every route key passed as `queryKeys` so an unknown `balance.<id>` is
+ * rejected. A bad `balance` or `balance.<axis>` drops every balance target (keeping `sort`),
+ * as the API would reject the request; a bad `sort` drops the whole order.
  */
 export function orderFromParams(params: RouteParams): FeedOrder {
   const first = (value: RouteParams[string]) => (Array.isArray(value) ? value[0] : value);
   const sort = first(params.sort);
-  const base = orderFromSearchParams({ sort });
-  if (!base.success) return {};
-  const order: FeedOrder = { ...base.data };
-  const balance = orderFromSearchParams({ sort, balance: first(params.balance) });
-  if (balance.success && balance.data.balance) order.balance = balance.data.balance;
+  const search: FeedOrderSearchParams = { sort, balance: first(params.balance) };
   for (const axis of AXIS_IDS) {
     const key = `${BALANCE_PARAM_PREFIX}${axis}` as const;
-    const decoded = orderFromSearchParams({ sort, [key]: first(params[key]) });
-    const weights = decoded.success ? decoded.data.axisBalance?.[axis] : undefined;
-    if (weights) order.axisBalance = { ...order.axisBalance, [axis]: weights };
+    search[key] = first(params[key]);
   }
-  return order;
+  const full = orderFromSearchParams(search, Object.keys(params));
+  if (full.success) return full.data;
+  return orderFromSearchParams({ sort }).data ?? {};
 }
 
 /** One removable chip per constraint of a filter. */

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connect, type Sql } from '../src/db.js';
 import { FeedPageSchema, makeListFeed, type FeedPage } from '../src/feed.js';
+import { seedAxes } from './seed-axes.js';
 import { AXIS_IDS } from '@unbiased/shared';
 
 const url = process.env.DATABASE_URL;
@@ -172,14 +173,7 @@ describe.skipIf(!url)('GET /feed on Postgres', () => {
   });
 
   it('gives each item its latest blend score per axis, nulls when unscored', async () => {
-    // Scores reference bias_axes, which the test database may not have seeded yet.
-    for (const id of AXIS_IDS) {
-      const text = sql.json({ en: id, tr: id });
-      await sql`
-        insert into bias_axes (id, name, description, negative_pole, positive_pole)
-        values (${id}, ${text}, ${text}, ${text}, ${text})
-        on conflict (id) do nothing`;
-    }
+    await seedAxes(sql);
     const [tr] = await sql<{ id: string }[]>`
       select id from articles where source_id = ${ids.tr} and title = ${titles.trLate}`;
     const score = (axis: string, version: string, value: number, calibrated: boolean, at: string) =>
