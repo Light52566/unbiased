@@ -505,3 +505,58 @@ describe('source error codes', () => {
     assert.ok(SOURCE_ERROR_CODES.includes('discovery_timeout'));
   });
 });
+
+describe('createApiClient() settings', () => {
+  const SETTINGS = {
+    sources: null,
+    axes: { data: { version: 1, hidden: ['economic'] }, updatedAt: '2026-12-11T18:00:00.000Z' },
+    savedFeeds: null,
+  };
+
+  function recording(body: unknown = SETTINGS, status = 200) {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(input), init });
+      return Response.json(body, { status });
+    }) as typeof fetch;
+    return {
+      calls,
+      client: createApiClient({ baseUrl: 'http://localhost:3000/', fetch: fetchFn }),
+    };
+  }
+
+  test('getSettings GETs /me/settings and parses every kind', async () => {
+    const { calls, client } = recording();
+    assert.deepEqual(await client.getSettings(), SETTINGS);
+    assert.equal(calls[0]?.url, 'http://localhost:3000/me/settings');
+    assert.equal(calls[0]?.init?.method, undefined);
+  });
+
+  test('patchSettings PATCHes only the kinds given', async () => {
+    const { calls, client } = recording();
+    const input = { axes: { version: 1 as const, hidden: ['economic'] } };
+    await client.patchSettings(input);
+    assert.equal(calls[0]?.url, 'http://localhost:3000/me/settings');
+    assert.equal(calls[0]?.init?.method, 'PATCH');
+    assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), input);
+  });
+
+  test('importSettings POSTs to /me/settings/import', async () => {
+    const { calls, client } = recording();
+    const input = { savedFeeds: { version: 1 as const, feeds: [] } };
+    assert.deepEqual(await client.importSettings(input), SETTINGS);
+    assert.equal(calls[0]?.url, 'http://localhost:3000/me/settings/import');
+    assert.equal(calls[0]?.init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), input);
+  });
+
+  test('signed out is an ApiError 401; a bad body is rejected', async () => {
+    const out = recording({ error: 'unauthorized', message: 'Sign in' }, 401);
+    await assert.rejects(
+      out.client.getSettings(),
+      (err) => err instanceof ApiError && err.status === 401 && err.code === 'unauthorized',
+    );
+    const bad = recording({ sources: 'nope' });
+    await assert.rejects(bad.client.getSettings(), ApiError);
+  });
+});
