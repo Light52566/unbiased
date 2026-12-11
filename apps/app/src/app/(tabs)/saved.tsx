@@ -4,12 +4,14 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { AxisBalanceEditor } from '@/components/AxisBalanceEditor';
 import { FeedNameForm } from '@/components/FeedNameForm';
 import {
   followsSourceChoice,
   removeSavedFeed,
   renameSavedFeed,
   savedFeedParams,
+  setSavedFeedAxisBalance,
 } from '@/savedFeeds/feeds';
 import { updateSavedFeeds, useSavedFeeds } from '@/savedFeeds/useSavedFeeds';
 import { useTheme } from '@/theme/useTheme';
@@ -20,6 +22,8 @@ export default function SavedScreen() {
   const { colors, spacing, fontSize, radius } = useTheme();
   const { loaded, feeds } = useSavedFeeds();
   const [renaming, setRenaming] = useState<string>();
+  // The feed whose per-axis balance targets are open for editing.
+  const [balancing, setBalancing] = useState<string>();
 
   const button = (label: string, a11y: string, onPress: () => void) => (
     <Pressable
@@ -82,10 +86,30 @@ export default function SavedScreen() {
             {button(t('savedFeeds.rename'), t('savedFeeds.renameNamed', { name: item.name }), () =>
               setRenaming(item.id),
             )}
+            {item.sort === 'balanced'
+              ? button(
+                  t(balancing === item.id ? 'savedFeeds.balanceDone' : 'savedFeeds.editBalance'),
+                  t(
+                    balancing === item.id
+                      ? 'savedFeeds.balanceDoneNamed'
+                      : 'savedFeeds.editBalanceNamed',
+                    { name: item.name },
+                  ),
+                  () => setBalancing(balancing === item.id ? undefined : item.id),
+                )
+              : null}
             {button(t('savedFeeds.delete'), t('savedFeeds.deleteNamed', { name: item.name }), () =>
               updateSavedFeeds((list) => removeSavedFeed(list, item.id)),
             )}
           </View>
+          {balancing === item.id && item.sort === 'balanced' ? (
+            <AxisBalanceEditor
+              value={item.axisBalance}
+              onChange={(axis, weights) =>
+                updateSavedFeeds((list) => setSavedFeedAxisBalance(list, item.id, axis, weights))
+              }
+            />
+          ) : null}
         </>
       )}
     </View>
