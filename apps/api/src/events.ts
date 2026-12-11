@@ -9,7 +9,7 @@ import {
 } from '@unbiased/shared';
 
 import { globalScore } from './blend.js';
-import type { Sql } from './db.js';
+import type { Queryable, Sql } from './db.js';
 import {
   encodeCursor,
   FeedItemSchema,
@@ -169,29 +169,39 @@ interface EventArticleRow extends ArticleSourceRow {
  * spread over every member article, whatever the page.
  */
 export function makeGetEvent(sql: Sql): GetEvent {
-  return async (id, { limit, cursor }) => {
-    const [event] = await sql<EventHeadRow[]>`
+  // One snapshot for every read: the clusterer may change membership between statements,
+  // and articleCount, spread and the page must all describe the same members.
+  return (id, query) =>
+    sql.begin('read only isolation level repeatable read', (tx) => readEvent(tx, id, query));
+}
+
+async function readEvent(
+  sql: Queryable,
+  id: string,
+  { limit, cursor }: EventArticlesQuery,
+): Promise<EventDetail | EventMoved | undefined> {
+  const [event] = await sql<EventHeadRow[]>`
       select id, title, first_seen_at, last_seen_at from events where id = ${id}::uuid
     `;
-    if (!event) {
-      // The worker collapses merge chains when it writes, so one hop reaches the final event.
-      const [redirect] = await sql<{ to_event_id: string }[]>`
+  if (!event) {
+    // The worker collapses merge chains when it writes, so one hop reaches the final event.
+    const [redirect] = await sql<{ to_event_id: string }[]>`
         select to_event_id from event_redirects where from_event_id = ${id}::uuid
       `;
-      return redirect ? { movedTo: redirect.to_event_id } : undefined;
-    }
-    const memberIds = (
-      await sql<{ article_id: string }[]>`
+    return redirect ? { movedTo: redirect.to_event_id } : undefined;
+  }
+  const memberIds = (
+    await sql<{ article_id: string }[]>`
         select article_id from event_articles where event_id = ${id}::uuid
       `
-    ).map((row) => row.article_id);
-    // Latest blends of every member: the spread covers the whole event, not this page.
-    const blends = memberIds.length > 0 ? await readPageBlends(sql, memberIds) : [];
-    const after = cursor
-      ? sql`and (a.published_at, a.id) < (${cursor.publishedAt}::timestamptz, ${cursor.id}::uuid)`
-      : sql``;
-    // One extra row tells us whether another page exists.
-    const rows = await sql<EventArticleRow[]>`
+  ).map((row) => row.article_id);
+  // Latest blends of every member: the spread covers the whole event, not this page.
+  const blends = memberIds.length > 0 ? await readPageBlends(sql, memberIds) : [];
+  const after = cursor
+    ? sql`and (a.published_at, a.id) < (${cursor.publishedAt}::timestamptz, ${cursor.id}::uuid)`
+    : sql``;
+  // One extra row tells us whether another page exists.
+  const rows = await sql<EventArticleRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
         s.name as source_name, s.url as source_url,
         to_char(a.published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
@@ -202,42 +212,41 @@ export function makeGetEvent(sql: Sql): GetEvent {
       order by a.published_at desc, a.id desc
       limit ${limit + 1}
     `;
-    const page = rows.slice(0, limit);
-    const last = page.at(-1);
-    // Grouped by article so large events are not scanned once per member.
-    const byArticle = new Map<string, (typeof blends)[number][]>();
-    for (const blend of blends) {
-      const own = byArticle.get(blend.article_id);
-      if (own) own.push(blend);
-      else byArticle.set(blend.article_id, [blend]);
-    }
-    const blendsOf = (articleId: string) => byArticle.get(articleId) ?? [];
-    const spread = coverageSpread(
-      memberIds.map((articleId) => {
-        const own = blendsOf(articleId);
-        return {
-          scores: AXIS_IDS.map((axis) =>
-            globalScore(
-              axis,
-              own.find((b) => b.axis_id === axis),
-            ),
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  // Grouped by article so large events are not scanned once per member.
+  const byArticle = new Map<string, (typeof blends)[number][]>();
+  for (const blend of blends) {
+    const own = byArticle.get(blend.article_id);
+    if (own) own.push(blend);
+    else byArticle.set(blend.article_id, [blend]);
+  }
+  const blendsOf = (articleId: string) => byArticle.get(articleId) ?? [];
+  const spread = coverageSpread(
+    memberIds.map((articleId) => {
+      const own = blendsOf(articleId);
+      return {
+        scores: AXIS_IDS.map((axis) =>
+          globalScore(
+            axis,
+            own.find((b) => b.axis_id === axis),
           ),
-        };
-      }),
-    );
-    return {
-      id: event.id,
-      title: event.title,
-      articleCount: memberIds.length,
-      firstSeenAt: event.first_seen_at.toISOString(),
-      lastSeenAt: event.last_seen_at.toISOString(),
-      articles: page.map((row) => toFeedItem(row, blendsOf(row.id))),
-      nextCursor:
-        rows.length > limit && last
-          ? encodeCursor({ publishedAt: last.cursor_at, id: last.id })
-          : null,
-      spread,
-      blindspot: spread.some((axis) => axis.blindspot !== null),
-    };
+        ),
+      };
+    }),
+  );
+  return {
+    id: event.id,
+    title: event.title,
+    articleCount: memberIds.length,
+    firstSeenAt: event.first_seen_at.toISOString(),
+    lastSeenAt: event.last_seen_at.toISOString(),
+    articles: page.map((row) => toFeedItem(row, blendsOf(row.id))),
+    nextCursor:
+      rows.length > limit && last
+        ? encodeCursor({ publishedAt: last.cursor_at, id: last.id })
+        : null,
+    spread,
+    blindspot: spread.some((axis) => axis.blindspot !== null),
   };
 }
