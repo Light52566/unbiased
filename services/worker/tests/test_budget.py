@@ -15,9 +15,13 @@ from worker.budget import (
     BudgetExhausted,
     BudgetUnavailable,
     DailyBudget,
+    LLMControl,
+    LLMDisabled,
     MemorySpendLedger,
     PostgresSpendLedger,
+    Usage,
     daily_budget,
+    secondary_budget,
 )
 from worker.config import Settings
 from worker.prior import SourcePriorScorer
@@ -90,20 +94,26 @@ async def test_spent_budget_survives_a_restart(pg_pool: AsyncConnectionPool[Any]
 class BrokenLedger(MemorySpendLedger):
     """A ledger whose reads and/or writes fail, as when Postgres is unreachable."""
 
-    def __init__(self, *, spent: bool = False, add: bool = False) -> None:
+    def __init__(self, *, spent: bool = False, add: bool = False, control: bool = False) -> None:
         super().__init__()
         self.fail_spent = spent
         self.fail_add = add
+        self.fail_control = control
 
     async def spent(self, day: date) -> float:
         if self.fail_spent:
             raise ConnectionError("ledger down")
         return await super().spent(day)
 
-    async def add(self, day: date, usd: float) -> None:
+    async def add(self, day: date, usd: float, usage: Usage | None = None) -> None:
         if self.fail_add:
             raise ConnectionError("ledger down")
-        await super().add(day, usd)
+        await super().add(day, usd, usage)
+
+    async def control(self) -> LLMControl:
+        if self.fail_control:
+            raise ConnectionError("ledger down")
+        return await super().control()
 
 
 async def test_a_failed_record_keeps_the_score_and_logs(
@@ -134,13 +144,102 @@ async def test_an_unreachable_ledger_fails_closed(caplog: pytest.LogCaptureFixtu
     assert any("ledger unreachable" in r.message for r in caplog.records)
     with pytest.raises(BudgetUnavailable):
         await DailyBudget(BrokenLedger(spent=True), 1.0).check()
+    with pytest.raises(BudgetUnavailable):
+        await DailyBudget(BrokenLedger(control=True), None).check()
 
 
-def test_empty_budget_means_no_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_empty_budget_means_no_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_DAILY_BUDGET_USD", "")
-    assert daily_budget(Settings(), MemorySpendLedger()) is None
-    monkeypatch.setenv("LLM_DAILY_BUDGET_USD", "5")
-    assert daily_budget(Settings(), MemorySpendLedger()) is not None
+    ledger = MemorySpendLedger()
+    ledger.days[datetime.now(UTC).date()] = 1000.0
+    budget = daily_budget(Settings(), ledger)
+    await budget.check()  # no cap
+    ledger.llm_control = LLMControl(daily_budget_usd=5.0)
+    with pytest.raises(BudgetExhausted):
+        await budget.check()
+
+
+async def test_the_switch_stops_and_resumes_scoring_without_a_restart(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ledger = MemorySpendLedger()
+    ledger.llm_control = LLMControl(enabled=False)
+    client = FakeClient()
+    registry = ScorerRegistry()
+    registry.enable(fake_scorer(client, budget=DailyBudget(ledger, None, now=Clock(NOW))))
+    store = MemoryScoreStore([tr_article("tr-0", "Haber 0")])
+    prior = SourcePriorScorer()
+
+    with caplog.at_level(logging.WARNING, logger="worker.budget"):
+        off = await score_pending(store, prior, registry, now=NOW, limit=10, concurrency=1)
+    # Off is not a failure: nothing is paid for and the article waits.
+    assert client.messages.calls == []
+    assert off.scored == 0 and off.failed == 0 and off.over_budget == len(AXIS_IDS)
+    assert any("switched off" in r.message for r in caplog.records)
+
+    ledger.llm_control = LLMControl(enabled=True)
+    on = await score_pending(store, prior, registry, now=NOW, limit=10, concurrency=1)
+    assert on.scored == len(AXIS_IDS)
+    assert len(client.messages.calls) == len(AXIS_IDS)
+
+
+async def test_the_dashboard_budget_overrides_the_env_and_keeps_the_gemini_share() -> None:
+    ledger = MemorySpendLedger()
+    settings = Settings(llm_daily_budget_usd=1.0, gemini_budget_share=0.5)
+    claude = daily_budget(settings, ledger)
+    gemini = secondary_budget(settings, ledger)
+    clock_day = claude.today()
+    ledger.days[clock_day] = 1.5
+    with pytest.raises(BudgetExhausted):
+        await claude.check()
+    ledger.llm_control = LLMControl(daily_budget_usd=4.0)
+    await claude.check()  # 1.5 of 4
+    await gemini.check()  # 1.5 of 2
+    ledger.days[clock_day] = 2.5
+    await claude.check()
+    with pytest.raises(BudgetExhausted):
+        await gemini.check()
+
+
+async def test_postgres_control_and_token_usage(pg_pool: AsyncConnectionPool[Any]) -> None:
+    async with pg_pool.connection() as conn:
+        await conn.execute("TRUNCATE llm_spend, llm_usage, llm_control")
+    ledger = PostgresSpendLedger(pg_pool)
+    assert await ledger.control() == LLMControl()
+    budget = DailyBudget(ledger, None, now=Clock(NOW))
+    scorer = fake_scorer(budget=budget)
+    for axis in AXIS_IDS[:2]:
+        await scorer.score("Faiz sabit kaldı.", language="tr", country="TR", axis=axis)
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT day, calls, input_tokens, output_tokens, usd FROM llm_usage"
+        )
+        rows = await cur.fetchall()
+        assert len(rows) == 1
+        day, calls, tokens_in, tokens_out, usd = rows[0]
+        assert (day, calls, tokens_in, tokens_out) == (NOW.date(), 2, 2000, 400)
+        assert float(usd) == pytest.approx(2 * CALL_USD)
+        await conn.execute(
+            "INSERT INTO llm_control (id, enabled, daily_budget_usd) VALUES (1, false, 0.25)"
+        )
+    assert await ledger.control() == LLMControl(enabled=False, daily_budget_usd=0.25)
+    with pytest.raises(LLMDisabled):
+        await budget.check()
+
+
+def test_score_endpoint_answers_503_when_llm_scoring_is_off() -> None:
+    ledger = MemorySpendLedger()
+    ledger.llm_control = LLMControl(enabled=False)
+    client = FakeClient()
+    scorer = fake_scorer(client, budget=DailyBudget(ledger, None))
+    app.dependency_overrides[get_scorers] = lambda: registry_of(scorer)
+    try:
+        response = TestClient(app).post("/score", json={"text": "Merkez Bankası faizi tuttu."})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "llm_disabled"
+    assert client.messages.calls == []
 
 
 def test_score_endpoint_answers_503_when_the_budget_is_spent() -> None:

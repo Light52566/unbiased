@@ -14,10 +14,17 @@ articles stay pending, exactly as when the budget is spent. A cap that cannot be
 is treated as reached: an outage costs scoring time, never money. Recording a call's cost
 after the call is best effort: the caller logs a failed `record` and keeps the result,
 because the money is already spent (see `LLMRubricScorer`).
+
+The admin dashboard can switch LLM scoring off and override the budget at runtime
+(`llm_control`). `check` reads that row before every call, so a change applies on the next
+call without a restart. Off raises `LLMDisabled` (a `BudgetExhausted`): articles wait,
+exactly as when the budget is spent. Each recorded call also adds its tokens to
+`llm_usage`, per day and model, for the dashboard.
 """
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, Protocol
 
@@ -38,9 +45,34 @@ class BudgetUnavailable(BudgetExhausted):
     """The spend ledger could not be read, so the budget is treated as spent (fail closed)."""
 
 
+class LLMDisabled(BudgetExhausted):
+    """LLM scoring is switched off on the admin dashboard."""
+
+    code = "llm_disabled"
+
+
+@dataclass(frozen=True)
+class LLMControl:
+    """The runtime switches in `llm_control`. The defaults apply when no row exists."""
+
+    enabled: bool = True
+    #: Overrides LLM_DAILY_BUDGET_USD when set.
+    daily_budget_usd: float | None = None
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Billed tokens of one call, added to `llm_usage` with its cost."""
+
+    model: str
+    input_tokens: int
+    output_tokens: int
+
+
 class SpendLedger(Protocol):
     async def spent(self, day: date) -> float: ...
-    async def add(self, day: date, usd: float) -> None: ...
+    async def add(self, day: date, usd: float, usage: Usage | None = None) -> None: ...
+    async def control(self) -> LLMControl: ...
 
 
 class MemorySpendLedger:
@@ -48,12 +80,24 @@ class MemorySpendLedger:
 
     def __init__(self) -> None:
         self.days: dict[date, float] = {}
+        self.usage: dict[tuple[date, str], tuple[int, int, int]] = {}
+        self.llm_control = LLMControl()
 
     async def spent(self, day: date) -> float:
         return self.days.get(day, 0.0)
 
-    async def add(self, day: date, usd: float) -> None:
+    async def add(self, day: date, usd: float, usage: Usage | None = None) -> None:
         self.days[day] = self.days.get(day, 0.0) + usd
+        if usage is not None:
+            calls, tokens_in, tokens_out = self.usage.get((day, usage.model), (0, 0, 0))
+            self.usage[(day, usage.model)] = (
+                calls + 1,
+                tokens_in + usage.input_tokens,
+                tokens_out + usage.output_tokens,
+            )
+
+    async def control(self) -> LLMControl:
+        return self.llm_control
 
 
 class PostgresSpendLedger:
@@ -68,13 +112,33 @@ class PostgresSpendLedger:
             row = await cur.fetchone()
         return float(row[0]) if row else 0.0
 
-    async def add(self, day: date, usd: float) -> None:
-        async with self.pool.connection() as conn:
+    async def add(self, day: date, usd: float, usage: Usage | None = None) -> None:
+        async with self.pool.connection() as conn, conn.transaction():
             await conn.execute(
                 "INSERT INTO llm_spend (day, usd) VALUES (%s, %s) ON CONFLICT (day)"
                 " DO UPDATE SET usd = llm_spend.usd + EXCLUDED.usd, updated_at = now()",
                 (day, usd),
             )
+            if usage is not None:
+                await conn.execute(
+                    "INSERT INTO llm_usage (day, model, calls, input_tokens, output_tokens, usd)"
+                    " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, model) DO UPDATE SET"
+                    " calls = llm_usage.calls + 1,"
+                    " input_tokens = llm_usage.input_tokens + EXCLUDED.input_tokens,"
+                    " output_tokens = llm_usage.output_tokens + EXCLUDED.output_tokens,"
+                    " usd = llm_usage.usd + EXCLUDED.usd, updated_at = now()",
+                    (day, usage.model, usage.input_tokens, usage.output_tokens, usd),
+                )
+
+    async def control(self) -> LLMControl:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT enabled, daily_budget_usd FROM llm_control WHERE id = 1"
+            )
+            row = await cur.fetchone()
+        if row is None:
+            return LLMControl()
+        return LLMControl(bool(row[0]), None if row[1] is None else float(row[1]))
 
 
 def utc_now() -> datetime:
@@ -82,20 +146,46 @@ def utc_now() -> datetime:
 
 
 class DailyBudget:
+    """The day's cap: `share` of the budget, which is `llm_control.daily_budget_usd` when set
+    and else `limit_usd` (LLM_DAILY_BUDGET_USD; None = no cap)."""
+
     def __init__(
-        self, ledger: SpendLedger, limit_usd: float, *, now: Callable[[], datetime] = utc_now
+        self,
+        ledger: SpendLedger,
+        limit_usd: float | None,
+        *,
+        share: float = 1.0,
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         self.ledger = ledger
         self.limit_usd = limit_usd
+        self.share = share
         self._now = now
         self._capped_day: date | None = None
+        self._disabled_logged = False
 
     def today(self) -> date:
         return self._now().astimezone(UTC).date()
 
     async def check(self) -> None:
-        """Raise `BudgetExhausted` when today's spend has reached the budget."""
+        """Raise `LLMDisabled` when LLM scoring is switched off and `BudgetExhausted` when
+        today's spend has reached the budget."""
         day = self.today()
+        try:
+            control = await self.ledger.control()
+        except Exception as e:
+            log.warning("LLM control unreadable (%s); treating the budget as spent", e)
+            raise BudgetUnavailable(f"LLM control unreadable for {day}") from e
+        if not control.enabled:
+            if not self._disabled_logged:
+                self._disabled_logged = True
+                log.warning("LLM scoring is switched off on the admin dashboard")
+            raise LLMDisabled("LLM scoring is switched off")
+        self._disabled_logged = False
+        base = control.daily_budget_usd if control.daily_budget_usd is not None else self.limit_usd
+        if base is None:
+            return
+        limit = base * self.share
         try:
             spent = await self.ledger.spent(day)
         except Exception as e:
@@ -105,7 +195,7 @@ class DailyBudget:
                 day,
             )
             raise BudgetUnavailable(f"LLM spend ledger unreachable for {day}") from e
-        if spent < self.limit_usd:
+        if spent < limit:
             return
         if self._capped_day != day:
             self._capped_day = day
@@ -113,27 +203,23 @@ class DailyBudget:
                 "LLM daily budget reached: spent %.6f of %.2f USD on %s (UTC); "
                 "LLM scoring paused until the next UTC day",
                 spent,
-                self.limit_usd,
+                limit,
                 day,
             )
-        raise BudgetExhausted(f"LLM budget of {self.limit_usd:.2f} USD spent for {day}")
+        raise BudgetExhausted(f"LLM budget of {limit:.2f} USD spent for {day}")
 
-    async def record(self, usd: float) -> None:
-        if usd > 0:
-            await self.ledger.add(self.today(), usd)
+    async def record(self, usd: float, usage: Usage | None = None) -> None:
+        if usd > 0 or usage is not None:
+            await self.ledger.add(self.today(), usd, usage)
 
 
-def daily_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget | None:
-    """The budget from LLM_DAILY_BUDGET_USD, or None when it is not set (no cap)."""
-    if settings.llm_daily_budget_usd is None:
-        return None
+def daily_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
+    """The budget from LLM_DAILY_BUDGET_USD (None = no cap unless the dashboard sets one).
+    Always built, so the dashboard's on/off switch and budget apply."""
     return DailyBudget(ledger, settings.llm_daily_budget_usd)
 
 
-def secondary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget | None:
+def secondary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
     """The Gemini scorer's budget in the score step: the same ledger, capped at
-    GEMINI_BUDGET_SHARE of LLM_DAILY_BUDGET_USD, so Claude keeps the rest of the day's
-    budget. None when there is no cap."""
-    if settings.llm_daily_budget_usd is None:
-        return None
-    return DailyBudget(ledger, settings.llm_daily_budget_usd * settings.gemini_budget_share)
+    GEMINI_BUDGET_SHARE of the day's budget, so Claude keeps the rest."""
+    return DailyBudget(ledger, settings.llm_daily_budget_usd, share=settings.gemini_budget_share)

@@ -16,6 +16,8 @@ import {
   type GetEvent,
   type ListEvents,
 } from './events.js';
+import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
+import type { AdminStore } from './admin-store.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
 import { registerSourceRoutes } from './sources/routes.js';
@@ -64,6 +66,10 @@ export interface AppDeps {
   score?: ScoreRouteDeps;
   /** Per-client limit on POST /score. Defaults to 10 per minute by socket address. */
   scoreRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
+  /** Admin dashboard routes; omitted = they answer 404. */
+  admin?: AdminDeps;
+  /** Counts app installs that load the feed (active users). Omit to count nothing. */
+  recordClient?: AdminStore['recordClient'];
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
@@ -301,6 +307,8 @@ export function createApp(deps: AppDeps) {
     );
   });
 
+  if (deps.recordClient) app.use('/feed', trackActiveClients(deps.recordClient));
+
   app.openapi(feedRoute, async (c) => {
     const params = c.req.valid('query');
     const filter = filterFromSearchParams(params, Object.keys(c.req.queries()));
@@ -424,6 +432,14 @@ export function createApp(deps: AppDeps) {
   });
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScore(c, next) : next()));
   registerScoreRoute(app, deps.score ?? {});
+  registerAdminRoutes(
+    app,
+    deps.admin ?? {
+      envBudgetUsd: null,
+      geminiBudgetShare: 0.5,
+      providers: { anthropic: false, gemini: false },
+    },
+  );
 
   app.doc31('/openapi.json', OPENAPI_CONFIG);
 

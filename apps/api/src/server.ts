@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server';
+import { createPgAdminStore } from './admin-store.js';
 import { createApp } from './app.js';
 import { FEED_PEER_LIMIT_DEFAULT, makeGetArticle } from './articles.js';
 import { makeListAxes } from './axes.js';
@@ -11,6 +12,8 @@ import { createPgSourceStore } from './sources/store.js';
 import { resolveVersion } from './version.js';
 
 const sql = connect();
+const adminStore = sql ? createPgAdminStore(sql) : undefined;
+const budgetEnv = process.env.LLM_DAILY_BUDGET_USD?.trim();
 const app = createApp({
   version: resolveVersion(),
   checkDb: makeDbCheck(sql),
@@ -37,6 +40,19 @@ const app = createApp({
     windowMs: envInt(process.env.SCORE_RATE_WINDOW_SECONDS, 60) * 1000,
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
   },
+  // Reads the worker's settings from the shared .env, but only whether each key is set.
+  admin: {
+    token: process.env.ADMIN_TOKEN || undefined,
+    store: adminStore,
+    envBudgetUsd: budgetEnv && Number.isFinite(Number(budgetEnv)) ? Number(budgetEnv) : null,
+    geminiBudgetShare: Number(process.env.GEMINI_BUDGET_SHARE || 0.5),
+    providers: {
+      anthropic: !!process.env.ANTHROPIC_API_KEY?.trim(),
+      gemini: !!process.env.GEMINI_API_KEY?.trim(),
+    },
+    rateLimit: { clientKey: clientAddress(process.env.TRUST_PROXY === '1') },
+  },
+  recordClient: adminStore?.recordClient,
 });
 const port = Number(process.env.PORT ?? 3000);
 

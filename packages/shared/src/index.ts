@@ -1,3 +1,4 @@
+export * from './admin.ts';
 export * from './article.ts';
 export * from './axis.ts';
 export * from './client.ts';

@@ -25,7 +25,7 @@ from anthropic import AsyncAnthropic
 from pydantic import BaseModel, Field, ValidationError
 
 from worker.anchors import ANCHORS_DIR, CountryAnchors, load_anchors, render_anchors
-from worker.budget import DailyBudget
+from worker.budget import DailyBudget, Usage
 from worker.config import Settings, data_dir, get_settings
 from worker.scoring import AXIS_IDS, AxisId, EvidenceSpan, ScoreResult
 
@@ -216,7 +216,10 @@ class LLMRubricScorer:
         )
         if self._budget is not None:
             try:
-                await self._budget.record(cost)
+                await self._budget.record(
+                    cost,
+                    Usage(self._model, response.input_tokens, response.output_tokens),
+                )
             except Exception:
                 # The call is already paid for: keep its answer rather than waste it.
                 log.exception(

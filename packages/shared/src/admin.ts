@@ -1,0 +1,126 @@
+import { z } from 'zod';
+
+/**
+ * Types of the admin dashboard API (GET /admin/stats, POST /admin/llm-control). These
+ * routes need `Authorization: Bearer <ADMIN_TOKEN>` and are not part of the public API.
+ */
+
+/** Window of the stats, ending today (UTC): today, the last 7, 30 or 365 days, or all. */
+export const STATS_PERIODS = ['day', 'week', 'month', 'year', 'all'] as const;
+export const StatsPeriodSchema = z.enum(STATS_PERIODS);
+export type StatsPeriod = z.infer<typeof StatsPeriodSchema>;
+
+/**
+ * What the LLM scorers are doing now: `off` (switched off on the dashboard),
+ * `no_key` (no API key configured), `budget_reached` (today's budget is spent),
+ * `active` (a call in the last 15 minutes) or `idle`.
+ */
+export const LlmStateSchema = z.enum(['off', 'no_key', 'budget_reached', 'active', 'idle']);
+export type LlmState = z.infer<typeof LlmStateSchema>;
+
+export const LlmStatusSchema = z.object({
+  enabled: z.boolean(),
+  state: LlmStateSchema,
+  /** The budget in force: the dashboard's when set, else LLM_DAILY_BUDGET_USD; null = no cap. */
+  dailyBudgetUsd: z.number().nullable(),
+  /** Where `dailyBudgetUsd` comes from. */
+  budgetSource: z.enum(['dashboard', 'env', 'none']),
+  /** LLM_DAILY_BUDGET_USD, the fallback when the dashboard sets no budget. */
+  envBudgetUsd: z.number().nullable(),
+  /** Share of the budget Gemini may use (GEMINI_BUDGET_SHARE). */
+  geminiBudgetShare: z.number(),
+  todaySpentUsd: z.number(),
+  lastCallAt: z.string().nullable(),
+  /** Whether each provider's key is configured. The keys themselves never leave the server. */
+  providers: z.object({ anthropic: z.boolean(), gemini: z.boolean() }),
+});
+export type LlmStatus = z.infer<typeof LlmStatusSchema>;
+
+export const ModelUsageSchema = z.object({
+  model: z.string(),
+  calls: z.number().int(),
+  inputTokens: z.number().int(),
+  outputTokens: z.number().int(),
+  costUsd: z.number(),
+});
+export type ModelUsage = z.infer<typeof ModelUsageSchema>;
+
+export const StatsPointSchema = z.object({
+  /** First day of the bucket (YYYY-MM-DD). */
+  start: z.string(),
+  costUsd: z.number(),
+  inputTokens: z.number().int(),
+  outputTokens: z.number().int(),
+  articlesScored: z.number().int(),
+  activeUsers: z.number().int(),
+});
+export type StatsPoint = z.infer<typeof StatsPointSchema>;
+
+export const AdminStatsSchema = z.object({
+  period: StatsPeriodSchema,
+  /** First day counted (UTC), or null for all time. */
+  from: z.string().nullable(),
+  /** Today (UTC), the last day counted. */
+  to: z.string(),
+  /** Bucket size of `series`. */
+  bucket: z.enum(['day', 'month']),
+  llm: LlmStatusSchema,
+  totals: z.object({
+    /** From the budget ledger, so it includes days before token tracking started. */
+    costUsd: z.number(),
+    calls: z.number().int(),
+    inputTokens: z.number().int(),
+    outputTokens: z.number().int(),
+    articlesFetched: z.number().int(),
+    /** Articles that got a blended score in the window. */
+    articlesScored: z.number().int(),
+    /** Articles that got a Claude or Gemini score in the window. */
+    articlesLlmScored: z.number().int(),
+    /** Distinct app installs that loaded the feed in the window. */
+    activeUsers: z.number().int(),
+  }),
+  models: z.array(ModelUsageSchema),
+  series: z.array(StatsPointSchema),
+});
+export type AdminStats = z.infer<typeof AdminStatsSchema>;
+
+/**
+ * Body of POST /admin/llm-control. Omitted fields keep their value; a null budget goes
+ * back to LLM_DAILY_BUDGET_USD.
+ */
+export const LlmControlUpdateSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    dailyBudgetUsd: z.number().min(0).max(1000).nullable().optional(),
+  })
+  .strict();
+export type LlmControlUpdate = z.infer<typeof LlmControlUpdateSchema>;
+
+/** Header carrying the app's anonymous install id, for the active-user count. */
+export const CLIENT_ID_HEADER = 'x-unbiased-client';
+
+/** One source on the dashboard's source list (GET /admin/sources). */
+export const AdminSourceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  country: z.string(),
+  language: z.string(),
+  hasFeed: z.boolean(),
+  /** Fetched by the worker. Off keeps the source's old articles. */
+  active: z.boolean(),
+  isCurated: z.boolean(),
+  /** Articles fetched in the last 7 days. */
+  articlesLast7Days: z.number().int(),
+  lastFetchedAt: z.string().nullable(),
+});
+export type AdminSource = z.infer<typeof AdminSourceSchema>;
+
+export const AdminSourceListSchema = z.object({ sources: z.array(AdminSourceSchema) });
+export type AdminSourceList = z.infer<typeof AdminSourceListSchema>;
+
+/** Body of POST /admin/sources/active: switch these sources on or off. */
+export const SourceActiveUpdateSchema = z
+  .object({ ids: z.array(z.uuid()).min(1).max(1000), active: z.boolean() })
+  .strict();
+export type SourceActiveUpdate = z.infer<typeof SourceActiveUpdateSchema>;

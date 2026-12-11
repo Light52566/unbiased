@@ -304,7 +304,7 @@ async def test_gemini_stops_at_its_budget_share_and_claude_blends_stand() -> Non
     ledger = MemorySpendLedger()
     settings = Settings(llm_daily_budget_usd=1.0, gemini_budget_share=0.5)
     gemini_budget = secondary_budget(settings, ledger)
-    assert gemini_budget is not None and gemini_budget.limit_usd == 0.5
+    assert gemini_budget.limit_usd == 1.0 and gemini_budget.share == 0.5
     gemini_budget._now = lambda: NOW
     ledger.days[NOW.date()] = 0.6  # past Gemini's share, under the cap
 
@@ -347,5 +347,6 @@ def test_build_scorers_caps_gemini_at_its_share() -> None:
                         gemini_budget_share=0.25)  # fmt: skip
     claude, gemini = build_scorers(settings).enabled("economic")
     assert claude._budget.limit_usd == 2.0  # type: ignore[attr-defined]
-    assert gemini._budget.limit_usd == 0.5  # type: ignore[attr-defined]
+    assert gemini._budget.limit_usd == 2.0  # type: ignore[attr-defined]
+    assert gemini._budget.share == 0.25  # type: ignore[attr-defined]
     assert claude._budget.ledger is gemini._budget.ledger  # type: ignore[attr-defined]

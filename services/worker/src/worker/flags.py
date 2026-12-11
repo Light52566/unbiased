@@ -24,7 +24,7 @@ from typing import Final, Literal, Protocol, get_args
 from anthropic import AsyncAnthropic
 from pydantic import BaseModel, ValidationError
 
-from worker.budget import DailyBudget
+from worker.budget import DailyBudget, Usage
 from worker.config import Settings, get_settings
 from worker.llm_scorer import (
     EFFORT,
@@ -210,7 +210,9 @@ class LLMFlagger:
         )
         if self._budget is not None:
             try:
-                await self._budget.record(cost)
+                await self._budget.record(
+                    cost, Usage(self._model, usage.input_tokens, usage.output_tokens)
+                )
             except Exception:
                 # The call is already paid for: keep its answer rather than waste it.
                 log.exception("could not record LLM spend of %.6f USD (flags)", cost)

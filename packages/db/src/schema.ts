@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   char,
   check,
@@ -62,6 +63,8 @@ export const sources = pgTable(
     isCurated: boolean('is_curated').notNull().default(false),
     /** Keep only the feed's title and summary, never the article's full text. */
     summaryOnly: boolean('summary_only').notNull().default(false),
+    /** Fetched by the worker. Switched on the admin dashboard; off keeps old articles. */
+    active: boolean('active').notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [
@@ -375,4 +378,56 @@ export const llmSpend = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check('llm_spend_usd_check', sql`${t.usd} >= 0`)],
+);
+
+/**
+ * Tokens and cost of LLM calls per UTC day and model, for the admin dashboard. Written next
+ * to llm_spend by the worker; llm_spend stays the budget's source of truth.
+ */
+export const llmUsage = pgTable(
+  'llm_usage',
+  {
+    day: date('day').notNull(),
+    model: text('model').notNull(),
+    calls: integer('calls').notNull().default(0),
+    inputTokens: bigint('input_tokens', { mode: 'number' }).notNull().default(0),
+    outputTokens: bigint('output_tokens', { mode: 'number' }).notNull().default(0),
+    usd: numeric('usd', { precision: 12, scale: 6 }).notNull().default('0'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: 'llm_usage_pkey', columns: [t.day, t.model] })],
+);
+
+/**
+ * Runtime switches for LLM scoring, edited from the admin dashboard and read by the worker
+ * before every paid call, so a change applies without a restart. One row (id = 1); no row
+ * means LLM scoring is on with LLM_DAILY_BUDGET_USD as the budget.
+ */
+export const llmControl = pgTable(
+  'llm_control',
+  {
+    id: integer('id').primaryKey().default(1),
+    /** Off = no paid LLM call; articles wait, as when the budget is spent. */
+    enabled: boolean('enabled').notNull().default(true),
+    /** Daily budget in USD overriding LLM_DAILY_BUDGET_USD; null = use the env value. */
+    dailyBudgetUsd: numeric('daily_budget_usd', { precision: 12, scale: 6 }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('llm_control_single_row', sql`${t.id} = 1`),
+    check('llm_control_budget_check', sql`${t.dailyBudgetUsd} IS NULL OR ${t.dailyBudgetUsd} >= 0`),
+  ],
+);
+
+/**
+ * Anonymous app installs seen per UTC day, for the active-user count. `client_hash` is the
+ * SHA-256 of a random id the app generates on first launch (no account, IP or device data).
+ */
+export const clientActivity = pgTable(
+  'client_activity',
+  {
+    day: date('day').notNull(),
+    clientHash: char('client_hash', { length: 64 }).notNull(),
+  },
+  (t) => [primaryKey({ name: 'client_activity_pkey', columns: [t.day, t.clientHash] })],
 );

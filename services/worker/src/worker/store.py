@@ -77,11 +77,11 @@ class PostgresFetchStore:
         self.pool = pool
 
     async def list_sources(self) -> list[Source]:
-        """Every source with a feed URL."""
+        """Every active source (switched on the admin dashboard) with a feed URL."""
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 f"SELECT {_SOURCE_COLUMNS} FROM sources"
-                " WHERE feed_url IS NOT NULL ORDER BY created_at, id"
+                " WHERE feed_url IS NOT NULL AND active ORDER BY created_at, id"
             )
             rows = await cur.fetchall()
         return [_source(row) for row in rows]
