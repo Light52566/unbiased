@@ -1,5 +1,5 @@
-import type { Filter } from '@unbiased/shared';
-import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import type { FeedOrder, FeedPage, Filter } from '@unbiased/shared';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { Platform } from 'react-native';
 
 import { apiBaseUrl } from '@/api/client';
@@ -11,6 +11,8 @@ import {
   filterChips,
   filterFromParams,
   filterToParams,
+  orderFromParams,
+  orderToParams,
   removeChip,
   setAxisBound,
   toggleValue,
@@ -51,6 +53,16 @@ describe('filter in the URL', () => {
     });
     expect(filterToParams({})).toEqual({});
     expect(filterFromParams({})).toEqual({});
+  });
+
+  it('round-trips the feed order and drops the parts the API would reject', () => {
+    const order: FeedOrder = { sort: 'balanced', balance: [2, 1, 2] };
+    expect(orderToParams(order)).toEqual({ sort: 'balanced', balance: '2,1,2' });
+    expect(orderFromParams(orderToParams(order))).toEqual(order);
+    expect(orderToParams({})).toEqual({});
+    expect(orderFromParams({ sort: 'balanced', balance: '0,0,0' })).toEqual({ sort: 'balanced' });
+    expect(orderFromParams({ sort: 'oldest', balance: '1,2,1' })).toEqual({});
+    expect(orderFromParams({ balance: '1,2,1' })).toEqual({});
   });
 
   it('round-trips through a URL as a shared link', () => {
@@ -242,6 +254,57 @@ describe('feed filters on screen', () => {
     // The unfiltered feed comes back from the query cache, so only the URL changes.
     expect(urlParams().has('axis.economic')).toBe(false);
     expect(screen.queryByLabelText(/^Filtreyi kaldır: Ekonomik/)).toBeNull();
+  });
+
+  it('switches to a balanced order, changes its target and shows the new mix', async () => {
+    // The API answers each order with its own mix of the same stories.
+    const page = (...ns: number[]) => ({ items: ns.map((n) => makeArticle(n)), nextCursor: null });
+    const mixes: Record<string, FeedPage> = {
+      '': page(1, 2, 3, 4),
+      'balanced:': page(1, 3, 2, 4),
+      'balanced:1,2,1': page(3, 1, 4, 2),
+    };
+    const fetchMock = mockFeedPages(page(1, 2, 3, 4));
+    fetchMock.mockImplementation(async (url: string) => {
+      const { searchParams } = new URL(url);
+      const key = searchParams.has('sort')
+        ? `${searchParams.get('sort')}:${searchParams.get('balance') ?? ''}`
+        : '';
+      return { ok: true, status: 200, json: async () => mixes[key] } as Response;
+    });
+    const titles = () => screen.getAllByText(/^Story \d$/).map((node) => node.props.children);
+    view = await renderRouter(routes, { initialUrl: '/?languages=tr' });
+    await screen.findByText('Story 1');
+    expect(titles()).toEqual(['Story 1', 'Story 2', 'Story 3', 'Story 4']);
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+    expect(screen.getByLabelText(tr.newest)).toBeChecked();
+    expect(screen.queryByText(tr.balanceTarget)).toBeNull();
+
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.balanced)));
+    expect(urlParams().get('sort')).toBe('balanced');
+    expect(urlParams().get('languages')).toBe('tr');
+    expect(screen.getByLabelText(tr.balanceEven)).toBeChecked();
+    let query = new URL(fetchMock.mock.calls.at(-1)![0]).searchParams;
+    expect(query.get('sort')).toBe('balanced');
+    expect(query.has('balance')).toBe(false);
+    expect(await screen.findByLabelText('Filtreyi kaldır: Dengeli: Eşit karışım')).toBeTruthy();
+    await waitFor(() => expect(titles()).toEqual(['Story 1', 'Story 3', 'Story 2', 'Story 4']));
+
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.balanceCentre)));
+    expect(urlParams().get('balance')).toBe('1,2,1');
+    query = new URL(fetchMock.mock.calls.at(-1)![0]).searchParams;
+    expect(query.get('balance')).toBe('1,2,1');
+    expect(query.get('languages')).toBe('tr');
+    expect(screen.getByLabelText(tr.balanceCentre)).toBeChecked();
+    await waitFor(() => expect(titles()).toEqual(['Story 3', 'Story 1', 'Story 4', 'Story 2']));
+
+    // Clearing the filter keeps the order; the order chip goes back to newest first.
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.clear)));
+    expect(urlParams().toString()).toBe('sort=balanced&balance=1%2C2%2C1');
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText('Filtreyi kaldır: Dengeli: Daha çok merkez')),
+    );
+    expect(urlParams().toString()).toBe('');
   });
 
   describe.each(['ios', 'web'] as const)('closing the sheet (%s layout)', (os) => {

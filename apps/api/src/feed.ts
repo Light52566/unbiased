@@ -111,6 +111,25 @@ export const FeedQuerySchema = z.object({
     'economy,migration',
   ),
   ...axisParams(),
+  sort: z
+    .string()
+    .optional()
+    .openapi({
+      description:
+        '`newest` (default) or `balanced`: each page re-ranked so its spread on every axis ' +
+        'approaches `balance`, no article moving more than a few places from newest first.',
+      example: 'balanced',
+    }),
+  balance: z
+    .string()
+    .optional()
+    .openapi({
+      description:
+        'Target spread for `sort=balanced`, the same on every axis: 2 to 5 comma-separated ' +
+        'weights over equal-width bins from -1 to 1. Default `1,1,1` (even thirds); `1,2,1` ' +
+        'asks for twice as many centre articles.',
+      example: '1,2,1',
+    }),
   limit: z.coerce
     .number()
     .int()
@@ -134,7 +153,9 @@ export const FeedItemSchema = SharedFeedItemSchema.openapi('FeedItem', {
 
 export const FeedPageSchema = z
   .object({
-    items: z.array(FeedItemSchema).openapi({ description: 'Newest first' }),
+    items: z
+      .array(FeedItemSchema)
+      .openapi({ description: 'Newest first, or re-ranked for balance with `sort=balanced`' }),
     nextCursor: z.string().nullable().openapi({ description: 'null on the last page' }),
   })
   .openapi('FeedPage');

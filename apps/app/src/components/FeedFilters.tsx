@@ -1,4 +1,11 @@
-import type { Axis, EventSummary, Filter, Source } from '@unbiased/shared';
+import {
+  DEFAULT_BALANCE_WEIGHTS,
+  type Axis,
+  type EventSummary,
+  type FeedOrder,
+  type Filter,
+  type Source,
+} from '@unbiased/shared';
 import { localize } from '@unbiased/ui';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -40,9 +47,31 @@ function languageName(code: string, locale: string) {
 
 const unique = (values: string[]) => [...new Set(values)].sort();
 
+/** Balance targets offered (weights over left, centre and right); `even` is the API default. */
+const BALANCE_PRESETS = [
+  ['even', 'filters.balanceEven', [1, 1, 1]],
+  ['centre', 'filters.balanceCentre', [1, 2, 1]],
+  ['edges', 'filters.balanceEdges', [2, 1, 2]],
+] as const;
+
+/** The preset `order` asks for, or undefined for a target from elsewhere (a shared link). */
+const presetOf = (order: FeedOrder) => {
+  const weights = (order.balance ?? DEFAULT_BALANCE_WEIGHTS).join(',');
+  return BALANCE_PRESETS.find(([, , w]) => w.join(',') === weights);
+};
+
+/** The order for a preset; the default target is left out so the URL stays short. */
+const balancedOrder = (weights: readonly number[]): FeedOrder =>
+  weights.join(',') === DEFAULT_BALANCE_WEIGHTS.join(',')
+    ? { sort: 'balanced' }
+    : { sort: 'balanced', balance: [...weights] };
+
 export interface FeedFiltersProps {
   filter: Filter;
   onChange: (filter: Filter) => void;
+  /** Newest first, or balanced toward a target spread. */
+  order?: FeedOrder;
+  onOrderChange?: (order: FeedOrder) => void;
   /** Sources the reader can pick from (curated plus their own). */
   sources: readonly Source[];
 }
@@ -51,7 +80,13 @@ export interface FeedFiltersProps {
  * A "Filters" button and one removable chip per active constraint. The button opens a
  * bottom sheet on phones and a side panel on web; every choice applies at once.
  */
-export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
+export function FeedFilters({
+  filter,
+  onChange,
+  order = {},
+  onOrderChange = () => {},
+  sources,
+}: FeedFiltersProps) {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const [open, setOpen] = useState(false);
@@ -212,6 +247,36 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
     );
   };
 
+  const balanced = order.sort === 'balanced';
+  const preset = presetOf(order);
+  const balanceLabel = preset ? t(preset[1]) : t('filters.balanceCustom');
+  const orderSections = [
+    section(t('filters.order'), [
+      pill(t('filters.newest'), !balanced, () => onOrderChange({})),
+      pill(t('filters.balanced'), balanced, () =>
+        onOrderChange(balancedOrder(preset?.[2] ?? DEFAULT_BALANCE_WEIGHTS)),
+      ),
+    ]),
+    balanced
+      ? section(
+          t('filters.balanceTarget'),
+          BALANCE_PRESETS.map(([key, label, weights]) =>
+            pill(t(label), preset?.[0] === key, () => onOrderChange(balancedOrder(weights))),
+          ),
+        )
+      : null,
+  ];
+  const orderLabel = t('filters.balancedChip', { target: balanceLabel });
+  const orderChip = balanced
+    ? pill(
+        `${orderLabel} ✕`,
+        undefined,
+        () => onOrderChange({}),
+        t('filters.remove', { label: orderLabel }),
+        'order',
+      )
+    : null;
+
   const chips = filterChips(filter);
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>
@@ -226,6 +291,7 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
           `${chip.kind}:${chip.value}`,
         );
       })}
+      {orderChip}
       <Modal
         visible={open}
         transparent
@@ -254,6 +320,7 @@ export function FeedFilters({ filter, onChange, sources }: FeedFiltersProps) {
           >
             <Text style={{ color: colors.text, fontSize: fontSize.lg }}>{t('filters.title')}</Text>
             <ScrollView contentContainerStyle={{ gap: spacing.lg }}>
+              {orderSections}
               {listSection(
                 t('filters.sources'),
                 'sourceIds',

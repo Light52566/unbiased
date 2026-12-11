@@ -4,9 +4,12 @@ import { describe, test } from 'node:test';
 import fc from 'fast-check';
 
 import {
+  feedQueryKey,
   feedSearchParams,
   filterFromSearchParams,
+  orderFromSearchParams,
   type FeedFilterSearchParams,
+  type FeedOrder,
   type Filter,
 } from './index.ts';
 import { filterArb } from './testing.ts';
@@ -87,5 +90,50 @@ describe('filterFromSearchParams', () => {
     const decoded = decode(new URLSearchParams({ 'axis.ekonomik': '0,1' }));
     assert.ok(!decoded.success);
     assert.deepEqual(decoded.error.issues[0]?.path, ['axis.ekonomik']);
+  });
+});
+
+describe('feed order in the query string', () => {
+  const orderOf = (query: URLSearchParams) =>
+    orderFromSearchParams({
+      sort: query.get('sort') ?? undefined,
+      balance: query.get('balance') ?? undefined,
+    });
+
+  test('the default order writes no params', () => {
+    assert.equal(feedSearchParams({ order: {} }).toString(), '');
+    assert.equal(feedSearchParams({ order: { sort: 'newest' } }).toString(), '');
+  });
+
+  test('a balanced order with a target round-trips next to the filter', () => {
+    const order: FeedOrder = { sort: 'balanced', balance: [1, 2, 1] };
+    const query = feedSearchParams({ filter: { languages: ['tr'] }, order });
+    assert.equal(query.get('sort'), 'balanced');
+    assert.equal(query.get('balance'), '1,2,1');
+    assert.equal(query.get('languages'), 'tr');
+    assert.deepEqual(orderOf(query).data, order);
+  });
+
+  test('rejects an unknown sort, a malformed or all-zero target, and balance without sort', () => {
+    for (const params of [
+      { sort: 'oldest' },
+      { sort: 'balanced', balance: '1,,1' },
+      { sort: 'balanced', balance: '0x1,1,1' },
+      { sort: 'balanced', balance: '0,0,0' },
+      { sort: 'balanced', balance: '1' },
+      { sort: 'balanced', balance: '-1,1,1' },
+      { balance: '1,1,1' },
+    ]) {
+      assert.equal(orderFromSearchParams(params).success, false, JSON.stringify(params));
+    }
+  });
+
+  test('a balanced order gets its own cache key; the default keeps the filter key', () => {
+    assert.deepEqual(feedQueryKey({}, { sort: 'newest' }), feedQueryKey({}));
+    assert.notDeepEqual(feedQueryKey({}, { sort: 'balanced' }), feedQueryKey({}));
+    assert.notDeepEqual(
+      feedQueryKey({}, { sort: 'balanced', balance: [1, 2, 1] }),
+      feedQueryKey({}, { sort: 'balanced', balance: [1, 1, 1] }),
+    );
   });
 });
