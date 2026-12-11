@@ -65,6 +65,47 @@ describe('filter in the URL', () => {
     expect(orderFromParams({ balance: '1,2,1' })).toEqual({});
   });
 
+  it('round-trips a per-axis balance target with sort=balanced', () => {
+    const order: FeedOrder = {
+      sort: 'balanced',
+      balance: [1, 1, 1],
+      axisBalance: { economic: [2, 1, 2], government_alignment: [1, 0, 1] },
+    };
+    expect(orderToParams(order)).toEqual({
+      sort: 'balanced',
+      balance: '1,1,1',
+      'balance.economic': '2,1,2',
+      'balance.government_alignment': '1,0,1',
+    });
+    expect(orderFromParams(orderToParams(order))).toEqual(order);
+    // Through a shared link, next to filter params.
+    const link = new URL(
+      `https://unbiased.example/?${new URLSearchParams({ ...filterToParams(turkish), ...orderToParams(order) })}`,
+    );
+    expect(orderFromParams(Object.fromEntries(link.searchParams))).toEqual(order);
+    // Expo Router may give a repeated param as an array; the first value wins.
+    expect(orderFromParams({ sort: 'balanced', 'balance.social': ['1,2,1', '0,0,0'] })).toEqual({
+      sort: 'balanced',
+      axisBalance: { social: [1, 2, 1] },
+    });
+  });
+
+  it('rejects an unknown or invalid balance.<id>, keeping sort', () => {
+    expect(
+      orderFromParams({
+        sort: 'balanced',
+        'balance.economic': '2,1,2',
+        'balance.cultural': '1,1,1',
+      }),
+    ).toEqual({ sort: 'balanced' });
+    expect(orderFromParams({ sort: 'balanced', 'balance.economic': '0,0,0' })).toEqual({
+      sort: 'balanced',
+    });
+    expect(orderFromParams({ sort: 'newest', 'balance.economic': '2,1,2' })).toEqual({
+      sort: 'newest',
+    });
+  });
+
   it('round-trips through a URL as a shared link', () => {
     const link = new URL(
       `https://unbiased.example/?${new URLSearchParams(filterToParams(turkish))}`,
