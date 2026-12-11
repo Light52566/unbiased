@@ -5,14 +5,11 @@
 // Every headline here is made up; the feed shows a banner saying so.
 import {
   AXIS_IDS,
-  BLINDSPOT_MIN_SCORED,
-  BLINDSPOT_SHARE,
-  SPREAD_BINS,
+  coverageSpread,
   type AddSourceRequest,
   type Article,
   type ArticleDetail,
   type Axis,
-  type EventAxisSpread,
   type EventDetail,
   type EventPage,
   type EventSummary,
@@ -331,34 +328,6 @@ const OFFSETS = [-0.4, 0.3, -0.15, 0.45, 0.05, -0.3, 0.2, -0.05, 0.35];
 
 const clampAxis = (v: number) => Math.round(Math.min(1, Math.max(-1, v)) * 100) / 100;
 
-/** Same fifths as the API's spread: [-1, -0.6), [-0.6, -0.2), [-0.2, 0.2), [0.2, 0.6), [0.6, 1]. */
-const fifth = (v: number) => [-0.6, -0.2, 0.2, 0.6].filter((edge) => v >= edge).length;
-
-/** Spread and blindspot per axis, computed as GET /events/{id} does (apps/api/src/spread.ts). */
-function demoSpread(articles: readonly FeedItem[]): EventAxisSpread[] {
-  return AXIS_IDS.map((axis) => {
-    const counts = Array.from({ length: SPREAD_BINS }, () => 0);
-    for (const article of articles) {
-      const score = article.scores.find((s) => s.axis === axis)?.score;
-      if (score !== null && score !== undefined) counts[fifth(score)]! += 1;
-    }
-    const scoredCount = counts.reduce((sum, n) => sum + n, 0);
-    const shares = counts.map((n) => (scoredCount > 0 ? n / scoredCount : 0));
-    const enough = scoredCount >= BLINDSPOT_MIN_SCORED;
-    const thinNegative = enough && shares[0]! + shares[1]! < BLINDSPOT_SHARE;
-    const thinPositive = enough && shares[3]! + shares[4]! < BLINDSPOT_SHARE;
-    const blindspot =
-      thinNegative && thinPositive
-        ? 'both'
-        : thinNegative
-          ? 'negative'
-          : thinPositive
-            ? 'positive'
-            : null;
-    return { axis, scoredCount, shares, blindspot };
-  });
-}
-
 /**
  * Answers GET /events/{id} like the API does (limit, cursor), or undefined for an unknown id.
  * Members are the event's `articleCount` newest samples from its countries and languages,
@@ -388,7 +357,7 @@ export function demoEvent(id: string, url: URL): EventDetail | undefined {
         };
       }),
     }));
-  const spread = demoSpread(members);
+  const spread = coverageSpread(members);
   const limit = whole(url.searchParams.get('limit'), 1, 50);
   const offset = whole(url.searchParams.get('cursor'), 0, 0);
   const end = offset + limit;

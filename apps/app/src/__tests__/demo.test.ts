@@ -1,5 +1,6 @@
 import {
   AXIS_IDS,
+  coverageSpread,
   createApiClient,
   EventDetailSchema,
   EventPageSchema,
@@ -212,6 +213,8 @@ describe('demo feed', () => {
       }
       expect(event.spread.map((s) => s.axis)).toEqual([...AXIS_IDS]);
       expect(event.spread.every((s) => s.scoredCount === summary.articleCount)).toBe(true);
+      // The same implementation as GET /events/{id}, so the demo cannot drift from the API.
+      expect(event.spread).toEqual(coverageSpread(event.articles));
       expect(event.blindspot).toBe(event.spread.some((s) => s.blindspot !== null));
     }
   });

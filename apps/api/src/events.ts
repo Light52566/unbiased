@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import {
   AXIS_IDS,
+  coverageSpread,
   EventAxisSpreadSchema as SharedEventAxisSpreadSchema,
   EventDetailSchema as SharedEventDetailSchema,
   EventSummarySchema as SharedEventSummarySchema,
@@ -20,7 +21,6 @@ import {
   type ArticleSourceRow,
   type FeedCursor,
 } from './feed.js';
-import { coverageSpread } from './spread.js';
 
 export const EVENTS_DEFAULT_LIMIT = 20;
 
