@@ -21,6 +21,7 @@ from worker.budget import (
     PostgresSpendLedger,
     Usage,
     daily_budget,
+    primary_budget,
     secondary_budget,
 )
 from worker.config import Settings
@@ -189,14 +190,43 @@ async def test_the_dashboard_budget_overrides_the_env_and_keeps_the_gemini_share
     claude = daily_budget(settings, ledger)
     gemini = secondary_budget(settings, ledger)
     clock_day = claude.today()
-    ledger.days[clock_day] = 1.5
+    await ledger.add(clock_day, 1.5, Usage(settings.gemini_model, 1, 1))
     with pytest.raises(BudgetExhausted):
         await claude.check()
     ledger.llm_control = LLMControl(daily_budget_usd=4.0)
     await claude.check()  # 1.5 of 4
-    await gemini.check()  # 1.5 of 2
-    ledger.days[clock_day] = 2.5
+    await gemini.check()  # Gemini's 1.5 of 2
+    await ledger.add(clock_day, 1.0, Usage(settings.gemini_model, 1, 1))
     await claude.check()
+    with pytest.raises(BudgetExhausted):
+        await gemini.check()  # Gemini's 2.5 of 2
+
+
+async def test_each_family_counts_only_its_own_spend_against_its_share() -> None:
+    """#583: Claude spending past Gemini's share must not stop Gemini, and the other way round."""
+    ledger = MemorySpendLedger()
+    settings = Settings(llm_daily_budget_usd=1.0, gemini_budget_share=0.5)
+    claude = primary_budget(settings, ledger)
+    gemini = secondary_budget(settings, ledger)
+    day = claude.today()
+    await ledger.add(day, 0.45, Usage(settings.llm_model, 1, 1))
+    await claude.check()
+    await gemini.check()
+    await ledger.add(day, 0.1, Usage(settings.llm_model, 1, 1))  # Claude 0.55 of its 0.5
+    with pytest.raises(BudgetExhausted):
+        await claude.check()
+    await gemini.check()  # total 0.55, but Gemini has spent nothing
+    await ledger.add(day, 0.5, Usage(settings.gemini_model, 1, 1))  # Gemini 0.5 of 0.5
+    with pytest.raises(BudgetExhausted):
+        await gemini.check()
+
+
+async def test_the_whole_cap_stops_every_family() -> None:
+    ledger = MemorySpendLedger()
+    settings = Settings(llm_daily_budget_usd=1.0, gemini_budget_share=0.5)
+    gemini = secondary_budget(settings, ledger)
+    # Spend without a model (e.g. POST /score before #583) still counts toward the cap.
+    await ledger.add(gemini.today(), 1.0)
     with pytest.raises(BudgetExhausted):
         await gemini.check()
 
@@ -219,6 +249,11 @@ async def test_postgres_control_and_token_usage(pg_pool: AsyncConnectionPool[Any
         day, calls, tokens_in, tokens_out, usd = rows[0]
         assert (day, calls, tokens_in, tokens_out) == (NOW.date(), 2, 2000, 400)
         assert float(usd) == pytest.approx(2 * CALL_USD)
+        cur = await conn.execute("SELECT model FROM llm_usage")
+        (model,) = await cur.fetchone() or ("",)
+    assert await ledger.spent_by(NOW.date(), model) == pytest.approx(2 * CALL_USD)
+    assert await ledger.spent_by(NOW.date(), "another-model") == 0.0
+    async with pg_pool.connection() as conn:
         await conn.execute(
             "INSERT INTO llm_control (id, enabled, daily_budget_usd) VALUES (1, false, 0.25)"
         )
