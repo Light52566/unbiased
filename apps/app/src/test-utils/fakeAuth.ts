@@ -63,6 +63,8 @@ export const fakeAuthModule = {
       social: (...args: unknown[]) => fakeAuth.social(...(args as [])),
     },
     signOut: (...args: unknown[]) => fakeAuth.signOut(...(args as [])),
+    /** The stored session cookie the native client sends; a fixed stand-in here. */
+    getCookie: async () => (current ? 'better-auth.session_token=test' : ''),
   },
   authCallbackUrl: () => '/auth-callback',
   storeSessionCookie: (...args: unknown[]) => fakeAuth.storeSessionCookie(...(args as [])),

@@ -16,7 +16,7 @@ from fake_llm import ANCHORS, PRICING, FakeClient, fake_scorer
 from test_score_step import MemoryScoreStore, tr_article
 
 from worker.blend import blend_version
-from worker.budget import BudgetExhausted, DailyBudget, MemorySpendLedger
+from worker.budget import BudgetExhausted, DailyBudget, MemorySpendLedger, Usage
 from worker.config import Settings
 from worker.gemini_scorer import (
     BASE_VERSION,
@@ -306,7 +306,8 @@ async def test_gemini_stops_at_its_budget_share_and_claude_blends_stand() -> Non
     gemini_budget = secondary_budget(settings, ledger)
     assert gemini_budget.limit_usd == 1.0 and gemini_budget.share == 0.5
     gemini_budget._now = lambda: NOW
-    ledger.days[NOW.date()] = 0.6  # past Gemini's share, under the cap
+    # Gemini's own spend is past its share; the day's total is under the cap.
+    await ledger.add(NOW.date(), 0.6, Usage(settings.gemini_model, 1, 1))
 
     claude = fake_scorer(FakeClient(), budget=DailyBudget(ledger, 1.0, now=lambda: NOW))
     fake = FakeGemini()
@@ -349,4 +350,15 @@ def test_build_scorers_caps_gemini_at_its_share() -> None:
     assert claude._budget.limit_usd == 2.0  # type: ignore[attr-defined]
     assert gemini._budget.limit_usd == 2.0  # type: ignore[attr-defined]
     assert gemini._budget.share == 0.25  # type: ignore[attr-defined]
+    assert claude._budget.share == 0.75  # type: ignore[attr-defined]
+    # Each share is counted on that family's own spend (#583).
+    assert gemini._budget.model == settings.gemini_model  # type: ignore[attr-defined]
+    assert claude._budget.model == settings.llm_model  # type: ignore[attr-defined]
     assert claude._budget.ledger is gemini._budget.ledger  # type: ignore[attr-defined]
+
+
+def test_build_scorers_gives_a_single_family_the_whole_cap() -> None:
+    settings = Settings(gemini_api_key="g", llm_daily_budget_usd=2.0, gemini_budget_share=0.25)
+    (gemini,) = build_scorers(settings).enabled("economic")
+    assert gemini._budget.share == 1.0  # type: ignore[attr-defined]
+    assert gemini._budget.model is None  # type: ignore[attr-defined]

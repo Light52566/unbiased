@@ -1,5 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
+import { sourceDocument } from '@/settings/documents';
+import { pushSettings } from '@/settings/push';
+
 import { DEFAULT_PREFS, parsePrefs, serializePrefs, type SourcePrefs } from './prefs';
 import { readStored, writeStored } from './storage';
 
@@ -33,7 +36,18 @@ export function updateSourcePrefs(change: (prefs: SourcePrefs) => SourcePrefs) {
     void loadSourcePrefs().then(() => updateSourcePrefs(change));
     return;
   }
-  const prefs = change(state.prefs);
+  const before = state.prefs;
+  const prefs = change(before);
+  set({ loaded: true, prefs });
+  void writeStored(serializePrefs(prefs));
+  if (prefs !== before) pushSettings({ sources: sourceDocument(prefs) });
+}
+
+/** The current choice, outside React. */
+export const getSourcePrefs = () => state.prefs;
+
+/** Take the account's copy: keep it on the device too, without sending it back. */
+export function replaceSourcePrefs(prefs: SourcePrefs) {
   set({ loaded: true, prefs });
   void writeStored(serializePrefs(prefs));
 }

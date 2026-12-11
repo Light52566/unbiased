@@ -3,6 +3,7 @@
 import { resetAxisPrefsMemory } from '@/axes/useAxisPrefs';
 import { resetListsMemory } from '@/lists/useLists';
 import { resetSavedFeedsMemory } from '@/savedFeeds/useSavedFeeds';
+import { stopSettingsSync } from '@/settings/sync';
 import { resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
 import { fakeAuth } from '@/test-utils/fakeAuth';
 
@@ -62,6 +63,7 @@ jest.mock('@/lists/storage', () => {
 });
 
 afterEach(() => {
+  stopSettingsSync();
   fakeAuth.reset();
   (jest.requireMock('@/lists/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   resetListsMemory();

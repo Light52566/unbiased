@@ -20,6 +20,11 @@ The admin dashboard can switch LLM scoring off and override the budget at runtim
 call without a restart. Off raises `LLMDisabled` (a `BudgetExhausted`): articles wait,
 exactly as when the budget is spent. Each recorded call also adds its tokens to
 `llm_usage`, per day and model, for the dashboard.
+
+With two LLM families the cap is split by model (#583): a `DailyBudget` with a `model`
+stops when that model's own spend (from `llm_usage`) reaches its share, and every budget
+also stops when the day's total reaches the whole cap. Measuring the share on the total
+instead let Claude spend Gemini's half first, so Gemini never ran.
 """
 
 import logging
@@ -71,6 +76,7 @@ class Usage:
 
 class SpendLedger(Protocol):
     async def spent(self, day: date) -> float: ...
+    async def spent_by(self, day: date, model: str) -> float: ...
     async def add(self, day: date, usd: float, usage: Usage | None = None) -> None: ...
     async def control(self) -> LLMControl: ...
 
@@ -81,14 +87,19 @@ class MemorySpendLedger:
     def __init__(self) -> None:
         self.days: dict[date, float] = {}
         self.usage: dict[tuple[date, str], tuple[int, int, int]] = {}
+        self.model_usd: dict[tuple[date, str], float] = {}
         self.llm_control = LLMControl()
 
     async def spent(self, day: date) -> float:
         return self.days.get(day, 0.0)
 
+    async def spent_by(self, day: date, model: str) -> float:
+        return self.model_usd.get((day, model), 0.0)
+
     async def add(self, day: date, usd: float, usage: Usage | None = None) -> None:
         self.days[day] = self.days.get(day, 0.0) + usd
         if usage is not None:
+            self.model_usd[(day, usage.model)] = self.model_usd.get((day, usage.model), 0.0) + usd
             calls, tokens_in, tokens_out = self.usage.get((day, usage.model), (0, 0, 0))
             self.usage[(day, usage.model)] = (
                 calls + 1,
@@ -109,6 +120,14 @@ class PostgresSpendLedger:
     async def spent(self, day: date) -> float:
         async with self.pool.connection() as conn:
             cur = await conn.execute("SELECT usd FROM llm_spend WHERE day = %s", (day,))
+            row = await cur.fetchone()
+        return float(row[0]) if row else 0.0
+
+    async def spent_by(self, day: date, model: str) -> float:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT usd FROM llm_usage WHERE day = %s AND model = %s", (day, model)
+            )
             row = await cur.fetchone()
         return float(row[0]) if row else 0.0
 
@@ -147,7 +166,10 @@ def utc_now() -> datetime:
 
 class DailyBudget:
     """The day's cap: `share` of the budget, which is `llm_control.daily_budget_usd` when set
-    and else `limit_usd` (LLM_DAILY_BUDGET_USD; None = no cap)."""
+    and else `limit_usd` (LLM_DAILY_BUDGET_USD; None = no cap).
+
+    Without `model` the share is measured on the day's total spend. With `model` it is
+    measured on that model's own spend, and the whole budget still caps the total."""
 
     def __init__(
         self,
@@ -155,11 +177,13 @@ class DailyBudget:
         limit_usd: float | None,
         *,
         share: float = 1.0,
+        model: str | None = None,
         now: Callable[[], datetime] = utc_now,
     ) -> None:
         self.ledger = ledger
         self.limit_usd = limit_usd
         self.share = share
+        self.model = model
         self._now = now
         self._capped_day: date | None = None
         self._disabled_logged = False
@@ -188,6 +212,11 @@ class DailyBudget:
         limit = base * self.share
         try:
             spent = await self.ledger.spent(day)
+            if self.model is not None:
+                if spent >= base:  # the whole cap, shared by every model
+                    limit = base
+                else:
+                    spent = await self.ledger.spent_by(day, self.model)
         except Exception as e:
             log.warning(
                 "LLM spend ledger unreachable (%s); treating the budget as spent for %s (UTC)",
@@ -200,8 +229,9 @@ class DailyBudget:
         if self._capped_day != day:
             self._capped_day = day
             log.warning(
-                "LLM daily budget reached: spent %.6f of %.2f USD on %s (UTC); "
+                "LLM daily budget reached%s: spent %.6f of %.2f USD on %s (UTC); "
                 "LLM scoring paused until the next UTC day",
+                f" for {self.model}" if self.model and limit < base else "",
                 spent,
                 limit,
                 day,
@@ -221,5 +251,21 @@ def daily_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
 
 def secondary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
     """The Gemini scorer's budget in the score step: the same ledger, capped at
-    GEMINI_BUDGET_SHARE of the day's budget, so Claude keeps the rest."""
-    return DailyBudget(ledger, settings.llm_daily_budget_usd, share=settings.gemini_budget_share)
+    GEMINI_BUDGET_SHARE of the day's budget, counted on Gemini's own spend."""
+    return DailyBudget(
+        ledger,
+        settings.llm_daily_budget_usd,
+        share=settings.gemini_budget_share,
+        model=settings.gemini_model,
+    )
+
+
+def primary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
+    """Claude's budget when Gemini also scores: the rest of the day's budget after
+    GEMINI_BUDGET_SHARE, counted on Claude's own spend, so neither family starves the other."""
+    return DailyBudget(
+        ledger,
+        settings.llm_daily_budget_usd,
+        share=1.0 - settings.gemini_budget_share,
+        model=settings.llm_model,
+    )

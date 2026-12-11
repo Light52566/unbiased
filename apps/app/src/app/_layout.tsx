@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { makeQueryClient } from '@/api/queryClient';
 import '@/i18n';
 import { useListSyncOnSignIn } from '@/lists/useLists';
+import { SettingsSync } from '@/settings/SettingsSync';
 import { useTheme } from '@/theme/useTheme';
 
 export default function RootLayout() {
@@ -29,6 +30,7 @@ export default function RootLayout() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <SettingsSync />
       <ThemeProvider value={navTheme}>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen
