@@ -19,6 +19,7 @@ import {
   type FeedPage,
   type FeedPageRequest,
 } from './feed.ts';
+import { SharedListSchema, type SharedList } from './list.ts';
 import {
   ScoreSnippetResponseSchema,
   type ScoreSnippetRequest,
@@ -101,6 +102,11 @@ export interface ApiClient {
     request: ScoreSnippetRequest,
     options?: { signal?: AbortSignal },
   ): Promise<ScoreSnippetResponse>;
+  /**
+   * A list shared by link, read without signing in. A revoked or unknown token throws ApiError
+   * with status 404.
+   */
+  getSharedList(token: string, options?: { signal?: AbortSignal }): Promise<SharedList>;
   /**
    * The signed-in reader's synced settings (`GET /me/settings`); each kind is null until
    * saved. Needs a `fetch` that sends the session; signed out this throws ApiError 401.
@@ -242,6 +248,11 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
     async scoreSnippet(request, { signal } = {}) {
       const body = await requestJson('/score', { signal, body: request });
       return parse(ScoreSnippetResponseSchema, body, '/score');
+    },
+
+    async getSharedList(token, { signal } = {}) {
+      const path = `/shared/lists/${encodeURIComponent(token)}`;
+      return parse(SharedListSchema, await requestJson(path, { signal }), path);
     },
 
     async getSettings({ signal } = {}) {

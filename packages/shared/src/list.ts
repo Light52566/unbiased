@@ -54,3 +54,28 @@ export const ListItemInputSchema = z.strictObject({
   note: z.string().trim().max(LIST_NOTE_MAX).nullable().optional(),
 });
 export type ListItemInput = z.infer<typeof ListItemInputSchema>;
+
+/** Length of a share token: 32 base64url characters, 192 random bits. */
+export const SHARE_TOKEN_LENGTH = 32;
+/** The secret in a list's public link (`/shared/<token>`). */
+export const ShareTokenSchema = z
+  .string()
+  .length(SHARE_TOKEN_LENGTH)
+  .regex(/^[A-Za-z0-9_-]+$/);
+
+/** Answer of `PUT /lists/{id}/share`: the token of the list's public read-only link. */
+export const ListShareSchema = z.object({ token: ShareTokenSchema });
+export type ListShare = z.infer<typeof ListShareSchema>;
+
+/**
+ * A shared list as anyone with its link sees it (`GET /shared/lists/{token}`): the name and
+ * the articles, without the owner, ids or the owner's private notes.
+ */
+export const SharedListSchema = z.object({
+  name: z.string().min(1),
+  /** The owner's default list; the page shows it under its localized name. */
+  isDefault: z.boolean(),
+  updatedAt: TimestampSchema,
+  items: z.array(ListItemSchema.pick({ article: true, addedAt: true })),
+});
+export type SharedList = z.infer<typeof SharedListSchema>;

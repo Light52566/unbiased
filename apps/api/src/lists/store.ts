@@ -1,4 +1,12 @@
-import { DEFAULT_LIST_NAME, type List, type ListDetail, type ListItem } from '@unbiased/shared';
+import { randomBytes } from 'node:crypto';
+
+import {
+  DEFAULT_LIST_NAME,
+  type List,
+  type ListDetail,
+  type ListItem,
+  type SharedList,
+} from '@unbiased/shared';
 import type { Sql } from '../db.js';
 
 /**
@@ -24,7 +32,19 @@ export interface ListStore {
     note: string | null | undefined,
   ): Promise<'created' | 'updated' | 'no_list' | 'no_article'>;
   removeItem(userId: string, listId: string, articleId: string): Promise<boolean>;
+  /**
+   * The token of the list's public link: the current one, or a new one when the list is not
+   * shared. Undefined when the reader has no such list.
+   */
+  share(userId: string, listId: string): Promise<string | undefined>;
+  /** Revokes the list's link. False when the reader has no such list. */
+  unshare(userId: string, listId: string): Promise<boolean>;
+  /** The list a link token names, for anyone; undefined for revoked or unknown tokens. */
+  getShared(token: string): Promise<SharedList | undefined>;
 }
+
+/** A new share token: 192 random bits, base64url (SHARE_TOKEN_LENGTH characters). */
+export const newShareToken = () => randomBytes(24).toString('base64url');
 
 interface ListRow {
   id: string;
@@ -80,6 +100,15 @@ export function createPgListStore(sql: Sql): ListStore {
     where l.user_id = ${userId} and (${listId}::uuid is null or l.id = ${listId}::uuid)
     order by l.is_default desc, l.created_at, l.id`;
 
+  const itemRows = (listId: string) => sql<ItemRow[]>`
+    select a.id as article_id, a.url, a.title, a.language, a.country, a.published_at,
+      s.id as source_id, s.name as source_name, i.note, i.created_at as added_at
+    from list_items i
+    join articles a on a.id = i.article_id
+    join sources s on s.id = a.source_id
+    where i.list_id = ${listId}
+    order by i.created_at desc, a.id`;
+
   return {
     async ensureDefault(userId) {
       await sql`
@@ -95,14 +124,7 @@ export function createPgListStore(sql: Sql): ListStore {
     async get(userId, listId) {
       const [row] = await listRows(userId, listId);
       if (!row) return undefined;
-      const items = await sql<ItemRow[]>`
-        select a.id as article_id, a.url, a.title, a.language, a.country, a.published_at,
-          s.id as source_id, s.name as source_name, i.note, i.created_at as added_at
-        from list_items i
-        join articles a on a.id = i.article_id
-        join sources s on s.id = a.source_id
-        where i.list_id = ${listId}
-        order by i.created_at desc, a.id`;
+      const items = await itemRows(listId);
       return { ...toList(row), items: items.map(toItem) };
     },
 
@@ -160,6 +182,42 @@ export function createPgListStore(sql: Sql): ListStore {
       if (rows.length === 0) return false;
       await sql`update lists set updated_at = now() where id = ${listId}`;
       return true;
+    },
+
+    async share(userId, listId) {
+      // Keeps the current token, so sharing twice gives the same link.
+      const [row] = await sql<{ share_token: string }[]>`
+        update lists set share_token = coalesce(share_token, ${newShareToken()})
+        where id = ${listId} and user_id = ${userId}
+        returning share_token`;
+      return row?.share_token;
+    },
+
+    async unshare(userId, listId) {
+      const rows = await sql`
+        update lists set share_token = null
+        where id = ${listId} and user_id = ${userId}
+        returning id`;
+      return rows.length > 0;
+    },
+
+    async getShared(token) {
+      const [row] = await sql<
+        { id: string; name: string; is_default: boolean; updated_at: Date }[]
+      >`
+        select id, name, is_default, updated_at from lists where share_token = ${token}`;
+      if (!row) return undefined;
+      const items = await itemRows(row.id);
+      return {
+        name: row.name,
+        isDefault: row.is_default,
+        updatedAt: row.updated_at.toISOString(),
+        // The owner's notes stay private.
+        items: items.map((r) => {
+          const { article, addedAt } = toItem(r);
+          return { article, addedAt };
+        }),
+      };
     },
   };
 }

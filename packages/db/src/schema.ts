@@ -539,11 +539,17 @@ export const lists = pgTable(
     /** As the reader typed it; the app shows the default list under its localized name. */
     name: text('name').notNull(),
     isDefault: boolean('is_default').notNull().default(false),
+    /**
+     * Secret of the list's public read-only link, null while the list is not shared. Revoking
+     * sets it back to null; sharing again mints a new one, so an old link never works again.
+     */
+    shareToken: text('share_token'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index('lists_user_id_idx').on(t.userId, t.createdAt),
+    uniqueIndex('lists_share_token_key').on(t.shareToken),
     // At most one default list per reader. The limits match LIST_NAME_MAX and LIST_NOTE_MAX
     // in @unbiased/shared.
     uniqueIndex('lists_user_default_key')

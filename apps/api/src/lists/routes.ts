@@ -4,6 +4,9 @@ import {
   ListInputSchema,
   ListItemInputSchema,
   ListSchema,
+  ListShareSchema,
+  SharedListSchema,
+  ShareTokenSchema,
 } from '@unbiased/shared';
 import { requireUser } from '../auth.js';
 import type { ListStore } from './store.js';
@@ -32,6 +35,8 @@ export const ListErrorSchema = z
 const ListOut = ListSchema.openapi('List');
 const ListDetailOut = ListDetailSchema.openapi('ListDetail');
 const ListPageSchema = z.object({ lists: z.array(ListOut) }).openapi('ListPage');
+const ListShareOut = ListShareSchema.openapi('ListShare');
+const SharedListOut = SharedListSchema.openapi('SharedList');
 
 const ListParamsSchema = z.object({
   id: z.uuid().openapi({ param: { name: 'id', in: 'path' } }),
@@ -145,6 +150,49 @@ const deleteItemRoute = createRoute({
   },
 });
 
+const shareRoute = createRoute({
+  method: 'put',
+  path: '/lists/{id}/share',
+  tags,
+  security,
+  summary: 'Share a list by a public read-only link',
+  description:
+    'Returns the token of the link `/shared/<token>`. A shared list keeps its token; ' +
+    'after a revoke, sharing again makes a new one.',
+  request: { params: ListParamsSchema },
+  responses: { 200: json(ListShareOut, 'The link token'), ...invalid, ...notFound, ...errors },
+});
+
+const unshareRoute = createRoute({
+  method: 'delete',
+  path: '/lists/{id}/share',
+  tags,
+  security,
+  summary: 'Revoke the public link of a list',
+  description: 'The old link stops working at once. Revoking a list that is not shared is fine.',
+  request: { params: ListParamsSchema },
+  responses: { 204: { description: 'Revoked' }, ...invalid, ...notFound, ...errors },
+});
+
+const sharedListRoute = createRoute({
+  method: 'get',
+  path: '/shared/lists/{token}',
+  tags,
+  summary: 'A list shared by link, for anyone with the link',
+  description: 'No sign-in. The owner and their notes are left out.',
+  request: {
+    params: z.object({
+      token: ShareTokenSchema.openapi({ param: { name: 'token', in: 'path' } }),
+    }),
+  },
+  responses: {
+    200: json(SharedListOut, 'The shared list'),
+    400: json(ListErrorSchema, 'Not a share token'),
+    404: json(ListErrorSchema, 'No list is shared under this token (revoked or never made)'),
+    503: json(ListErrorSchema, 'No database is configured'),
+  },
+});
+
 const notFoundBody = (message = 'No list has this id') => ({
   error: 'not_found' as const,
   message,
@@ -221,5 +269,27 @@ export function registerListRoutes(app: OpenAPIHono, deps: ListRouteDeps) {
     return removed
       ? c.body(null, 204)
       : c.json(notFoundBody('The article is not on this list'), 404);
+  });
+
+  app.openapi(shareRoute, async (c) => {
+    if (!deps.lists) return c.json(unavailable, 503);
+    const token = await deps.lists.share(userId(c), c.req.valid('param').id);
+    return token ? c.json({ token }, 200) : c.json(notFoundBody(), 404);
+  });
+
+  app.openapi(unshareRoute, async (c) => {
+    if (!deps.lists) return c.json(unavailable, 503);
+    const revoked = await deps.lists.unshare(userId(c), c.req.valid('param').id);
+    return revoked ? c.body(null, 204) : c.json(notFoundBody(), 404);
+  });
+
+  app.openapi(sharedListRoute, async (c) => {
+    // Never cached, so a revoked link stops working at once.
+    c.header('Cache-Control', 'no-store');
+    if (!deps.lists) return c.json(unavailable, 503);
+    const list = await deps.lists.getShared(c.req.valid('param').token);
+    return list
+      ? c.json(list, 200)
+      : c.json(notFoundBody('No list is shared under this link'), 404);
   });
 }

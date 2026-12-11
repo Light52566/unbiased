@@ -123,7 +123,15 @@
     "notePlaceholder": "Why you saved it",
     "saveNote": "Save note",
     "remove": "Remove",
-    "removeFrom": "Remove {{title}} from {{name}}"
+    "removeFrom": "Remove {{title}} from {{name}}",
+    "shared": {
+      "heading": "A shared list on Unbiased",
+      "updated": "Updated {{date}}",
+      "empty": "This list has no stories yet.",
+      "notFound": "This link does not work. The list may no longer be shared.",
+      "unavailable": "This list couldn't load. Try again in a moment.",
+      "openApp": "Open Unbiased"
+    }
   },
   "events": {
     "loading": "Loading events",

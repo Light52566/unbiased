@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import { createApp } from '../src/app.js';
-import { ListDetailSchema, ListSchema } from '@unbiased/shared';
+import { ListDetailSchema, ListSchema, ListShareSchema, SharedListSchema } from '@unbiased/shared';
 import { connect, type Sql } from '../src/db.js';
 import { createPgListStore } from '../src/lists/store.js';
 import { as, bearerAuth } from './lists-fixtures.js';
@@ -141,6 +141,35 @@ describe.skipIf(!url)('lists on Postgres', () => {
     const [left] = await sql<{ n: number }[]>`
       select count(*)::int as n from list_items where list_id = ${list.id}`;
     expect(left!.n).toBe(0);
+  });
+
+  it('shares a list by link without its notes, and revoking stops access', async () => {
+    const list = ListSchema.parse(
+      await (await call(ayse, 'POST', '/lists', { name: 'Paylaşılan' })).json(),
+    );
+    await call(ayse, 'PUT', `/lists/${list.id}/items/${articleId}`, { note: 'özel not' });
+    const { token } = ListShareSchema.parse(
+      await (await call(ayse, 'PUT', `/lists/${list.id}/share`)).json(),
+    );
+    expect(
+      ListShareSchema.parse(await (await call(ayse, 'PUT', `/lists/${list.id}/share`)).json()),
+    ).toEqual({ token });
+    expect((await call(mehmet, 'DELETE', `/lists/${list.id}/share`)).status).toBe(404);
+
+    const read = await app.request(`/shared/lists/${token}`);
+    expect(read.status).toBe(200);
+    const body: unknown = await read.json();
+    expect(SharedListSchema.strict().parse(body)).toMatchObject({
+      name: 'Paylaşılan',
+      items: [{ article: { id: articleId, title: 'Meclis bütçeyi kabul etti', language: 'tr' } }],
+    });
+    expect(JSON.stringify(body)).not.toContain('özel not');
+
+    expect((await call(ayse, 'DELETE', `/lists/${list.id}/share`)).status).toBe(204);
+    expect((await app.request(`/shared/lists/${token}`)).status).toBe(404);
+    const [row] = await sql<{ share_token: string | null }[]>`
+      select share_token from lists where id = ${list.id}`;
+    expect(row!.share_token).toBeNull();
   });
 
   it("deletes a reader's lists with the reader", async () => {
