@@ -41,6 +41,7 @@ function axisScore(
     high: 0.6,
     scorerVersion: 'blend@1.0.0+abc',
     calibrated: true,
+    disagreement: null,
     evidence: [],
     relative: { event: null, feed: null, outlet: null },
     ...overrides,

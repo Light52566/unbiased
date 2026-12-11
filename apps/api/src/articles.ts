@@ -62,9 +62,11 @@ interface PeerRow {
   value: number;
 }
 
-/** A blend row with its stored evidence: the union of its scorers' spans. */
+/** A blend row with its stored evidence (the union of its scorers' spans) and judge spread. */
 interface BlendEvidenceRow extends BlendRow {
   evidence: unknown;
+  /** Spread of the LLM judges' scores; null with one judge. */
+  disagreement: number | null;
 }
 
 /**
@@ -86,7 +88,7 @@ export function evidenceSpans(stored: unknown): EvidenceSpan[] {
 /** Latest blend row per axis. */
 function readBlends(sql: Sql, id: string) {
   return sql<BlendEvidenceRow[]>`
-    select axis_id, scorer_version, value, confidence, calibrated, evidence
+    select axis_id, scorer_version, value, confidence, calibrated, evidence, disagreement
     from (${latestBlends(sql, sql`article_id = ${id}::uuid`)}) b
   `;
 }
@@ -144,12 +146,18 @@ async function readScores(
     const blend = blends.find((b) => b.axis_id === axis);
     const global = globalScore(axis, blend);
     if (!blend) {
-      return { ...global, evidence: [], relative: { event: null, feed: null, outlet: null } };
+      return {
+        ...global,
+        disagreement: null,
+        evidence: [],
+        relative: { event: null, feed: null, outlet: null },
+      };
     }
     const values = (set: keyof PeerSets) =>
       peers.filter((p) => p.axis_id === axis && p.peer_set === set).map((p) => p.value);
     return {
       ...global,
+      disagreement: blend.disagreement,
       evidence: evidenceSpans(blend.evidence),
       relative: relativeScores(blend.value, {
         event: values('event'),

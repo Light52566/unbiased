@@ -148,6 +148,11 @@ export const ArticleAxisScoreSchema = z.object({
   scorerVersion: z.string().min(1).nullable(),
   calibrated: z.boolean().nullable(),
   /**
+   * Spread of the LLM judges' scores behind the blend (max minus min, 0 to 2); null with one
+   * judge or no blend. Above a threshold it has already widened the band (#30).
+   */
+  disagreement: z.number().min(0).max(2).nullable(),
+  /**
    * Quotes supporting the blend: the union of its scorers' spans, ordered by start; empty when
    * there are none. Exception to the UTF-16 unit: these stored offsets are still Python code
    * points (#425), so show `quote` rather than slicing the article text.
@@ -164,6 +169,13 @@ export const ArticleAxisScoreSchema = z.object({
 });
 export type ArticleAxisScore = z.infer<typeof ArticleAxisScoreSchema>;
 
-/** One axis of a feed item: the global (blended) score, without relative values or evidence. */
-export const FeedAxisScoreSchema = ArticleAxisScoreSchema.omit({ relative: true, evidence: true });
+/**
+ * One axis of a feed item: the global (blended) score, without relative values, evidence or
+ * judge disagreement.
+ */
+export const FeedAxisScoreSchema = ArticleAxisScoreSchema.omit({
+  relative: true,
+  evidence: true,
+  disagreement: true,
+});
 export type FeedAxisScore = z.infer<typeof FeedAxisScoreSchema>;

@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  ArticleAxisScoreSchema,
   ArticleSchema,
   AxisSchema,
+  FeedAxisScoreSchema,
   ScoreSchema,
   ScoreSnippetRequestSchema,
   ScoreSnippetResponseSchema,
@@ -130,6 +132,41 @@ describe('Score snippet', () => {
     assert.deepEqual(ScoreSnippetResponseSchema.parse(res), res);
     const off = { ...res, scores: [{ ...axisScore, high: 1.2 }] };
     assert.equal(ScoreSnippetResponseSchema.safeParse(off).success, false);
+  });
+});
+
+describe('Article axis score', () => {
+  const axisScore = {
+    axis: 'economic',
+    score: 0.25,
+    confidence: 0.8,
+    low: 0,
+    high: 0.5,
+    scorerVersion: 'blend@1.0.0+abc',
+    calibrated: false,
+    disagreement: 0.4,
+    evidence: [{ start: 0, end: 14, quote: 'Merkez Bankası' }],
+    relative: { event: null, feed: null, outlet: null },
+  };
+
+  test('carries the judge disagreement, or null with one judge', () => {
+    assert.deepEqual(ArticleAxisScoreSchema.parse(axisScore), axisScore);
+    const oneJudge = { ...axisScore, disagreement: null };
+    assert.deepEqual(ArticleAxisScoreSchema.parse(oneJudge), oneJudge);
+  });
+
+  test('requires disagreement, within 0..2', () => {
+    assert.equal(
+      ArticleAxisScoreSchema.safeParse(without(axisScore, 'disagreement')).success,
+      false,
+    );
+    for (const disagreement of [-0.1, 2.1]) {
+      assert.equal(ArticleAxisScoreSchema.safeParse({ ...axisScore, disagreement }).success, false);
+    }
+  });
+
+  test('feed scores leave it out', () => {
+    assert.equal('disagreement' in FeedAxisScoreSchema.shape, false);
   });
 });
 
