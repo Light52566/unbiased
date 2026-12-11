@@ -174,5 +174,22 @@
     "balanceEdges": "More from both ends",
     "balanceCustom": "Custom mix",
     "balancedChip": "Balanced: {{target}}"
+  },
+  "savedFeeds": {
+    "title": "Saved feeds",
+    "empty": "No saved feeds yet. Set filters and an order on the Feed tab, then choose “Save this feed”.",
+    "loading": "Loading saved feeds",
+    "saveCurrent": "Save this feed",
+    "save": "Save",
+    "savedAs": "Saved as “{{name}}”",
+    "cancel": "Cancel",
+    "nameLabel": "Feed name",
+    "namePlaceholder": "For example: Türkiye, balanced",
+    "open": "Open {{name}}",
+    "openHint": "Shows this feed on the Feed tab",
+    "rename": "Rename",
+    "renameNamed": "Rename {{name}}",
+    "delete": "Delete",
+    "deleteNamed": "Delete {{name}}"
   }
 }

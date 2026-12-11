@@ -1,8 +1,124 @@
+import type { SavedFeed } from '@unbiased/shared';
+import { router } from 'expo-router';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { PlaceholderScreen } from '@/components/PlaceholderScreen';
+import { FeedNameForm } from '@/components/FeedNameForm';
+import { removeSavedFeed, renameSavedFeed, savedFeedParams } from '@/savedFeeds/feeds';
+import { updateSavedFeeds, useSavedFeeds } from '@/savedFeeds/useSavedFeeds';
+import { useTheme } from '@/theme/useTheme';
 
+/** The reader's saved feeds: open one in the Feed tab, rename it or delete it. */
 export default function SavedScreen() {
   const { t } = useTranslation();
-  return <PlaceholderScreen title={t('tabs.saved')} message={t('placeholder.saved')} />;
+  const { colors, spacing, fontSize, radius } = useTheme();
+  const { loaded, feeds } = useSavedFeeds();
+  const [renaming, setRenaming] = useState<string>();
+
+  const button = (label: string, a11y: string, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11y}
+      onPress={onPress}
+      style={[
+        styles.button,
+        { borderColor: colors.primary, paddingHorizontal: spacing.sm, borderRadius: radius.md },
+      ]}
+    >
+      <Text style={{ color: colors.primary, fontSize: fontSize.sm }}>{label}</Text>
+    </Pressable>
+  );
+
+  const renderItem = ({ item }: { item: SavedFeed }) => (
+    <View
+      style={[
+        styles.card,
+        {
+          borderColor: colors.border,
+          backgroundColor: colors.surface,
+          borderRadius: radius.md,
+          padding: spacing.md,
+          gap: spacing.sm,
+        },
+      ]}
+    >
+      {renaming === item.id ? (
+        <FeedNameForm
+          initial={item.name}
+          submitLabel={t('savedFeeds.rename')}
+          onCancel={() => setRenaming(undefined)}
+          onSubmit={(name) => {
+            updateSavedFeeds((list) => renameSavedFeed(list, item.id, name));
+            setRenaming(undefined);
+          }}
+        />
+      ) : (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('savedFeeds.open', { name: item.name })}
+            accessibilityHint={t('savedFeeds.openHint')}
+            onPress={() => router.navigate({ pathname: '/', params: savedFeedParams(item) })}
+          >
+            <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>
+              {item.name}
+            </Text>
+            <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+              {item.sort === 'balanced' ? t('filters.balanced') : t('filters.newest')}
+            </Text>
+          </Pressable>
+          <View style={[styles.row, { gap: spacing.sm }]}>
+            {button(t('savedFeeds.rename'), t('savedFeeds.renameNamed', { name: item.name }), () =>
+              setRenaming(item.id),
+            )}
+            {button(t('savedFeeds.delete'), t('savedFeeds.deleteNamed', { name: item.name }), () =>
+              updateSavedFeeds((list) => removeSavedFeed(list, item.id)),
+            )}
+          </View>
+        </>
+      )}
+    </View>
+  );
+
+  if (!loaded) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator accessibilityLabel={t('savedFeeds.loading')} color={colors.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <FlatList
+      testID="saved-feeds"
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}
+      data={feeds}
+      keyExtractor={(feed) => feed.id}
+      renderItem={renderItem}
+      ListHeaderComponent={
+        <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.lg }}>
+          {t('savedFeeds.title')}
+        </Text>
+      }
+      ListEmptyComponent={
+        <Text style={{ color: colors.textMuted, fontSize: fontSize.md }}>
+          {t('savedFeeds.empty')}
+        </Text>
+      }
+      ListFooterComponent={
+        <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, marginTop: spacing.lg }}>
+          {t('placeholder.saved')}
+        </Text>
+      }
+    />
+  );
 }
+
+const styles = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  card: { borderWidth: 1 },
+  row: { flexDirection: 'row', flexWrap: 'wrap' },
+  button: { borderWidth: 1, paddingVertical: 4 },
+});

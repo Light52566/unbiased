@@ -174,5 +174,22 @@
     "balanceEdges": "Daha çok iki uçtan",
     "balanceCustom": "Özel karışım",
     "balancedChip": "Dengeli: {{target}}"
+  },
+  "savedFeeds": {
+    "title": "Kayıtlı akışlar",
+    "empty": "Henüz kayıtlı akış yok. Akış sekmesinde filtreleri ve sıralamayı seçip “Bu akışı kaydet”e dokunun.",
+    "loading": "Kayıtlı akışlar yükleniyor",
+    "saveCurrent": "Bu akışı kaydet",
+    "save": "Kaydet",
+    "savedAs": "“{{name}}” olarak kaydedildi",
+    "cancel": "Vazgeç",
+    "nameLabel": "Akış adı",
+    "namePlaceholder": "Örneğin: Türkiye, dengeli",
+    "open": "{{name}} akışını aç",
+    "openHint": "Bu akışı Akış sekmesinde gösterir",
+    "rename": "Yeniden adlandır",
+    "renameNamed": "{{name}} akışını yeniden adlandır",
+    "delete": "Sil",
+    "deleteNamed": "{{name}} akışını sil"
   }
 }
