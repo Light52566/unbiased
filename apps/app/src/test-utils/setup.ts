@@ -1,6 +1,7 @@
 // Every test gets an empty, in-memory "device" for the saved source and axis choices, so tests
 // never touch expo-file-system and never see each other's choices.
 import { resetAxisPrefsMemory } from '@/axes/useAxisPrefs';
+import { resetListsMemory } from '@/lists/useLists';
 import { resetSavedFeedsMemory } from '@/savedFeeds/useSavedFeeds';
 import { resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
 
@@ -43,7 +44,22 @@ jest.mock('@/savedFeeds/storage', () => {
   };
 });
 
+jest.mock('@/lists/storage', () => {
+  let stored: string | null = null;
+  return {
+    readStoredLists: jest.fn(async () => stored),
+    writeStoredLists: jest.fn(async (text: string) => {
+      stored = text;
+    }),
+    clearStoredForTests: () => {
+      stored = null;
+    },
+  };
+});
+
 afterEach(() => {
+  (jest.requireMock('@/lists/storage') as { clearStoredForTests(): void }).clearStoredForTests();
+  resetListsMemory();
   (jest.requireMock('@/sources/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (jest.requireMock('@/axes/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (

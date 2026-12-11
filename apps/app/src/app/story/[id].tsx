@@ -4,8 +4,10 @@ import type { GenerateMetadataFunction } from 'expo-router/server';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { SaveButton } from '@/components/SaveButton';
 import { StoryScores } from '@/components/StoryScores';
 import { isWebUrl, openStory } from '@/feed/openStory';
+import { toSavedArticle } from '@/lists/model';
 import { genericMetadata, loadStoryMetadata, storyMetadataCache } from '@/story/metadata';
 import { firstParam, isStoryId } from '@/story/params';
 import { isNotFound, useArticle } from '@/story/useArticle';
@@ -117,6 +119,7 @@ export default function StoryScreen() {
           </Text>
         </Pressable>
       ) : null}
+      <SaveButton article={toSavedArticle(story)} allLists />
       <StoryScores scores={story.scores} />
     </ScrollView>
   );

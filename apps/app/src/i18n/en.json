@@ -100,8 +100,30 @@
       }
     }
   },
-  "placeholder": {
-    "saved": "Stories you save will appear here."
+  "lists": {
+    "title": "Lists",
+    "defaultName": "Saved",
+    "save": "Save",
+    "saved": "Saved ✓",
+    "saveTo": "Save to {{name}}",
+    "count_one": "{{count}} story",
+    "count_other": "{{count}} stories",
+    "empty": "Nothing here yet. Choose “Save” on a story to keep it here.",
+    "new": "New list",
+    "create": "Create",
+    "rename": "Rename",
+    "renameNamed": "Rename {{name}}",
+    "nameLabel": "List name",
+    "namePlaceholder": "For example: Elections",
+    "addNote": "Add note",
+    "addNoteFor": "Add a note to {{title}}",
+    "editNote": "Edit note",
+    "editNoteFor": "Edit the note on {{title}}",
+    "noteLabel": "Note on {{title}}",
+    "notePlaceholder": "Why you saved it",
+    "saveNote": "Save note",
+    "remove": "Remove",
+    "removeFrom": "Remove {{title}} from {{name}}"
   },
   "events": {
     "loading": "Loading events",
