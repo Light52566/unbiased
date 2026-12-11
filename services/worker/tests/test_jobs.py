@@ -8,11 +8,14 @@ from worker.config import Settings
 from worker.fetch import FeedFetcher, FetchStatus, MemoryFetchStore, Source
 from worker.jobs import (
     FETCH_EVERY_MINUTES,
+    MERGE_HOUR_UTC,
+    MERGE_MINUTE,
     WorkerSettings,
     cluster_articles,
     embed_articles,
     fetch_feeds,
     guarded_client,
+    merge_open_events,
     ping,
     score_articles,
 )
@@ -106,7 +109,10 @@ async def test_ping_job_returns_pong() -> None:
 
 def test_worker_settings_register_jobs() -> None:
     assert ping in WorkerSettings.functions
-    fetch, embed, score, cluster = WorkerSettings.cron_jobs
+    fetch, embed, score, cluster, merge = WorkerSettings.cron_jobs
+    assert merge.coroutine is merge_open_events
+    assert (merge.hour, merge.minute) == ({MERGE_HOUR_UTC}, {MERGE_MINUTE})
+    assert MERGE_MINUTE % FETCH_EVERY_MINUTES != 0  # not in a 5-minute job's slot
     assert cluster.coroutine is cluster_articles
     assert cluster.minute == set(range(4, 60, FETCH_EVERY_MINUTES))
     assert score.coroutine is score_articles

@@ -56,6 +56,20 @@ keeps `events.centroid` (the mean member vector, compared only within one `embed
 re-runs never attach it twice. The tests use the stored BGE-M3 vectors: the same rate hike in
 English, Turkish and German scores 0.76 to 0.85, and the nearest unrelated story about 0.61.
 
+Event merge (`worker.merge`): the `merge_open_events` cron job runs nightly at 03:31 UTC. It
+merges two open events of the same embedding model when their centroids reach
+`EVENT_MERGE_THRESHOLD` (default 0.70) and their articles share at least
+`EVENT_MERGE_MIN_SHARED_ENTITIES` (default 2) named entities: acronyms, numbers, and
+capitalised words that do not start a sentence, accent-folded and cut to 4-character stems so
+that Türkiye/Turkey/Türk and İzmir/Izmir match. The event with more articles is kept and
+takes the other's articles; its centroid becomes the article-weighted mean.
+
+Clustering quality: `uv run python -m worker.event_eval` prints the adjusted mutual information
+(AMI) of the cluster step, and of the cluster step plus the merge, on the labelled sample
+`tests/fixtures/embeddings/events_sample.json` (27 stories in en, tr and de, 9 gold events). It
+runs at `CLUSTER_SIMILARITY_THRESHOLD` and at a strict 0.80, which splits events, so the merge
+has something to repair.
+
 Scorer contract (`worker.scoring`): a `Scorer` has a `version` and the `axes` it supports, and
 `await scorer.score(text, language=..., country=..., axis=...)` returns a `ScoreResult`: score
 -1..1, confidence 0..1, evidence spans (`quote == text[start:end]`), `scorer_version` and a
