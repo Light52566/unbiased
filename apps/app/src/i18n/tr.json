@@ -191,6 +191,7 @@
     "order": "Sıralama",
     "newest": "En yeni önce",
     "balanced": "Dengeli",
+    "orderUnavailable": "Örnek haberlerin yanlılık puanı yok, bu yüzden yalnızca en yeniden eskiye sıralanabilir.",
     "balanceTarget": "Denge hedefi",
     "balanceEven": "Eşit karışım",
     "balanceCentre": "Daha çok merkez",

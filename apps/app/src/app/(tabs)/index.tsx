@@ -47,6 +47,7 @@ export default function FeedScreen() {
         onChange={(next) => navigate(next, order)}
         order={order}
         onOrderChange={(next) => navigate(urlFilter, next)}
+        orderUnavailable={demoMode}
         sources={pickerSources(sources.data ?? [], prefs)}
       />
       {/* Saves the filter the feed requests, so a saved feed asks for the same stories later. */}
