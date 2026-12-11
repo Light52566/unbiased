@@ -25,6 +25,7 @@ import { decodeCursor, FeedPageSchema, FeedQuerySchema, type ListFeed } from './
 import { rankForBalance } from './ranker.js';
 import {
   AXIS_IDS,
+  BLINDSPOT_MIN_SCORED,
   DEFAULT_BALANCE_WEIGHTS,
   filterFromSearchParams,
   orderFromSearchParams,
@@ -181,7 +182,8 @@ const eventRoute = createRoute({
   description:
     'Each article carries its outlet and global score per axis. `spread` gives, per axis, ' +
     'the share of scored articles in each fifth from -1 to 1; `blindspot` names a side (the ' +
-    'two outer fifths) holding under 10% of them.',
+    'two outer fifths) holding under 10% of them, and is null on an axis with fewer than ' +
+    `${BLINDSPOT_MIN_SCORED} scored articles.`,
   request: { params: EventParamsSchema },
   responses: {
     200: {
