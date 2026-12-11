@@ -90,6 +90,9 @@ class AxisScore(BaseModel):
     evidence: list[Span]
     scorer_version: str
     calibrated: bool
+    #: Spread of the LLM judges' scores when two or more answered, else null. Above the
+    #: blend threshold it has already lowered `confidence` and widened the band (#30).
+    disagreement: float | None = None
 
 
 class Flags(BaseModel):
@@ -216,6 +219,7 @@ def _axis_score(result: ScoreResult, text: str, words: int) -> AxisScore:
         evidence=_spans(result.evidence, text),
         scorer_version=result.scorer_version,
         calibrated=result.calibrated,
+        disagreement=result.disagreement,
     )
 
 

@@ -50,6 +50,8 @@ class ScoreResult:
     scorer_version: str
     #: False when no labelled evaluation set exists yet for this country/language.
     calibrated: bool
+    #: Only on a blend of two or more LLM judges: the spread of their scores (#30).
+    disagreement: float | None = None
 
 
 class Scorer(Protocol):

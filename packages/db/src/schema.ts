@@ -210,6 +210,11 @@ export const articleScores = pgTable(
     evidence: jsonb('evidence').$type<EvidenceSpan[]>().notNull().default([]),
     /** False when no labelled evaluation set exists yet for this country/language. */
     calibrated: boolean('calibrated').notNull().default(false),
+    /**
+     * Blended rows of two or more LLM judges only: the spread (max - min) of their scores.
+     * Above the blend threshold it has already lowered `confidence` (#30). Null otherwise.
+     */
+    disagreement: real('disagreement'),
     createdAt: createdAt(),
   },
   (t) => [
