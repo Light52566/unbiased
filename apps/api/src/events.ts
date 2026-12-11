@@ -1,8 +1,24 @@
 import { z } from '@hono/zod-openapi';
-import { EventSummarySchema as SharedEventSummarySchema, type EventPage } from '@unbiased/shared';
+import {
+  EventAxisSpreadSchema as SharedEventAxisSpreadSchema,
+  EventDetailSchema as SharedEventDetailSchema,
+  EventSummarySchema as SharedEventSummarySchema,
+  type EventDetail,
+  type EventPage,
+} from '@unbiased/shared';
 
 import type { Sql } from './db.js';
-import { encodeCursor, FeedQuerySchema, feedConditions, type FeedCursor } from './feed.js';
+import {
+  encodeCursor,
+  FeedItemSchema,
+  FeedQuerySchema,
+  feedConditions,
+  readPageBlends,
+  toFeedItem,
+  type ArticleSourceRow,
+  type FeedCursor,
+} from './feed.js';
+import { coverageSpread } from './spread.js';
 
 export const EVENTS_DEFAULT_LIMIT = 20;
 
@@ -83,6 +99,73 @@ export function makeListEvents(sql: Sql): ListEvents {
         rows.length > limit && last
           ? encodeCursor({ publishedAt: last.cursor_at, id: last.id })
           : null,
+    };
+  };
+}
+
+export type { EventDetail };
+
+/** Reads one event with its member articles and spread; undefined when no event has this id. */
+export type GetEvent = (id: string) => Promise<EventDetail | undefined>;
+
+export const EventParamsSchema = z.object({
+  id: z.uuid().openapi({
+    param: { name: 'id', in: 'path' },
+    example: '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c',
+  }),
+});
+
+export const EventAxisSpreadSchema = SharedEventAxisSpreadSchema.openapi('EventAxisSpread');
+
+export const EventDetailSchema = SharedEventDetailSchema.extend({
+  articles: z.array(FeedItemSchema),
+  spread: z.array(EventAxisSpreadSchema),
+}).openapi('EventDetail');
+
+interface EventHeadRow {
+  id: string;
+  title: string | null;
+  first_seen_at: Date;
+  last_seen_at: Date;
+}
+
+/**
+ * Event lookup backed by Postgres: every member article (newest first) with its outlet and
+ * latest global score per axis, and the coverage spread computed from those scores.
+ */
+export function makeGetEvent(sql: Sql): GetEvent {
+  return async (id) => {
+    const [event] = await sql<EventHeadRow[]>`
+      select id, title, first_seen_at, last_seen_at from events where id = ${id}::uuid
+    `;
+    if (!event) return undefined;
+    const rows = await sql<ArticleSourceRow[]>`
+      select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
+        s.name as source_name, s.url as source_url
+      from event_articles ea
+      join articles a on a.id = ea.article_id
+      join sources s on s.id = a.source_id
+      where ea.event_id = ${id}::uuid
+      order by a.published_at desc, a.id desc
+    `;
+    const blends =
+      rows.length > 0
+        ? await readPageBlends(
+            sql,
+            rows.map((row) => row.id),
+          )
+        : [];
+    const articles = rows.map((row) => toFeedItem(row, blends));
+    const spread = coverageSpread(articles);
+    return {
+      id: event.id,
+      title: event.title,
+      articleCount: articles.length,
+      firstSeenAt: event.first_seen_at.toISOString(),
+      lastSeenAt: event.last_seen_at.toISOString(),
+      articles,
+      spread,
+      blindspot: spread.some((axis) => axis.blindspot !== null),
     };
   };
 }

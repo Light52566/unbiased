@@ -1,7 +1,14 @@
 // GET /events request handling without a database. The SQL is covered in events.db.test.ts.
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { EVENTS_DEFAULT_LIMIT, EventPageSchema, type EventQuery } from '../src/events.js';
+import { AXIS_IDS } from '@unbiased/shared';
+import {
+  EVENTS_DEFAULT_LIMIT,
+  EventDetailSchema,
+  EventPageSchema,
+  type EventDetail,
+  type EventQuery,
+} from '../src/events.js';
 import { encodeCursor } from '../src/feed.js';
 
 const page = {
@@ -71,5 +78,63 @@ describe('GET /events', () => {
     const res = await recordingApp().app.request('/openapi.json');
     const doc = (await res.json()) as { paths: Record<string, unknown> };
     expect(doc.paths['/events']).toBeDefined();
+    expect(doc.paths['/events/{id}']).toBeDefined();
+  });
+});
+
+const eventId = page.items[0]!.id;
+const detail: EventDetail = {
+  ...page.items[0]!,
+  articleCount: 0,
+  articles: [],
+  spread: AXIS_IDS.map((axis) => ({
+    axis,
+    scoredCount: 0,
+    shares: [0, 0, 0, 0, 0],
+    blindspot: null,
+  })),
+  blindspot: false,
+};
+
+function detailApp(withDb = true) {
+  const calls: string[] = [];
+  const app = createApp({
+    version: 'test',
+    checkDb: async () => 'ok',
+    getEvent: withDb
+      ? async (id) => {
+          calls.push(id);
+          return id === eventId ? detail : undefined;
+        }
+      : undefined,
+  });
+  return { app, calls };
+}
+
+describe('GET /events/{id}', () => {
+  it('returns the event', async () => {
+    const { app, calls } = detailApp();
+    const res = await app.request(`/events/${eventId}`);
+    expect(res.status).toBe(200);
+    expect(EventDetailSchema.parse(await res.json())).toEqual(detail);
+    expect(calls).toEqual([eventId]);
+  });
+
+  it('answers 404 for an unknown id', async () => {
+    const res = await detailApp().app.request('/events/00000000-0000-4000-8000-000000000000');
+    expect(res.status).toBe(404);
+    expect(await res.json()).toMatchObject({ error: 'not_found' });
+  });
+
+  it('answers 400 for an id that is not a uuid', async () => {
+    const { app, calls } = detailApp();
+    const res = await app.request('/events/nope');
+    expect(res.status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  it('answers 503 without a database', async () => {
+    const res = await detailApp(false).app.request(`/events/${eventId}`);
+    expect(res.status).toBe(503);
   });
 });

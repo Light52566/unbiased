@@ -7,7 +7,14 @@ import {
   type GetArticle,
 } from './articles.js';
 import { AXES_CACHE_CONTROL, AxisListSchema, type ListAxes } from './axes.js';
-import { EventPageSchema, EventQuerySchema, type ListEvents } from './events.js';
+import {
+  EventDetailSchema,
+  EventPageSchema,
+  EventParamsSchema,
+  EventQuerySchema,
+  type GetEvent,
+  type ListEvents,
+} from './events.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
 import { registerSourceRoutes } from './sources/routes.js';
@@ -35,6 +42,8 @@ export interface AppDeps {
   listFeed?: ListFeed;
   /** Reads an events page. Undefined when there is no database; /events then answers 503. */
   listEvents?: ListEvents;
+  /** Reads one event. Undefined when there is no database; /events/{id} then answers 503. */
+  getEvent?: GetEvent;
   /** Reads one article. Undefined when there is no database; /articles/{id} then answers 503. */
   getArticle?: GetArticle;
   /** Reads the bias axes. Undefined when there is no database; /axes then answers 503. */
@@ -155,6 +164,36 @@ const eventsRoute = createRoute({
     },
     400: {
       description: 'Invalid country, language, limit or cursor',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    503: {
+      description: 'No database is configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const eventRoute = createRoute({
+  method: 'get',
+  path: '/events/{id}',
+  tags: ['events'],
+  summary: 'One event with every member article, its per-outlet scores and coverage spread',
+  description:
+    'Each article carries its outlet and global score per axis. `spread` gives, per axis, ' +
+    'the share of scored articles in each fifth from -1 to 1; `blindspot` names a side (the ' +
+    'two outer fifths) holding under 10% of them.',
+  request: { params: EventParamsSchema },
+  responses: {
+    200: {
+      description: 'The event',
+      content: { 'application/json': { schema: EventDetailSchema } },
+    },
+    400: {
+      description: 'The id is not a uuid',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'No event has this id',
       content: { 'application/json': { schema: ErrorSchema } },
     },
     503: {
@@ -307,6 +346,18 @@ export function createApp(deps: AppDeps) {
     }
     // Only countries and languages were parsed, so the filter holds nothing else.
     return c.json(await deps.listEvents({ ...filter.data, limit, cursor }), 200);
+  });
+
+  app.openapi(eventRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    if (!deps.getEvent) {
+      return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
+    }
+    const event = await deps.getEvent(id);
+    if (!event) {
+      return c.json({ error: 'not_found' as const, message: 'No event has this id' }, 404);
+    }
+    return c.json(event, 200);
   });
 
   app.openapi(articleRoute, async (c) => {
