@@ -21,6 +21,8 @@
 - `events` / `event_articles`: the cluster step keeps each event's `centroid` (mean member
   vector, with its `embedding_model`), `article_count`, `first_seen_at` and `last_seen_at`
   up to date. An article is in at most one event (unique index on `article_id`).
+  The nightly merge moves an absorbed event's `event_articles` rows (with their
+  original `similarity`) to the kept event and deletes the absorbed one.
 """
 
 from collections.abc import Mapping, Sequence
@@ -35,6 +37,7 @@ from worker.cluster import ClusterItem, EventMatch, updated_centroid
 from worker.embed import EmbedItem
 from worker.extract import Article, summary_hash
 from worker.fetch import FetchState, FetchStatus, RawItem, SkippedSitemap, Source
+from worker.merge import Merge, OpenEvent, article_entities, weighted_centroid
 from worker.prior import PriorRating, SourceContext
 from worker.score_step import PendingArticle
 from worker.scoring import AXIS_IDS, AxisId, ScoreResult
@@ -469,6 +472,73 @@ class PostgresClusterStore:
                 # rolled back with it.
                 return False
         return True
+
+
+class PostgresMergeStore:
+    """`worker.merge.MergeStore` on `events` and `event_articles`."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def open_events(self, model_version: str, *, since: datetime) -> list[OpenEvent]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT e.id::text, e.centroid::text, e.article_count,"
+                " array_agg(a.title ORDER BY a.id), array_agg(a.summary ORDER BY a.id)"
+                " FROM events e JOIN event_articles ea ON ea.event_id = e.id"
+                " JOIN articles a ON a.id = ea.article_id"
+                " WHERE e.centroid IS NOT NULL AND e.embedding_model = %s"
+                " AND e.last_seen_at >= %s GROUP BY e.id ORDER BY e.id",
+                (model_version, since),
+            )
+            rows = await cur.fetchall()
+        return [
+            OpenEvent(
+                id_,
+                _parse_vector(centroid),
+                count,
+                frozenset().union(
+                    *(article_entities(t, s) for t, s in zip(titles, summaries, strict=True))
+                ),
+            )
+            for id_, centroid, count, titles, summaries in rows
+        ]
+
+    async def merge(self, merge: Merge) -> int:
+        ids = [merge.keep, *merge.absorb]
+        async with self.pool.connection() as conn, conn.transaction():
+            # Lock every event in the merge (in id order, so runs cannot deadlock) so a
+            # concurrent attach cannot lose a centroid update.
+            cur = await conn.execute(
+                "SELECT id::text, centroid::text, article_count, first_seen_at, last_seen_at"
+                " FROM events WHERE id = ANY(%s::uuid[]) AND centroid IS NOT NULL"
+                " ORDER BY id FOR UPDATE",
+                (ids,),
+            )
+            rows = {row[0]: row for row in await cur.fetchall()}
+            if merge.keep not in rows:
+                return 0
+            gone = [id_ for id_ in merge.absorb if id_ in rows]
+            if not gone:
+                return 0
+            parts = [(_parse_vector(rows[i][1]), rows[i][2]) for i in [merge.keep, *gone]]
+            await conn.execute(
+                "UPDATE event_articles SET event_id = %s WHERE event_id = ANY(%s::uuid[])",
+                (merge.keep, gone),
+            )
+            await conn.execute(
+                "UPDATE events SET centroid = %s::vector, article_count = %s,"
+                " first_seen_at = %s, last_seen_at = %s WHERE id = %s",
+                (
+                    _vector(weighted_centroid(parts)),
+                    sum(n for _, n in parts),
+                    min(rows[i][3] for i in [merge.keep, *gone]),
+                    max(rows[i][4] for i in [merge.keep, *gone]),
+                    merge.keep,
+                ),
+            )
+            await conn.execute("DELETE FROM events WHERE id = ANY(%s::uuid[])", (gone,))
+        return len(gone)
 
 
 def _rating(entry: object) -> PriorRating | None:

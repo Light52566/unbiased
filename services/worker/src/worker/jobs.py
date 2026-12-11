@@ -1,7 +1,8 @@
 """Background job runner (arq on Redis).
 
 Run with: `uv run arq worker.jobs.WorkerSettings`.
-Pipeline: fetch_feeds -> embed_articles -> score_articles, cluster_articles.
+Pipeline: fetch_feeds -> embed_articles -> score_articles, cluster_articles;
+merge_open_events nightly.
 """
 
 import asyncio
@@ -25,6 +26,7 @@ from worker.extract import Extractor, ExtractStatus, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.gemini_scorer import build_gemini_scorer
 from worker.llm_scorer import MemoryCache, build_llm_scorer
+from worker.merge import merge_events
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
 from worker.score_step import score_pending
@@ -34,6 +36,7 @@ from worker.store import (
     PostgresClusterStore,
     PostgresEmbedStore,
     PostgresFetchStore,
+    PostgresMergeStore,
     PostgresScoreStore,
 )
 
@@ -51,6 +54,9 @@ EMBED_BATCH = 128
 SCORE_BATCH = 40
 #: Articles put in events per run: two small queries each, well inside the time limit.
 CLUSTER_BATCH = 500
+#: The nightly event merge runs at 03:31 UTC (minute 1 avoids the 5-minute jobs' slots).
+MERGE_HOUR_UTC = 3
+MERGE_MINUTE = 31
 #: A page that fails transiently is retried after 10, 20, 40 and 80 minutes; the
 #: fifth attempt gives up on the page and keeps the feed's title and summary.
 EXTRACT_RETRY_DELAY = timedelta(minutes=10)
@@ -160,6 +166,20 @@ async def cluster_articles(ctx: dict[str, Any]) -> dict[str, int]:
     return asdict(result)
 
 
+async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:
+    """Nightly cron job: merge open events whose centroids reach EVENT_MERGE_THRESHOLD
+    and that share EVENT_MERGE_MIN_SHARED_ENTITIES named entities (`worker.merge`)."""
+    settings = get_settings()
+    result = await merge_events(
+        PostgresMergeStore(ctx["pool"]),
+        model_version=MODEL_VERSION,
+        now=datetime.now(UTC),
+        threshold=settings.event_merge_threshold,
+        min_shared=settings.event_merge_min_shared_entities,
+    )
+    return asdict(result)
+
+
 def build_scorers(settings: Settings, ledger: SpendLedger | None = None) -> ScorerRegistry:
     """Text scorers to run: the dummy scorer when SCORER=dummy, else the Claude rubric
     scorer when ANTHROPIC_API_KEY is set and the Gemini one when GEMINI_API_KEY is set.
@@ -258,6 +278,13 @@ class WorkerSettings:
             # After embed_articles has stored the run's new vectors.
             minute=set(range(4, 60, FETCH_EVERY_MINUTES)),
             timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
+        ),
+        cron(
+            merge_open_events,
+            # Nightly, at the quietest hour for the launch regions.
+            hour={MERGE_HOUR_UTC},
+            minute={MERGE_MINUTE},
+            timeout=timedelta(minutes=30),
         ),
     ]
     on_startup = startup
