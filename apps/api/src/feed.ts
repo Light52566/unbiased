@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi';
 import {
   AXIS_IDS,
   AXIS_PARAM_PREFIX,
+  BALANCE_PARAM_PREFIX,
   FeedItemSchema as SharedFeedItemSchema,
   type AxisId,
   type AxisRange,
@@ -87,6 +88,26 @@ function axisParams() {
   ) as Record<AxisParamKey, z.ZodOptional<z.ZodString>>;
 }
 
+type BalanceParamKey = `${typeof BALANCE_PARAM_PREFIX}${AxisId}`;
+
+/** One `balance.<id>=w,w,…` param per axis. */
+function balanceParams() {
+  return Object.fromEntries(
+    AXIS_IDS.map((axis) => [
+      `${BALANCE_PARAM_PREFIX}${axis}`,
+      z
+        .string()
+        .optional()
+        .openapi({
+          description:
+            `Target spread on \`${axis}\` for \`sort=balanced\`, in place of \`balance\`: ` +
+            '2 to 5 comma-separated weights over equal-width bins from -1 to 1.',
+          example: '1,2,1',
+        }),
+    ]),
+  ) as Record<BalanceParamKey, z.ZodOptional<z.ZodString>>;
+}
+
 export const FeedQuerySchema = z.object({
   sourceIds: listParam(
     'Only articles from these source ids.',
@@ -127,9 +148,10 @@ export const FeedQuerySchema = z.object({
       description:
         'Target spread for `sort=balanced`, the same on every axis: 2 to 5 comma-separated ' +
         'weights over equal-width bins from -1 to 1. Default `1,1,1` (even thirds); `1,2,1` ' +
-        'asks for twice as many centre articles.',
+        'asks for twice as many centre articles. `balance.<axis>` overrides it on one axis.',
       example: '1,2,1',
     }),
+  ...balanceParams(),
   limit: z.coerce
     .number()
     .int()

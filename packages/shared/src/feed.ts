@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { ArticleSchema } from './article.ts';
-import { AXIS_IDS, type AxisId } from './axis.ts';
+import { AXIS_IDS, AxisIdSchema, type AxisId } from './axis.ts';
 import { FilterSchema, type Filter } from './filter.ts';
 import { FeedAxisScoreSchema } from './score.ts';
 import { SourceSchema } from './source.ts';
@@ -55,46 +55,97 @@ export type BalanceWeights = z.infer<typeof BalanceWeightsSchema>;
 /** Even thirds: the target used when `balanced` is asked for without one. */
 export const DEFAULT_BALANCE_WEIGHTS: BalanceWeights = [1, 1, 1];
 
+/** Query param prefix for one axis's balance target: `balance.economic=1,2,1`. */
+export const BALANCE_PARAM_PREFIX = 'balance.';
+
+/** A balance target per axis; axes left out use `balance` (or the default). */
+export const AxisBalanceSchema = z.partialRecord(AxisIdSchema, BalanceWeightsSchema);
+export type AxisBalance = z.infer<typeof AxisBalanceSchema>;
+
 /**
  * How a feed page is ordered. Kept apart from Filter: it changes the order, not which
- * articles match. `balance` only applies with `sort: 'balanced'`.
+ * articles match. `balance` is the target on every axis; `axisBalance` overrides it on the
+ * axes it names. Both only apply with `sort: 'balanced'`.
  */
 export const FeedOrderSchema = z
   .strictObject({
     sort: FeedSortSchema.optional(),
     balance: BalanceWeightsSchema.optional(),
+    axisBalance: AxisBalanceSchema.optional(),
   })
   .refine((order) => order.balance === undefined || order.sort === 'balanced', {
     message: '"balance" needs sort "balanced"',
     path: ['balance'],
+  })
+  .refine((order) => order.axisBalance === undefined || order.sort === 'balanced', {
+    message: '"balance.<axis>" needs sort "balanced"',
+    path: ['axisBalance'],
   });
 export type FeedOrder = z.infer<typeof FeedOrderSchema>;
 
-/** The order params of a `GET /feed` query string. */
-export interface FeedOrderSearchParams {
-  sort?: string;
-  balance?: string;
+/**
+ * The target `sort: 'balanced'` ranks toward on each axis: `axisBalance` where it names the
+ * axis, else `balance`, else even thirds.
+ */
+export function balanceTargets(order: FeedOrder): Record<AxisId, BalanceWeights> {
+  const fallback = order.balance ?? DEFAULT_BALANCE_WEIGHTS;
+  return Object.fromEntries(
+    AXIS_IDS.map((axis) => [axis, order.axisBalance?.[axis] ?? fallback]),
+  ) as Record<AxisId, BalanceWeights>;
 }
 
-/** Writes `sort` and `balance` (comma-separated weights); the default order writes nothing. */
+/** The order params of a `GET /feed` query string. */
+export type FeedOrderSearchParams = {
+  sort?: string;
+  balance?: string;
+} & { [K in `${typeof BALANCE_PARAM_PREFIX}${AxisId}`]?: string };
+
+/**
+ * Writes `sort`, `balance` and each `balance.<axis>` (comma-separated weights); the default
+ * order writes nothing.
+ */
 function setOrderParams(params: URLSearchParams, order: FeedOrder) {
   if (order.sort && order.sort !== 'newest') params.set('sort', order.sort);
   if (order.balance) params.set('balance', order.balance.join(','));
+  for (const axis of AXIS_IDS) {
+    const weights = order.axisBalance?.[axis];
+    if (weights) params.set(`${BALANCE_PARAM_PREFIX}${axis}`, weights.join(','));
+  }
 }
 
-/** The FeedOrder in a `GET /feed` query string, the inverse of the order part of `feedSearchParams`. */
-export function orderFromSearchParams({
-  sort,
-  balance,
-}: FeedOrderSearchParams): z.ZodSafeParseResult<FeedOrder> {
+/** Comma-separated weights; a malformed one becomes NaN so the schema rejects it. */
+const parseWeights = (value: string) =>
+  value.split(',').map((w) => (NUMBER_PATTERN.test(w.trim()) ? Number(w.trim()) : Number.NaN));
+
+/**
+ * The FeedOrder in a `GET /feed` query string, the inverse of the order part of
+ * `feedSearchParams`. Pass `queryKeys` (every key of the raw query string) so an unknown
+ * `balance.<id>` is an error rather than silently ignored.
+ */
+export function orderFromSearchParams(
+  params: FeedOrderSearchParams,
+  queryKeys: Iterable<string> = [],
+): z.ZodSafeParseResult<FeedOrder> {
   const raw: Record<string, unknown> = {};
-  if (sort !== undefined) raw.sort = sort;
-  if (balance !== undefined) {
-    raw.balance = balance
-      .split(',')
-      .map((w) => (NUMBER_PATTERN.test(w.trim()) ? Number(w.trim()) : Number.NaN));
+  const issues: z.core.$ZodIssue[] = [];
+  if (params.sort !== undefined) raw.sort = params.sort;
+  if (params.balance !== undefined) raw.balance = parseWeights(params.balance);
+  const axisBalance: Partial<Record<AxisId, number[]>> = {};
+  for (const axis of AXIS_IDS) {
+    const value = params[`${BALANCE_PARAM_PREFIX}${axis}`];
+    if (value !== undefined) axisBalance[axis] = parseWeights(value);
   }
-  return FeedOrderSchema.safeParse(raw);
+  if (Object.keys(axisBalance).length > 0) raw.axisBalance = axisBalance;
+  for (const key of queryKeys) {
+    const axis = key.slice(BALANCE_PARAM_PREFIX.length);
+    if (key.startsWith(BALANCE_PARAM_PREFIX) && !(AXIS_IDS as readonly string[]).includes(axis)) {
+      issues.push(paramIssue(key, `Unknown axis; expected one of ${AXIS_IDS.join(', ')}`));
+    }
+  }
+  const parsed = FeedOrderSchema.safeParse(raw);
+  if (issues.length === 0) return parsed;
+  if (!parsed.success) issues.push(...parsed.error.issues);
+  return { success: false, error: new z.ZodError(issues) as z.ZodError<FeedOrder> };
 }
 
 export interface FeedPageRequest {

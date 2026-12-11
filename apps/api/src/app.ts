@@ -27,9 +27,8 @@ import type { SourceStore } from './sources/store.js';
 import { decodeCursor, FeedPageSchema, FeedQuerySchema, type ListFeed } from './feed.js';
 import { rankForBalance } from './ranker.js';
 import {
-  AXIS_IDS,
+  balanceTargets,
   BLINDSPOT_MIN_SCORED,
-  DEFAULT_BALANCE_WEIGHTS,
   filterFromSearchParams,
   orderFromSearchParams,
 } from '@unbiased/shared';
@@ -335,7 +334,7 @@ export function createApp(deps: AppDeps) {
         400,
       );
     }
-    const order = orderFromSearchParams(params);
+    const order = orderFromSearchParams(params, Object.keys(c.req.queries()));
     if (!order.success) {
       return c.json(invalidRequest('Invalid sort or balance', order.error.issues), 400);
     }
@@ -345,8 +344,7 @@ export function createApp(deps: AppDeps) {
     const page = await deps.listFeed({ filter: filter.data, limit: params.limit, cursor });
     if (order.data.sort !== 'balanced') return c.json(page, 200);
     // Each page is re-ranked on its own, so the cursor (the oldest article of the page) holds.
-    const weights = order.data.balance ?? DEFAULT_BALANCE_WEIGHTS;
-    const target = Object.fromEntries(AXIS_IDS.map((axis) => [axis, weights]));
+    const target = balanceTargets(order.data);
     return c.json({ ...page, items: rankForBalance(page.items, { target }) }, 200);
   });
 
