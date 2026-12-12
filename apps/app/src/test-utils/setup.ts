@@ -3,6 +3,7 @@
 import { resetAxisPrefsMemory } from '@/axes/useAxisPrefs';
 import { resetListsMemory } from '@/lists/useLists';
 import { resetSavedFeedsMemory } from '@/savedFeeds/useSavedFeeds';
+import { resetDirtyMemory } from '@/settings/dirty';
 import { stopSettingsSync } from '@/settings/sync';
 import { resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
 import { fakeAuth } from '@/test-utils/fakeAuth';
@@ -47,14 +48,20 @@ jest.mock('@/savedFeeds/storage', () => {
 });
 
 jest.mock('@/settings/storage', () => {
-  let stored: string | null = null;
+  let dirty: string | null = null;
+  let owner: string | null = null;
   return {
-    readStoredOwner: jest.fn(async () => stored),
+    readStoredDirty: jest.fn(async () => dirty),
+    writeStoredDirty: jest.fn(async (text: string) => {
+      dirty = text;
+    }),
+    readStoredOwner: jest.fn(async () => owner),
     writeStoredOwner: jest.fn(async (userId: string | null) => {
-      stored = userId;
+      owner = userId;
     }),
     clearStoredForTests: () => {
-      stored = null;
+      dirty = null;
+      owner = null;
     },
   };
 });
@@ -80,7 +87,6 @@ afterEach(() => {
   fakeAuth.reset();
   (jest.requireMock('@/lists/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   resetListsMemory();
-  (jest.requireMock('@/settings/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (jest.requireMock('@/sources/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (jest.requireMock('@/axes/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (
@@ -89,4 +95,6 @@ afterEach(() => {
   resetSourcePrefsMemory();
   resetAxisPrefsMemory();
   resetSavedFeedsMemory();
+  (jest.requireMock('@/settings/storage') as { clearStoredForTests(): void }).clearStoredForTests();
+  resetDirtyMemory();
 });

@@ -18,6 +18,14 @@ import { getSourcePrefs, loadSourcePrefs, replaceSourcePrefs } from '@/sources/u
 
 import { accountApi } from './api';
 import {
+  clearDirty,
+  dirtyKinds,
+  forgetDirty,
+  loadDirtyKinds,
+  markDirty,
+  type SettingsKind,
+} from './dirty';
+import {
   axisDocument,
   axisPrefsFrom,
   savedFeedsDocument,
@@ -30,18 +38,38 @@ import { readStoredOwner, writeStoredOwner } from './storage';
 
 /** Bumped on every start and stop, so an answer for an earlier session is dropped. */
 let generation = 0;
+/** The account being synced; dirty flags are set and cleared for it only. */
+let userOfSync: string | null = null;
 /** True once the sign-in import is done and changes are written through. */
 let live = false;
 /** Changes sent since start; a refresh started before one of them is stale. */
 let sent = 0;
 /** Writes in flight, so a refresh can wait for them instead of reading an older copy. */
 let writes: Promise<unknown> = Promise.resolve();
+/** The last write queued for each kind, so an older write's success does not clear a newer one. */
+const lastWrite: Partial<Record<SettingsKind, number>> = {};
 
-/** Replace each local copy the account has with the account's. */
-function adopt(settings: UserSettings) {
-  if (settings.sources) replaceSourcePrefs(sourcePrefsFrom(settings.sources.data));
-  if (settings.axes) replaceAxisPrefs(axisPrefsFrom(settings.axes.data));
-  if (settings.savedFeeds) replaceSavedFeeds(savedFeedsFrom(settings.savedFeeds.data));
+const kindsOf = (input: UserSettingsInput) =>
+  SETTINGS_KINDS.filter((kind) => input[kind] !== undefined);
+
+/** Put one kind's document on the device in place of its copy. */
+function replaceLocal(input: UserSettingsInput) {
+  if (input.sources) replaceSourcePrefs(sourcePrefsFrom(input.sources));
+  if (input.axes) replaceAxisPrefs(axisPrefsFrom(input.axes));
+  if (input.savedFeeds) replaceSavedFeeds(savedFeedsFrom(input.savedFeeds));
+}
+
+/**
+ * Replace each local copy the account has with the account's, except the kinds changed on
+ * this device that the account has not confirmed yet: those are newer and are being sent.
+ * Kinds in `redone` are replaced anyway, because their change is redone on top after.
+ */
+function adopt(settings: UserSettings, redone: ReadonlySet<SettingsKind> = new Set()) {
+  const pending = new Set(dirtyKinds(userOfSync));
+  for (const kind of SETTINGS_KINDS) {
+    const doc = settings[kind];
+    if (doc && (!pending.has(kind) || redone.has(kind))) replaceLocal({ [kind]: doc.data });
+  }
 }
 
 const loadLocal = () => Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds()]);
@@ -67,8 +95,8 @@ export function localSettings(): UserSettingsInput {
 let versions: SettingsPrecondition = {};
 
 /** Take the account's copy of every kind it has, and remember which version that was. */
-function adoptAll(settings: UserSettings) {
-  adopt(settings);
+function adoptAll(settings: UserSettings, redone?: ReadonlySet<SettingsKind>) {
+  adopt(settings, redone);
   for (const kind of SETTINGS_KINDS) versions[kind] = settings[kind]?.updatedAt ?? null;
 }
 
@@ -93,9 +121,10 @@ async function patch(input: UserSettingsInput, mine: number) {
   for (const kind of kinds) versions[kind] = settings[kind]?.updatedAt ?? null;
 }
 
-async function send(entry: Pending, mine: number) {
+/** Resolves true once the account has confirmed the change. */
+async function send(entry: Pending, mine: number): Promise<boolean> {
   queue = queue.filter((other) => other !== entry);
-  if (mine !== generation) return;
+  if (mine !== generation) return false;
   try {
     await patch(entry.input, mine);
   } catch (error) {
@@ -103,40 +132,71 @@ async function send(entry: Pending, mine: number) {
     // Another device changed this kind first. Take its copy and redo this change (and the
     // ones still queued, which the adopt also replaced) on top, then try once more.
     const settings = await accountApi.getSettings();
-    if (mine !== generation) return;
-    adoptAll(settings);
-    for (const pending of [entry, ...queue]) pending.input = pending.redo();
+    if (mine !== generation) return false;
+    const redoing = [entry, ...queue];
+    adoptAll(settings, new Set(redoing.flatMap((pending) => kindsOf(pending.input))));
+    for (const pending of redoing) pending.input = pending.redo();
     await patch(entry.input, mine);
   }
+  return mine === generation;
 }
 
 function write(input: UserSettingsInput, redo: RedoChange) {
   sent += 1;
+  const id = sent;
   const mine = generation;
+  const userId = userOfSync;
+  const kinds = kindsOf(input);
+  // Pending until the account confirms it; a failure leaves the kind dirty, so the next
+  // start (or the next change of that kind) sends the device copy again.
+  markDirty(kinds);
+  for (const kind of kinds) lastWrite[kind] = id;
   const entry: Pending = { input, redo };
   queue.push(entry);
-  // Sent in order, so the account ends on the last change. A failure leaves the device copy
-  // newer; the next change of that kind sends it again.
-  writes = writes.then(() => send(entry, mine)).catch(() => undefined);
+  // Sent in order, so the account ends on the last change.
+  writes = writes
+    .then(() => send(entry, mine))
+    .then(
+      (confirmed) => {
+        if (confirmed && userId !== null)
+          clearDirty(
+            userId,
+            kinds.filter((kind) => lastWrite[kind] === id),
+          );
+      },
+      () => undefined,
+    );
+}
+
+/** Signed in but not live yet (starting, or offline): keep the change for the next start. */
+function hold(input: UserSettingsInput) {
+  markDirty(kindsOf(input));
 }
 
 /**
  * On sign-in (and on each app start while signed in): upload this device's choices to the
  * account, which keeps only the kinds it has none of yet, then take what the account holds.
- * So the first device to sign in seeds the account and every later one adopts it. After
- * this, each change is written through. Call once the device copy has loaded and a v1
- * source list has been converted, so it is not left out of the upload.
+ * So the first device to sign in seeds the account and every later one adopts it. Kinds
+ * changed here that the account never confirmed (made offline) are sent again instead of
+ * adopted. After this, each change is written through. Call once the device copy has loaded
+ * and a v1 source list has been converted, so it is not left out of the upload.
  */
 export async function startSettingsSync(userId: string): Promise<void> {
   const mine = ++generation;
   live = false;
-  setSettingsPush(null);
+  userOfSync = userId;
+  setSettingsPush(hold);
   versions = {};
   queue = [];
-  const [owner] = await Promise.all([readStoredOwner(), loadLocal()]);
+  // Only this account's flags load: another account's never get sent to this one.
+  const [owner] = await Promise.all([readStoredOwner(), loadLocal(), loadDirtyKinds(userId)]);
   if (mine !== generation) return;
-  // Choices synced with another account (its sign-out was missed) are not this reader's.
-  if (owner !== null && owner !== userId) resetLocal();
+  // Choices synced with another account (its sign-out was missed) are not this reader's,
+  // and neither are flags held for them meanwhile.
+  if (owner !== null && owner !== userId) {
+    resetLocal();
+    clearDirty(userId, SETTINGS_KINDS);
+  }
   await writeStoredOwner(userId);
   if (mine !== generation) return;
   let settings: UserSettings;
@@ -147,7 +207,20 @@ export async function startSettingsSync(userId: string): Promise<void> {
     return;
   }
   if (mine !== generation) return;
+  // The account's versions first, so the offline changes are sent against them.
   adoptAll(settings);
+  const pending = dirtyKinds(userId);
+  if (pending.length > 0) {
+    const local = localSettings();
+    const offline: UserSettingsInput = Object.fromEntries(
+      pending.map((kind) => [kind, local[kind]]),
+    );
+    // On a conflict the offline change is put back over the other device's copy.
+    write(offline, () => {
+      replaceLocal(offline);
+      return offline;
+    });
+  }
   live = true;
   setSettingsPush(write);
 }
@@ -187,5 +260,6 @@ export async function forgetAccountSettings(): Promise<void> {
   // A sign-in started meanwhile does its own check.
   if (owner === null || mine !== generation) return;
   resetLocal();
+  forgetDirty();
   await writeStoredOwner(null);
 }

@@ -5,12 +5,23 @@ import { DEMO_AXES } from '@/api/demo';
 import RootLayout from '@/app/_layout';
 import SettingsScreen from '@/app/settings';
 import { writeStoredAxes } from '@/axes/storage';
-import { getAxisPrefs, loadAxisPrefs, updateAxisPrefs } from '@/axes/useAxisPrefs';
+import {
+  getAxisPrefs,
+  loadAxisPrefs,
+  resetAxisPrefsMemory,
+  updateAxisPrefs,
+} from '@/axes/useAxisPrefs';
 import { writeStoredFeeds } from '@/savedFeeds/storage';
-import { getSavedFeeds, loadSavedFeeds, updateSavedFeeds } from '@/savedFeeds/useSavedFeeds';
-import { refreshSettings } from '@/settings/sync';
+import {
+  getSavedFeeds,
+  loadSavedFeeds,
+  resetSavedFeedsMemory,
+  updateSavedFeeds,
+} from '@/savedFeeds/useSavedFeeds';
+import { dirtySaved, resetDirtyMemory } from '@/settings/dirty';
+import { refreshSettings, startSettingsSync, stopSettingsSync } from '@/settings/sync';
 import { readStored, writeStored } from '@/sources/storage';
-import { getSourcePrefs, loadSourcePrefs } from '@/sources/useSourcePrefs';
+import { getSourcePrefs, loadSourcePrefs, resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
 import { fakeAuth } from '@/test-utils/fakeAuth';
 
 jest.mock('expo-localization', () => ({
@@ -312,5 +323,150 @@ describe('settings sync', () => {
     expect(settingsCalls(calls)).toHaveLength(1);
     expectNothingOfA(settingsCalls(calls)[0], account);
     expect(getSourcePrefs().off).toEqual([]);
+  });
+
+  describe('a change made offline', () => {
+    // Saved while offline on this device: a feed with a Turkish name.
+    const OFFLINE_FEED: SavedFeed = {
+      id: 'f2',
+      name: 'Seçim haberleri',
+      filter: { countries: ['TR'], languages: ['tr'] },
+      sort: 'newest',
+    };
+    const offline = jest.fn(async () => {
+      throw new TypeError('Network request failed');
+    }) as unknown as typeof fetch;
+
+    const accountWith = (off: string[]): UserSettings => ({
+      sources: {
+        data: { version: 2, active: 'main', lists: [{ id: 'main', off, on: [] }], custom: [] },
+        updatedAt: AT,
+      },
+      axes: { data: { version: 1, hidden: [] }, updatedAt: AT },
+      savedFeeds: { data: { version: 1, feeds: [FEED] }, updatedAt: AT },
+    });
+
+    // fakeAuth.signIn's default user id.
+    const USER = 'u1';
+
+    /** Quit and open the app again: memory is gone, the device files stay. */
+    async function restart(userId = USER) {
+      // Let the device files finish writing before the "quit".
+      await dirtySaved();
+      stopSettingsSync();
+      resetSourcePrefsMemory();
+      resetAxisPrefsMemory();
+      resetSavedFeedsMemory();
+      resetDirtyMemory();
+      await startSettingsSync(userId);
+      // Let the writes queued by the start finish.
+      await refreshSettings();
+    }
+
+    it('is sent on the next start when its PATCH failed, and not replaced', async () => {
+      const account = accountWith([B]);
+      const calls = mockApi(account);
+      const online = global.fetch;
+      fakeAuth.signIn('okur@example.org');
+      await startSettingsSync(USER);
+      expect(getSavedFeeds()).toEqual([FEED]);
+
+      global.fetch = offline;
+      updateSavedFeeds((feeds) => [...feeds, OFFLINE_FEED]);
+      await refreshSettings();
+      expect(getSavedFeeds()).toEqual([FEED, OFFLINE_FEED]);
+
+      // Meanwhile another device changed the sources, a kind this device did not touch.
+      account.sources!.data.lists[0]!.off = [A];
+      global.fetch = online;
+      calls.length = 0;
+      await restart();
+
+      expect(getSavedFeeds()).toEqual([FEED, OFFLINE_FEED]);
+      expect(account.savedFeeds!.data.feeds).toEqual([FEED, OFFLINE_FEED]);
+      const patches = settingsCalls(calls).filter((c) => c.method === 'PATCH');
+      expect(patches.map((c) => c.body)).toEqual([
+        {
+          savedFeeds: { version: 1, feeds: [FEED, OFFLINE_FEED] },
+          ifUpdatedAt: { savedFeeds: AT },
+        },
+      ]);
+      // Clean kinds still take the account's copy.
+      expect(getSourcePrefs().off).toEqual([A]);
+
+      // Once sent, the change is no longer pending: the next start only imports.
+      calls.length = 0;
+      await restart();
+      expect(settingsCalls(calls).map((c) => c.method)).toEqual(['POST', 'GET']);
+    });
+
+    it('is sent on the next start when the app could not reach the account at all', async () => {
+      const account = accountWith([B]);
+      const calls = mockApi(account);
+      const online = global.fetch;
+      fakeAuth.signIn('okur@example.org');
+      await writeStoredFeeds(JSON.stringify({ version: 1, feeds: [FEED] }));
+
+      global.fetch = offline;
+      await startSettingsSync(USER);
+      updateSavedFeeds((feeds) => [...feeds, OFFLINE_FEED]);
+      updateAxisPrefs(() => ({ hidden: ['social'] }));
+
+      global.fetch = online;
+      await restart();
+
+      expect(getSavedFeeds()).toEqual([FEED, OFFLINE_FEED]);
+      expect(getAxisPrefs().hidden).toEqual(['social']);
+      expect(account.savedFeeds!.data.feeds).toEqual([FEED, OFFLINE_FEED]);
+      expect(account.axes!.data.hidden).toEqual(['social']);
+      // The sources were not changed here, so the account's copy is adopted.
+      expect(getSourcePrefs().off).toEqual([B]);
+      const patch = settingsCalls(calls).find((c) => c.method === 'PATCH');
+      expect(Object.keys(patch!.body!).sort()).toEqual(['axes', 'ifUpdatedAt', 'savedFeeds']);
+    });
+
+    it('is kept when a refresh brings the older account copy', async () => {
+      const account = accountWith([B]);
+      mockApi(account);
+      const online = global.fetch;
+      fakeAuth.signIn('okur@example.org');
+      await startSettingsSync(USER);
+
+      global.fetch = offline;
+      updateSavedFeeds((feeds) => [...feeds, OFFLINE_FEED]);
+      await refreshSettings();
+      // Back online, but the change has not been sent yet.
+      global.fetch = online;
+      await refreshSettings();
+      expect(getSavedFeeds()).toEqual([FEED, OFFLINE_FEED]);
+    });
+
+    it('is never sent to another account that signs in on the device', async () => {
+      mockApi(accountWith([B]));
+      fakeAuth.signIn('okur@example.org');
+      await startSettingsSync(USER);
+
+      global.fetch = offline;
+      updateSavedFeeds((feeds) => [...feeds, OFFLINE_FEED]);
+      updateAxisPrefs(() => ({ hidden: ['social'] }));
+      await refreshSettings();
+
+      // The sign-out was missed: the next start is for another account.
+      const other: UserSettings = { ...EMPTY };
+      const calls = mockApi(other);
+      fakeAuth.signIn('b@example.org', 'user-b');
+      await restart('user-b');
+
+      expect(settingsCalls(calls).filter((c) => c.method === 'PATCH')).toEqual([]);
+      const stored = JSON.stringify(other);
+      expect(stored).not.toContain(OFFLINE_FEED.name);
+      expect(stored).not.toContain('social');
+      expect(getSavedFeeds()).toEqual([]);
+
+      // Nor do the first account's flags come back for the second one later.
+      calls.length = 0;
+      await restart('user-b');
+      expect(settingsCalls(calls).map((c) => c.method)).toEqual(['POST', 'GET']);
+    });
   });
 });
