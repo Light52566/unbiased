@@ -63,6 +63,11 @@ class ScoreRow:
     confidence: float
 
 
+def primary_language(tag: str) -> str:
+    """Primary subtag of a BCP 47 tag, lower case: "en-US" -> "en"."""
+    return tag.strip().replace("_", "-").split("-")[0].lower()
+
+
 def article_text(title: str, summary: str | None, text: str | None) -> str:
     """Same as `worker.score_step.score_text`: title, then body (or summary)."""
     body = text or summary or ""
@@ -88,7 +93,7 @@ def aggregate(
     for article_id in sorted(by_article):
         group = by_article[article_id]
         first = group[0]
-        language = first.language.lower()
+        language = primary_language(first.language)
         if article_id in exclude or (languages is not None and language not in languages):
             continue
         sums: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
@@ -143,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     url = args.database_url or Settings().database_url
-    languages = frozenset(x.lower() for x in args.languages) if args.languages else None
+    languages = frozenset(primary_language(x) for x in args.languages) if args.languages else None
     counts: dict[str, int] = defaultdict(int)
     with args.out.open("w", encoding="utf-8") as out:
         for row in aggregate(

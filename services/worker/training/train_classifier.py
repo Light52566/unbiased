@@ -36,13 +36,21 @@ from typing import Any
 AXES = ("economic", "social", "government_alignment")
 
 
+def primary_language(tag: str) -> str:
+    """Primary subtag of a BCP 47 tag, lower case: "en-US" -> "en"."""
+    return tag.strip().replace("_", "-").split("-")[0].lower()
+
+
 def load_rows(path: Path, languages: Sequence[str] | None = None) -> list[dict[str, Any]]:
-    keep = {x.lower() for x in languages} if languages else None
+    """Rows whose language's primary subtag is in `languages` (all when None); each row's
+    `language` is replaced by its primary subtag, so "en-us" trains and reports as "en"."""
+    keep = {primary_language(x) for x in languages} if languages else None
     rows = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
             row = json.loads(line)
-            if keep is None or str(row["language"]).lower() in keep:
+            row["language"] = primary_language(str(row["language"]))
+            if keep is None or row["language"] in keep:
                 rows.append(row)
     return rows
 
