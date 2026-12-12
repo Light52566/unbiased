@@ -17,7 +17,7 @@ import {
   type GetEvent,
   type ListEvents,
 } from './events.js';
-import { AUTH_MOUNT, NO_AUTH_METHODS, sessionMiddleware, type AuthService } from './auth.js';
+import { AUTH_MOUNT, sessionMiddleware, type AuthService } from './auth.js';
 import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
 import type { AdminStore } from './admin-store.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
@@ -36,6 +36,7 @@ import {
   balanceTargets,
   BLINDSPOT_MIN_SCORED,
   filterFromSearchParams,
+  NO_AUTH_METHODS,
   orderFromSearchParams,
 } from '@unbiased/shared';
 
