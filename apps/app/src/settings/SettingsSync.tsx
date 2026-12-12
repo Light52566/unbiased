@@ -8,6 +8,7 @@ import { useDefaultSources } from '@/sources/useSources';
 
 import {
   forgetAccountSettings,
+  noteSignIn,
   refreshSettings,
   startSettingsSync,
   stopSettingsSync,
@@ -26,6 +27,9 @@ export function SettingsSync() {
   useEffect(() => {
     if (signedOut && !demoMode) void forgetAccountSettings();
   }, [signedOut]);
+  useEffect(() => {
+    if (userId && !demoMode) noteSignIn();
+  }, [userId]);
 
   if (!userId || demoMode) return null;
   return <AccountSync key={userId} userId={userId} />;
