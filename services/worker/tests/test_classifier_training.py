@@ -138,3 +138,14 @@ def test_load_rows_filters_languages(tmp_path: Path) -> None:
     path.write_text('{"language": "TR", "labels": {}}\n\n{"language": "en", "labels": {}}\n')
     assert len(tc.load_rows(path, ["tr"])) == 1
     assert len(tc.load_rows(path)) == 2
+
+
+def test_regional_tags_merge_into_the_primary_language(tmp_path: Path) -> None:
+    rows = [score_row("a1", "economic", "llm-rubric@1", 0.2, 0.9, language="en-US", country="US")]
+    [out] = list(ex.aggregate(rows, languages=frozenset({"en"})))
+    assert out["language"] == "en"
+    path = tmp_path / "d.jsonl"
+    path.write_text('{"language": "it-IT", "labels": {}}\n{"language": "it", "labels": {}}\n')
+    loaded = tc.load_rows(path, ["it"])
+    assert [r["language"] for r in loaded] == ["it", "it"]
+    assert ex.primary_language("pt_BR") == tc.primary_language("pt_BR") == "pt"

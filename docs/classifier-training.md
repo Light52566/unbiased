@@ -58,16 +58,23 @@ The file holds publisher text, so the dataset **must be private**.
 
 ```python
 !pip install -q onnx onnxruntime
-D = "/kaggle/input/unbiased-train"
+import glob
+
+# Kaggle's mount folder for a dataset varies, so find the files wherever they are.
+S = glob.glob("/kaggle/input/**/train_classifier.py", recursive=True)[0]
+T = glob.glob("/kaggle/input/**/train.jsonl", recursive=True)[0]
 
 # Turkish (#57)
-!python {D}/train_classifier.py --data {D}/train.jsonl --languages tr \
+!python {S} --data {T} --languages tr \
     --base dbmdz/bert-base-turkish-cased --name berturk --out /kaggle/working/clf-berturk
 
 # English and EU languages (#58)
-!python {D}/train_classifier.py --data {D}/train.jsonl --languages en de fr es it pl \
+!python {S} --data {T} --languages en de fr es it pl \
     --base xlm-roberta-base --name xlmr --out /kaggle/working/clf-xlmr
 ```
+
+An `IndexError` on `glob` means a file is missing from the dataset: check its file list.
+Regional tags count as their language (`en-us` trains as `en`).
 
 Each run prints, for held-out outlets, MAE and Spearman per axis next to
 `baseline_mae` (always predicting the training mean). A model is only worth serving on
