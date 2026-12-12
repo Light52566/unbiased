@@ -6,7 +6,15 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { FeedNameForm } from '@/components/FeedNameForm';
 import { listName } from '@/components/SaveButton';
-import { createList, renameList, setNote, toggleSaved, type LocalList } from '@/lists/model';
+import {
+  createList,
+  DEFAULT_LIST_ID,
+  deleteList,
+  renameList,
+  setNote,
+  toggleSaved,
+  type LocalList,
+} from '@/lists/model';
 import { updateLists, useLists } from '@/lists/useLists';
 import { useTheme } from '@/theme/useTheme';
 
@@ -17,6 +25,8 @@ export function SavedLists() {
   const { loaded, state } = useLists();
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<string>();
+  // The id of the list waiting for the reader to confirm its deletion.
+  const [confirming, setConfirming] = useState<string>();
   // `${listId}/${articleId}` of the note being edited, and its draft text.
   const [editing, setEditing] = useState<string>();
   const [draft, setDraft] = useState('');
@@ -74,6 +84,19 @@ export function SavedLists() {
             (next) => updateLists((s) => renameList(s, list.id, next)),
             name,
           )
+        ) : confirming === list.id ? (
+          <View style={[styles.row, { gap: spacing.sm }]}>
+            <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.md }}>
+              {t('lists.confirmDelete', { name })}
+            </Text>
+            {button(t('lists.delete'), t('lists.confirmDeleteNamed', { name }), () => {
+              setConfirming(undefined);
+              updateLists((s) => deleteList(s, list.id));
+            })}
+            {button(t('savedFeeds.cancel'), t('lists.cancelDeleteNamed', { name }), () =>
+              setConfirming(undefined),
+            )}
+          </View>
         ) : (
           <View style={[styles.row, { gap: spacing.sm }]}>
             <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>
@@ -83,6 +106,11 @@ export function SavedLists() {
             {button(t('lists.rename'), t('lists.renameNamed', { name }), () =>
               setRenaming(list.id),
             )}
+            {list.id === DEFAULT_LIST_ID
+              ? null
+              : button(t('lists.delete'), t('lists.deleteNamed', { name }), () =>
+                  setConfirming(list.id),
+                )}
           </View>
         )}
         {list.items.length === 0 ? <Text style={muted}>{t('lists.empty')}</Text> : null}

@@ -1,7 +1,7 @@
 import { ListDetailSchema, ListSchema, type ListDetail } from '@unbiased/shared';
 import { z } from 'zod';
 
-import { DEFAULT_LIST_ID, mergeRemote, type ListsState, type Op } from './model';
+import { DEFAULT_LIST_ID, enqueue, mergeRemote, type ListsState, type Op } from './model';
 
 export interface SyncDeps {
   baseUrl: string;
@@ -85,6 +85,12 @@ async function send(op: Op, deps: SyncDeps): Promise<Outcome> {
       lists: state.lists.map((l) => (l.id === listId ? { ...l, serverId } : l)),
     }));
 
+  if (op.kind === 'deleteList') {
+    // Already gone (deleted on another device) counts as done.
+    const res = await call('DELETE', `/lists/${op.serverId}`);
+    return res.status === 404 ? 'done' : result(res);
+  }
+
   const list = deps.getState().lists.find((l) => l.id === op.listId);
   if (!list) return 'drop';
   let serverId = list.serverId;
@@ -92,7 +98,16 @@ async function send(op: Op, deps: SyncDeps): Promise<Outcome> {
   if (!serverId && op.kind === 'createList') {
     const res = await call('POST', '/lists', { name: op.name });
     if (!res.ok) return result(res);
-    setServerId(list.id, ListSchema.parse(await res.json()).id);
+    const created = ListSchema.parse(await res.json()).id;
+    if (deps.getState().lists.some((l) => l.id === list.id)) {
+      setServerId(list.id, created);
+    } else {
+      // Deleted while its creation was in flight: delete it on the server too.
+      deps.update((state) => ({
+        ...state,
+        outbox: enqueue(state.outbox, { kind: 'deleteList', listId: list.id, serverId: created }),
+      }));
+    }
     return 'done';
   }
   if (!serverId && list.id === DEFAULT_LIST_ID) {

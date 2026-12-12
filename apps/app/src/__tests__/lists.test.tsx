@@ -9,6 +9,7 @@ import { resources } from '@/i18n';
 import {
   createList,
   DEFAULT_LIST_ID,
+  deleteList,
   emptyLists,
   enqueue,
   mergeRemote,
@@ -89,6 +90,33 @@ describe('lists on the device', () => {
       { kind: 'renameList', listId: 'b', name: 'B3' },
     );
     expect(out).toEqual([create, { kind: 'renameList', listId: 'b', name: 'B3' }]);
+  });
+
+  it('deletes a list, dropping its queued changes, but never the default list', () => {
+    let s: ListsState = {
+      ...emptyLists(),
+      lists: [
+        { id: DEFAULT_LIST_ID, serverId: SERVER_DEFAULT, name: null, items: [] },
+        { id: 'sent', serverId: SERVER_NEW, name: 'Seçimler', items: [] },
+      ],
+    };
+    s = toggleSaved(s, DEFAULT_LIST_ID, story, NOW);
+    s = toggleSaved(s, 'sent', story, NOW);
+    s = renameList(s, 'sent', 'Seçim 2027');
+    s = createList(s, 'Ekonomi', 'local-1');
+    s = toggleSaved(s, 'local-1', story, NOW);
+
+    s = deleteList(s, 'sent');
+    s = deleteList(s, 'local-1');
+    expect(s.lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID]);
+    // The list the API has is deleted there; the one never sent just goes.
+    expect(s.outbox).toEqual([
+      { kind: 'putItem', listId: DEFAULT_LIST_ID, articleId: story.id, note: null },
+      { kind: 'deleteList', listId: 'sent', serverId: SERVER_NEW },
+    ]);
+    expect(deleteList(s, DEFAULT_LIST_ID)).toBe(s);
+    expect(deleteList(s, 'missing')).toBe(s);
+    expect(parseLists(JSON.stringify(s))).toEqual(s);
   });
 
   it('falls back to an empty Saved list for damaged data', () => {
@@ -179,6 +207,64 @@ describe('syncing lists', () => {
     fakeApi((method) => (method === 'PUT' ? 404 : 200));
     s = await flush(s);
     expect(s.outbox).toEqual([]);
+  });
+
+  it('deletes lists on the server, treating one already gone as done', async () => {
+    const api = fakeApi((method) => (method === 'DELETE' ? 404 : 200));
+    let s = deleteList(
+      {
+        ...emptyLists(),
+        lists: [...emptyLists().lists, { id: 'sent', serverId: SERVER_NEW, name: 'A', items: [] }],
+      },
+      'sent',
+    );
+    s = await flush(s);
+    expect(api.calls).toEqual([`DELETE /lists/${SERVER_NEW}`]);
+    expect(s.outbox).toEqual([]);
+  });
+
+  it('deletes a list on the server that was deleted here while being created', async () => {
+    const api = fakeApi();
+    let state = createList(emptyLists(), 'Seçimler', 'local-1');
+    const realFetch = global.fetch;
+    // The reader deletes the list while its POST is in flight.
+    global.fetch = (async (input: string, init?: RequestInit) => {
+      state = deleteList(state, 'local-1');
+      return realFetch(input, init);
+    }) as unknown as typeof fetch;
+    await flushOutbox({
+      baseUrl: apiBaseUrl,
+      fetch: (input, init) => globalThis.fetch(input, init),
+      getState: () => state,
+      update: (change) => (state = change(state)),
+    });
+    expect(api.calls).toEqual(['POST /lists {"name":"Seçimler"}', `DELETE /lists/${SERVER_NEW}`]);
+    expect(state.lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID]);
+    expect(state.outbox).toEqual([]);
+  });
+
+  it('syncs an offline delete once the device reconnects', async () => {
+    const api = fakeApi();
+    api.down = true;
+    await loadLists();
+    await act(async () => {
+      updateLists((s) => ({
+        ...s,
+        lists: [...s.lists, { id: 'sent', serverId: SERVER_NEW, name: 'A', items: [] }],
+      }));
+      updateLists((s) => deleteList(s, 'sent'));
+      await syncLists();
+    });
+    expect((await stored()).outbox).toEqual([
+      { kind: 'deleteList', listId: 'sent', serverId: SERVER_NEW },
+    ]);
+
+    api.down = false;
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+    await waitFor(async () => expect((await stored()).outbox).toEqual([]));
+    expect(api.calls).toContain(`DELETE /lists/${SERVER_NEW}`);
+    expect((await stored()).lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID]);
   });
 
   it('syncs offline saves once the device reconnects', async () => {
@@ -300,6 +386,16 @@ describe('pulling lists made on other devices', () => {
     expect(s.outbox.some((o) => o.listId === 'gone')).toBe(false);
   });
 
+  it('does not bring back a list whose delete is still queued', () => {
+    let s = mergeRemote(emptyLists(), remote);
+    s = deleteList(s, SERVER_WEB);
+    const merged = mergeRemote(s, remote);
+    expect(merged.lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID]);
+    expect(merged.outbox).toEqual([
+      { kind: 'deleteList', listId: SERVER_WEB, serverId: SERVER_WEB },
+    ]);
+  });
+
   it('shows lists made on the web in the Saved tab after a refresh', async () => {
     const calls: string[] = [];
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -401,5 +497,31 @@ describe('save button and Saved tab', () => {
     expect(device.lists.map((l) => l.name)).toEqual(['Okunacaklar', 'Seçimler']);
     expect(device.lists[0]?.items[0]?.note).toBe('Muhalefetin itirazı');
     expect(device.outbox.map((op) => op.kind)).toEqual(['putItem', 'createList', 'renameList']);
+  });
+
+  it('deletes a list after confirmation, and offers no Delete on the default list', async () => {
+    await loadLists();
+    updateLists((s) => createList(s, 'Seçimler', 'local-1'));
+    await act(async () => render(<SavedScreen />));
+    const press = (el: Parameters<typeof fireEvent.press>[0]) =>
+      act(async () => fireEvent.press(el));
+    const named = (key: string, name: string) => key.replace('{{name}}', name);
+
+    const saved = await screen.findByTestId(`list-${DEFAULT_LIST_ID}`);
+    expect(within(saved).queryByText(tr.delete)).toBeNull();
+
+    // Cancel keeps the list.
+    await press(screen.getByLabelText(named(tr.deleteNamed, 'Seçimler')));
+    expect(screen.getByText(named(tr.confirmDelete, 'Seçimler'))).toBeTruthy();
+    await press(screen.getByLabelText(named(tr.cancelDeleteNamed, 'Seçimler')));
+    expect(screen.getByText('Seçimler')).toBeTruthy();
+
+    await press(screen.getByLabelText(named(tr.deleteNamed, 'Seçimler')));
+    await press(screen.getByLabelText(named(tr.confirmDeleteNamed, 'Seçimler')));
+    expect(screen.queryByTestId('list-local-1')).toBeNull();
+    const device = await stored();
+    expect(device.lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID]);
+    // Never sent, so nothing is left to send.
+    expect(device.outbox).toEqual([]);
   });
 });

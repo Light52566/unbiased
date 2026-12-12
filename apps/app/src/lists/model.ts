@@ -52,6 +52,8 @@ const OpSchema = z.discriminatedUnion('kind', [
     note: z.string().nullable(),
   }),
   z.object({ kind: z.literal('removeItem'), listId: z.string(), articleId: z.string() }),
+  // Carries the server id: the list itself is gone from the device once deleted.
+  z.object({ kind: z.literal('deleteList'), listId: z.string(), serverId: z.uuid() }),
 ]);
 export type Op = z.infer<typeof OpSchema>;
 
@@ -105,6 +107,8 @@ const mapList = (state: ListsState, listId: string, change: (list: LocalList) =>
 
 /** Queue `op`, dropping earlier queued changes it makes pointless. */
 export function enqueue(outbox: readonly Op[], op: Op): Op[] {
+  // Nothing queued for a deleted list needs sending any more.
+  if (op.kind === 'deleteList') return [...outbox.filter((o) => o.listId !== op.listId), op];
   if (op.kind === 'renameList') {
     // A list not yet created takes the new name at creation.
     const create = outbox.find((o) => o.kind === 'createList' && o.listId === op.listId);
@@ -139,6 +143,22 @@ export function renameList(state: ListsState, listId: string, name: string): Lis
   return {
     ...mapList(state, listId, (list) => ({ ...list, name: parsed.data })),
     outbox: enqueue(state.outbox, { kind: 'renameList', listId, name: parsed.data }),
+  };
+}
+
+/**
+ * Delete a list and its queued changes. A list the API has gets a queued delete; one never
+ * sent just goes. The reader's default list can't be deleted.
+ */
+export function deleteList(state: ListsState, listId: string): ListsState {
+  const list = state.lists.find((l) => l.id === listId);
+  if (!list || listId === DEFAULT_LIST_ID) return state;
+  return {
+    ...state,
+    lists: state.lists.filter((l) => l.id !== listId),
+    outbox: list.serverId
+      ? enqueue(state.outbox, { kind: 'deleteList', listId, serverId: list.serverId })
+      : state.outbox.filter((o) => o.listId !== listId),
   };
 }
 
@@ -179,34 +199,42 @@ const fromRemoteItem = (item: ListItem): LocalItem => ({
  * Merge the reader's lists as the API has them into the device's copy. The server wins,
  * except for changes still queued in the outbox: a pending create or rename keeps the local
  * name, and a pending save, note or removal keeps the local item (or its absence). Lists
- * never sent stay; lists deleted on another device go, with their queued changes.
+ * never sent stay; lists deleted on another device go, with their queued changes. Lists
+ * deleted here whose delete is still queued stay gone.
  */
 export function mergeRemote(state: ListsState, remote: readonly ListDetail[]): ListsState {
+  const deleting = new Set(
+    state.outbox.flatMap((o) => (o.kind === 'deleteList' ? [o.serverId] : [])),
+  );
   const byServerId = new Map(state.lists.flatMap((l) => (l.serverId ? [[l.serverId, l]] : [])));
   const localDefault = state.lists.find((l) => l.id === DEFAULT_LIST_ID);
 
-  const merged = remote.map((r): LocalList => {
-    const local = byServerId.get(r.id) ?? (r.isDefault ? localDefault : undefined);
-    const id = local?.id ?? (r.isDefault ? DEFAULT_LIST_ID : r.id);
-    const ops = state.outbox.filter((o) => o.listId === id);
-    const nameQueued = ops.some((o) => o.kind === 'createList' || o.kind === 'renameList');
-    // The default list keeps its localized name until the reader renames it.
-    const remoteName = r.isDefault && r.name === DEFAULT_LIST_NAME ? null : r.name;
+  const merged = remote
+    .filter((r) => !deleting.has(r.id))
+    .map((r): LocalList => {
+      const local = byServerId.get(r.id) ?? (r.isDefault ? localDefault : undefined);
+      const id = local?.id ?? (r.isDefault ? DEFAULT_LIST_ID : r.id);
+      const ops = state.outbox.filter((o) => o.listId === id);
+      const nameQueued = ops.some((o) => o.kind === 'createList' || o.kind === 'renameList');
+      // The default list keeps its localized name until the reader renames it.
+      const remoteName = r.isDefault && r.name === DEFAULT_LIST_NAME ? null : r.name;
 
-    // enqueue keeps at most one item change per article, so this is the latest one.
-    const itemOps = new Map(
-      ops.flatMap((o) =>
-        o.kind === 'putItem' || o.kind === 'removeItem' ? [[o.articleId, o]] : [],
-      ),
-    );
-    const kept = (local?.items ?? []).filter((i) => itemOps.get(i.article.id)?.kind === 'putItem');
-    const fromServer = r.items.filter((i) => !itemOps.has(i.article.id)).map(fromRemoteItem);
-    const items = [...kept, ...fromServer].sort(
-      (a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt),
-    );
+      // enqueue keeps at most one item change per article, so this is the latest one.
+      const itemOps = new Map(
+        ops.flatMap((o) =>
+          o.kind === 'putItem' || o.kind === 'removeItem' ? [[o.articleId, o]] : [],
+        ),
+      );
+      const kept = (local?.items ?? []).filter(
+        (i) => itemOps.get(i.article.id)?.kind === 'putItem',
+      );
+      const fromServer = r.items.filter((i) => !itemOps.has(i.article.id)).map(fromRemoteItem);
+      const items = [...kept, ...fromServer].sort(
+        (a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt),
+      );
 
-    return { id, serverId: r.id, name: nameQueued && local ? local.name : remoteName, items };
-  });
+      return { id, serverId: r.id, name: nameQueued && local ? local.name : remoteName, items };
+    });
 
   const ids = new Set(merged.map((l) => l.id));
   const unsent = state.lists.filter(
@@ -216,7 +244,11 @@ export function mergeRemote(state: ListsState, remote: readonly ListDetail[]): L
     (a, b) => Number(b.id === DEFAULT_LIST_ID) - Number(a.id === DEFAULT_LIST_ID),
   );
   const kept = new Set(lists.map((l) => l.id));
-  return { ...state, lists, outbox: state.outbox.filter((o) => kept.has(o.listId)) };
+  return {
+    ...state,
+    lists,
+    outbox: state.outbox.filter((o) => o.kind === 'deleteList' || kept.has(o.listId)),
+  };
 }
 
 /** Set or clear (blank) the note on a saved item. */
