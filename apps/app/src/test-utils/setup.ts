@@ -3,6 +3,7 @@
 import { resetAxisPrefsMemory } from '@/axes/useAxisPrefs';
 import { resetListsMemory } from '@/lists/useLists';
 import { resetSavedFeedsMemory } from '@/savedFeeds/useSavedFeeds';
+import { resetDirtyMemory } from '@/settings/dirty';
 import { stopSettingsSync } from '@/settings/sync';
 import { resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
 import { fakeAuth } from '@/test-utils/fakeAuth';
@@ -46,6 +47,19 @@ jest.mock('@/savedFeeds/storage', () => {
   };
 });
 
+jest.mock('@/settings/storage', () => {
+  let stored: string | null = null;
+  return {
+    readStoredDirty: jest.fn(async () => stored),
+    writeStoredDirty: jest.fn(async (text: string) => {
+      stored = text;
+    }),
+    clearStoredForTests: () => {
+      stored = null;
+    },
+  };
+});
+
 // Accounts: an in-memory session instead of Better Auth, secure store and the network.
 jest.mock('@/auth/client', () => jest.requireActual('@/test-utils/fakeAuth').fakeAuthModule);
 
@@ -75,4 +89,6 @@ afterEach(() => {
   resetSourcePrefsMemory();
   resetAxisPrefsMemory();
   resetSavedFeedsMemory();
+  (jest.requireMock('@/settings/storage') as { clearStoredForTests(): void }).clearStoredForTests();
+  resetDirtyMemory();
 });

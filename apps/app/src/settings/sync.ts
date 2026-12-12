@@ -9,6 +9,14 @@ import { getSourcePrefs, loadSourcePrefs, replaceSourcePrefs } from '@/sources/u
 
 import { accountApi } from './api';
 import {
+  clearDirty,
+  dirtyKinds,
+  loadDirtyKinds,
+  markDirty,
+  SETTINGS_KINDS,
+  type SettingsKind,
+} from './dirty';
+import {
   axisDocument,
   axisPrefsFrom,
   savedFeedsDocument,
@@ -26,12 +34,25 @@ let live = false;
 let sent = 0;
 /** Writes in flight, so a refresh can wait for them instead of reading an older copy. */
 let writes: Promise<unknown> = Promise.resolve();
+/** The last write queued for each kind, so an older write's success does not clear a newer one. */
+const lastWrite: Partial<Record<SettingsKind, number>> = {};
 
-/** Replace each local copy the account has with the account's. */
+const kindsOf = (input: UserSettingsInput) =>
+  SETTINGS_KINDS.filter((kind) => input[kind] !== undefined);
+
+/**
+ * Replace each local copy the account has with the account's, except the kinds changed on
+ * this device that the account has not confirmed yet: those are newer and are being sent.
+ */
 function adopt(settings: UserSettings) {
-  if (settings.sources) replaceSourcePrefs(sourcePrefsFrom(settings.sources.data));
-  if (settings.axes) replaceAxisPrefs(axisPrefsFrom(settings.axes.data));
-  if (settings.savedFeeds) replaceSavedFeeds(savedFeedsFrom(settings.savedFeeds.data));
+  const pending = new Set(dirtyKinds());
+  if (settings.sources && !pending.has('sources')) {
+    replaceSourcePrefs(sourcePrefsFrom(settings.sources.data));
+  }
+  if (settings.axes && !pending.has('axes')) replaceAxisPrefs(axisPrefsFrom(settings.axes.data));
+  if (settings.savedFeeds && !pending.has('savedFeeds')) {
+    replaceSavedFeeds(savedFeedsFrom(settings.savedFeeds.data));
+  }
 }
 
 /** This device's choices as an upload. A v1 source list not yet converted is left out. */
@@ -46,23 +67,39 @@ export function localSettings(): UserSettingsInput {
 
 function write(input: UserSettingsInput) {
   sent += 1;
-  // Sent in order, so the account ends on the last change. A failure leaves the device copy
-  // newer; the next change of that kind sends it again.
-  writes = writes.then(() => accountApi.patchSettings(input)).catch(() => undefined);
+  const id = sent;
+  const kinds = kindsOf(input);
+  // Pending until the account confirms it; a failure leaves the kind dirty, so the next
+  // start (or the next change of that kind) sends the device copy again.
+  markDirty(kinds);
+  for (const kind of kinds) lastWrite[kind] = id;
+  // Sent in order, so the account ends on the last change.
+  writes = writes
+    .then(() => accountApi.patchSettings(input))
+    .then(
+      () => clearDirty(kinds.filter((kind) => lastWrite[kind] === id)),
+      () => undefined,
+    );
+}
+
+/** Signed in but not live yet (starting, or offline): keep the change for the next start. */
+function hold(input: UserSettingsInput) {
+  markDirty(kindsOf(input));
 }
 
 /**
  * On sign-in (and on each app start while signed in): upload this device's choices to the
  * account, which keeps only the kinds it has none of yet, then take what the account holds.
- * So the first device to sign in seeds the account and every later one adopts it. After
- * this, each change is written through. Call once the device copy has loaded and a v1
- * source list has been converted, so it is not left out of the upload.
+ * So the first device to sign in seeds the account and every later one adopts it. Kinds
+ * changed here that the account never confirmed (made offline) are sent again instead of
+ * adopted. After this, each change is written through. Call once the device copy has loaded
+ * and a v1 source list has been converted, so it is not left out of the upload.
  */
 export async function startSettingsSync(): Promise<void> {
   const mine = ++generation;
   live = false;
-  setSettingsPush(null);
-  await Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds()]);
+  setSettingsPush(hold);
+  await Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds(), loadDirtyKinds()]);
   if (mine !== generation) return;
   let settings: UserSettings;
   try {
@@ -72,6 +109,11 @@ export async function startSettingsSync(): Promise<void> {
     return;
   }
   if (mine !== generation) return;
+  const pending = dirtyKinds();
+  if (pending.length > 0) {
+    const local = localSettings();
+    write(Object.fromEntries(pending.map((kind) => [kind, local[kind]])));
+  }
   adopt(settings);
   live = true;
   setSettingsPush(write);
