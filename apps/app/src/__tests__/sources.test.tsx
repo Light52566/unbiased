@@ -361,6 +361,11 @@ describe('Source picker', () => {
     // The default list's shown name is taken too.
     await create(sl.defaultName.toLowerCase());
     expect(screen.getByRole('alert')).toHaveTextContent(taken(sl.defaultName.toLowerCase()));
+    // So is its name in Turkish, which it shows after a language switch.
+    await create(resources.tr.sourceLists.defaultName);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      taken(resources.tr.sourceLists.defaultName),
+    );
     await create('Travel');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('radio', { name: 'Travel' })).toBeTruthy();
