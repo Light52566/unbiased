@@ -34,6 +34,7 @@ interface MemList {
   name: string;
   isDefault: boolean;
   createdAt: string;
+  version: number;
   shareToken?: string;
   items: Map<string, { note: string | null; addedAt: string }>;
 }
@@ -50,6 +51,7 @@ export function memoryListStore(articleIds: readonly string[]): ListStore {
     itemCount: l.items.size,
     createdAt: l.createdAt,
     updatedAt: l.createdAt,
+    version: l.version,
   });
   const detail = (l: MemList): ListDetail => ({
     ...out(l),
@@ -68,7 +70,15 @@ export function memoryListStore(articleIds: readonly string[]): ListStore {
     })),
   });
   const add = (userId: string, name: string, isDefault: boolean) => {
-    const list = { id: randomUUID(), userId, name, isDefault, createdAt: now(), items: new Map() };
+    const list = {
+      id: randomUUID(),
+      userId,
+      name,
+      isDefault,
+      createdAt: now(),
+      version: 1,
+      items: new Map(),
+    };
     lists.push(list);
     return list;
   };
@@ -96,6 +106,7 @@ export function memoryListStore(articleIds: readonly string[]): ListStore {
       const l = own(userId, id);
       if (!l) return undefined;
       l.name = name;
+      l.version += 1;
       return out(l);
     },
     async remove(userId, id) {
@@ -114,10 +125,14 @@ export function memoryListStore(articleIds: readonly string[]): ListStore {
         note: note === undefined ? (existing?.note ?? null) : note,
         addedAt: existing?.addedAt ?? now(),
       });
+      l.version += 1;
       return existing ? 'updated' : 'created';
     },
     async removeItem(userId, id, articleId) {
-      return own(userId, id)?.items.delete(articleId) ?? false;
+      const l = own(userId, id);
+      if (!l?.items.delete(articleId)) return false;
+      l.version += 1;
+      return true;
     },
     async share(userId, id) {
       const l = own(userId, id);

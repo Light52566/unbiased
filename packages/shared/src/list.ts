@@ -23,6 +23,12 @@ export const ListSchema = z.object({
   itemCount: z.number().int().nonnegative(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
+  /**
+   * Goes up by one on every write to the list or its items. Unlike `updatedAt` (whole
+   * milliseconds), two writes always give different values: compare this to tell whether a
+   * list changed.
+   */
+  version: z.number().int().positive(),
 });
 export type List = z.infer<typeof ListSchema>;
 
