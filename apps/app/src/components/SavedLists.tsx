@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { authClient } from '@/auth/client';
 import { FeedNameForm } from '@/components/FeedNameForm';
 import { listName } from '@/components/SaveButton';
 import {
@@ -15,14 +16,27 @@ import {
   toggleSaved,
   type LocalList,
 } from '@/lists/model';
+import { deliverLink, shareList, stopSharing } from '@/lists/share';
 import { updateLists, useLists } from '@/lists/useLists';
 import { useTheme } from '@/theme/useTheme';
 
-/** The Saved tab's lists: create and rename lists, open, annotate or remove saved stories. */
+/** What the last share action on a list did, shown under that list. */
+interface ShareStatus {
+  listId: string;
+  kind: 'busy' | 'shared' | 'copied' | 'shown' | 'stopped' | 'error';
+  url?: string;
+}
+
+/**
+ * The Saved tab's lists: create, rename and share lists, open, annotate or remove saved
+ * stories.
+ */
 export function SavedLists() {
   const { t } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const { loaded, state } = useLists();
+  const signedIn = !!authClient.useSession().data?.user;
+  const [share, setShare] = useState<ShareStatus>();
   const [creating, setCreating] = useState(false);
   const [renaming, setRenaming] = useState<string>();
   // The id of the list waiting for the reader to confirm its deletion.
@@ -60,6 +74,55 @@ export function SavedLists() {
       }}
     />
   );
+
+  const runShare = async (list: LocalList, name: string, serverId: string, stop: boolean) => {
+    setShare({ listId: list.id, kind: 'busy' });
+    try {
+      if (stop) {
+        await stopSharing(serverId);
+        setShare({ listId: list.id, kind: 'stopped' });
+      } else {
+        const url = await shareList(serverId);
+        setShare({ listId: list.id, kind: await deliverLink(url, name), url });
+      }
+    } catch {
+      setShare({ listId: list.id, kind: 'error' });
+    }
+  };
+
+  const shareSection = (list: LocalList, name: string) => {
+    const { serverId } = list;
+    if (!signedIn || !serverId) {
+      return (
+        <Text style={muted}>
+          {t(signedIn ? 'lists.sharing.unsynced' : 'lists.sharing.signedOut')}
+        </Text>
+      );
+    }
+    const status = share?.listId === list.id ? share : undefined;
+    const busy = status?.kind === 'busy';
+    const message = status && status.kind !== 'busy' ? status.kind : undefined;
+    const press = (stop: boolean) => () => {
+      if (!busy) void runShare(list, name, serverId, stop);
+    };
+    return (
+      <>
+        <View style={[styles.row, { gap: spacing.sm }]}>
+          {button(t('lists.sharing.share'), t('lists.sharing.shareNamed', { name }), press(false))}
+          {button(t('lists.sharing.stop'), t('lists.sharing.stopNamed', { name }), press(true))}
+        </View>
+        {message ? (
+          <Text
+            accessibilityRole="alert"
+            selectable
+            style={{ color: colors.text, fontSize: fontSize.sm }}
+          >
+            {t(`lists.sharing.${message}`, { url: status?.url })}
+          </Text>
+        ) : null}
+      </>
+    );
+  };
 
   const renderList = (list: LocalList) => {
     const name = listName(list, t);
@@ -113,6 +176,7 @@ export function SavedLists() {
                 )}
           </View>
         )}
+        {shareSection(list, name)}
         {list.items.length === 0 ? <Text style={muted}>{t('lists.empty')}</Text> : null}
         {list.items.map(({ article, note }) => {
           const key = `${list.id}/${article.id}`;
