@@ -265,6 +265,30 @@ describe('createApiClient().getEvent', () => {
     assert.deepEqual(urls, [`https://example.org/api/events/${EVENT.id}?limit=10&cursor=abc`]);
   });
 
+  test("sends the reader's languages comma-separated for the fallback title", async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(EVENT));
+    const client = createApiClient({ baseUrl: 'https://example.org/api', fetch: fetchFn });
+
+    await client.getEvent(EVENT.id, { languages: ['tr', 'en'], limit: 10 });
+    assert.deepEqual(urls, [
+      `https://example.org/api/events/${EVENT.id}?languages=tr%2Cen&limit=10`,
+    ]);
+    assert.deepEqual(eventQueryKey(EVENT.id, ['tr', 'en']), [
+      'event',
+      EVENT.id,
+      { languages: ['tr', 'en'] },
+    ]);
+  });
+
+  test('omits languages when the reader has none', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json(EVENT));
+    const client = createApiClient({ baseUrl: 'https://example.org/api', fetch: fetchFn });
+
+    await client.getEvent(EVENT.id, { languages: [] });
+    assert.deepEqual(urls, [`https://example.org/api/events/${EVENT.id}`]);
+    assert.deepEqual(eventQueryKey(EVENT.id, []), ['event', EVENT.id]);
+  });
+
   test('throws ApiError with status 404 for a missing event', async () => {
     const { fetchFn } = recordingFetch(() =>
       Response.json({ error: 'not_found', message: 'No event' }, { status: 404 }),
