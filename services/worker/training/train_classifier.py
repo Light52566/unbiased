@@ -145,7 +145,10 @@ def train(args: argparse.Namespace) -> dict[str, Any]:  # pragma: no cover - nee
     torch.manual_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     rows = load_rows(args.data, args.languages)
-    train_outlets, test_outlets = split_outlets({r["outlet"] for r in rows}, args.test_fraction)
+    outlets = {r["outlet"] for r in rows}
+    if len(outlets) < 2:
+        raise SystemExit(f"need at least 2 outlets to hold some out, got {len(outlets)}")
+    train_outlets, test_outlets = split_outlets(outlets, args.test_fraction)
     train_rows = [r for r in rows if r["outlet"] in train_outlets]
     test_rows = [r for r in rows if r["outlet"] in test_outlets]
     print(
@@ -185,7 +188,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:  # pragma: no cover - nee
     scaler = torch.amp.GradScaler(enabled=device == "cuda")
     for epoch in range(args.epochs):
         model.train()
-        total = 0.0
+        total, n_batches = 0.0, 0
         for _, enc, y, w in batches(train_rows, shuffle=True):
             with torch.autocast(device_type=device, enabled=device == "cuda"):
                 pred = torch.tanh(model(**enc).logits.float())
@@ -198,7 +201,8 @@ def train(args: argparse.Namespace) -> dict[str, Any]:  # pragma: no cover - nee
             scaler.update()
             scheduler.step()
             total += loss.item()
-        print(f"epoch {epoch + 1}: train loss {total / max(1, steps // args.epochs):.4f}")
+            n_batches += 1
+        print(f"epoch {epoch + 1}: train loss {total / max(1, n_batches):.4f}")
 
     model.eval()
     preds: list[list[float]] = []
@@ -254,6 +258,7 @@ def export_onnx(model: Any, tokenizer: Any, out: Path, max_length: int) -> None:
             "scores": {0: "batch"},
         },
         opset_version=17,
+        dynamo=False,  # the TorchScript exporter honours dynamic_axes
     )
     quantize_dynamic(str(fp32), str(out / "model.onnx"), weight_type=QuantType.QInt8)
     fp32.unlink()
