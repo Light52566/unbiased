@@ -50,7 +50,7 @@ export async function flushOutbox(deps: SyncDeps): Promise<void> {
       // A refused change leaves the device copy unlike the server's: fetch it on the next pull.
       lists:
         outcome === 'drop'
-          ? state.lists.map((l) => (l.id === op.listId ? { ...l, pulledAt: undefined } : l))
+          ? state.lists.map((l) => (l.id === op.listId ? { ...l, pulledVersion: undefined } : l))
           : state.lists,
       outbox: state.outbox.filter((o) => o !== op),
     }));
@@ -62,7 +62,7 @@ export async function flushOutbox(deps: SyncDeps): Promise<void> {
  * copy, so lists made on another device show here. Changes still queued are kept (see
  * `mergeRemote`). If the list of lists can't be fetched (signed out, offline), the device's
  * copy stays as it was; a list whose items can't be fetched keeps its device copy while the
- * others are merged, and is tried again on the next pull. A list whose `updatedAt` is the
+ * others are merged, and is tried again on the next pull. A list whose `version` is the
  * one seen on the last pull hasn't changed, so its items aren't fetched again.
  */
 export async function pullLists(deps: SyncDeps): Promise<void> {
@@ -75,7 +75,7 @@ export async function pullLists(deps: SyncDeps): Promise<void> {
     const details = await Promise.all(
       lists.map(async (list): Promise<ListDetail | null> => {
         // Unchanged since the last pull: the device copy is up to date.
-        if (local.some((l) => l.serverId === list.id && l.pulledAt === list.updatedAt)) {
+        if (local.some((l) => l.serverId === list.id && l.pulledVersion === list.version)) {
           return null;
         }
         if (list.itemCount === 0) return { ...list, items: [] };

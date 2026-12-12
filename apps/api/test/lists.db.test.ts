@@ -130,6 +130,36 @@ describe.skipIf(!url)('lists on Postgres', () => {
     expect(after).toMatchObject({ name: 'Özel', itemCount: 1, items: [{ note: 'gizli' }] });
   });
 
+  it('gives every write to a list a new version, even within one millisecond', async () => {
+    const list = ListSchema.parse(
+      await (await call(ayse, 'POST', '/lists', { name: 'Sürüm' })).json(),
+    );
+    const item = `/lists/${list.id}/items/${articleId}`;
+    const versionOf = async () =>
+      ListSchema.parse(await (await call(ayse, 'GET', `/lists/${list.id}`)).json()).version;
+
+    const seen = [list.version];
+    for (const [method, path, body] of [
+      ['PUT', item, { note: 'bir' }],
+      ['PUT', item, { note: 'iki' }],
+      ['PATCH', `/lists/${list.id}`, { name: 'Sürüm 2' }],
+      ['DELETE', item, undefined],
+    ] as const) {
+      expect((await call(ayse, method, path, body)).status).toBeLessThan(300);
+      seen.push(await versionOf());
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+
+    // Two devices writing at once: both writes count, whatever `updatedAt` says.
+    const before = await versionOf();
+    await Promise.all([
+      call(ayse, 'PUT', item, { note: 'telefon' }),
+      call(ayse, 'PUT', item, { note: 'web' }),
+    ]);
+    expect(await versionOf()).toBe(before + 2);
+  });
+
   it('renames and deletes a list with its items', async () => {
     const list = ListSchema.parse(
       await (await call(ayse, 'POST', '/lists', { name: 'Geçici' })).json(),
