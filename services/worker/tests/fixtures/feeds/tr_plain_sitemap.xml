@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A plain sitemap like ankahaber.net/sitemap/1.xml (#589): every page, newest first,
+     <loc> and <lastmod> only, no titles. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://ajans.example.com.tr/haber/meclis-butce-gorusmeleri-123</loc>
+    <lastmod>2026-12-07T19:30:00+03:00</lastmod>
+  </url>
+  <url>
+    <loc>https://ajans.example.com.tr/kategori/ekonomi</loc>
+    <lastmod>2026-12-07T19:00:00+03:00</lastmod>
+  </url>
+  <url>
+    <loc>https://ajans.example.com.tr/haber/merkez-bankasi-faiz-karari-122</loc>
+    <lastmod>2026-12-07T10:00:00+03:00</lastmod>
+  </url>
+  <url>
+    <loc>https://ajans.example.com.tr/haber/istanbul-trafik-121</loc>
+  </url>
+  <url>
+    <loc>https://ajans.example.com.tr/haber/izmir-deprem-tatbikati-120</loc>
+    <lastmod>2026-12-06</lastmod>
+  </url>
+  <url>
+    <loc>https://ajans.example.com.tr/haber/eski-haber-100</loc>
+    <lastmod>2026-12-01T09:00:00+03:00</lastmod>
+  </url>
+  <url>
+    <loc>https://ajans.example.com.tr/sayfa/kunye</loc>
+    <lastmod>2025-01-01</lastmod>
+  </url>
+</urlset>

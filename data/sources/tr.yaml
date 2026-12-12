@@ -118,6 +118,17 @@ sources:
     language: tr
     # Independent.
     owner: Medyascope
+  - name: ANKA Haber Ajansı
+    homepage: https://ankahaber.net/
+    # No RSS feed and no news sitemap (checked 2026-12-11): the plain sitemap lists every
+    # page, newest first, without titles. Only `/haber/` pages are articles (#589).
+    feed_url: https://ankahaber.net/sitemap/1.xml
+    article_path: /haber/
+    kind: news_agency
+    country: TR
+    language: tr
+    # Independent news agency, founded in 1972.
+    owner: ANKA Haber Ajansı
   # English-language opposition outlet published from Stockholm by exiled Turkish
   # journalists; often described as close to the Gülen movement. Kept for an English
   # opposition voice; reviewers may want to swap or add an alternative.

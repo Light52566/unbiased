@@ -21,7 +21,8 @@ import {
 } from 'react-native';
 
 import { useAxes } from '@/axes/useAxisPrefs';
-import { BALANCE_PRESETS, balancedOrder, presetOf } from '@/feed/balance';
+import { AxisBalanceEditor } from '@/components/AxisBalanceEditor';
+import { BALANCE_PRESETS, balancedOrder, presetOf, withAxisBalance } from '@/feed/balance';
 import {
   filterChips,
   removeChip,
@@ -267,6 +268,18 @@ export function FeedFilters({
           ) : null,
         ])
       : null,
+    // Each axis can follow the target above or take one of its own (`balance.<axis>`).
+    balanced && !orderUnavailable ? (
+      <View key="axisBalance" style={{ gap: spacing.sm }}>
+        <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>
+          {t('filters.axisBalance')}
+        </Text>
+        <AxisBalanceEditor
+          value={order.axisBalance}
+          onChange={(axis, weights) => onOrderChange(withAxisBalance(order, axis, weights))}
+        />
+      </View>
+    ) : null,
   ];
   const orderLabel = t('filters.balancedChip', { target: balanceLabel });
   const orderChip =

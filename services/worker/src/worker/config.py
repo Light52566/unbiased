@@ -1,12 +1,27 @@
 """Runtime settings, read from environment variables (see /.env.example)."""
 
 import os
+import re
+from datetime import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_SLOT = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+def parse_slot_times(spec: str) -> tuple[time, ...]:
+    """Sorted local times from "07:00,12:00" (HH:MM, no offset; the zone is separate).
+    Raises ValueError for anything else."""
+    parts = [p.strip() for p in spec.split(",") if p.strip()]
+    for part in parts:
+        if not _SLOT.fullmatch(part):
+            raise ValueError(f"budget slot {part!r} is not a local time like 07:00")
+    return tuple(sorted({time.fromisoformat(p) for p in parts}))
 
 
 class Settings(BaseSettings):
@@ -43,6 +58,12 @@ class Settings(BaseSettings):
     #: Most USD spent on LLM calls (Claude and Gemini together) per UTC day, summed from
     #: the logged cost. Empty = no cap.
     llm_daily_budget_usd: float | None = Field(default=None, ge=0)
+    #: Local times ("07:00,12:00,16:00,19:00") at which the score step's LLM budget opens
+    #: in equal parts (#604): after the k-th of N slots, k/N of the day's budget may be
+    #: spent, so later stories still get scored. Empty = the whole budget from the reset.
+    llm_budget_slots: str = ""
+    #: IANA time zone of LLM_BUDGET_SLOTS.
+    llm_budget_timezone: str = "Europe/Istanbul"
     #: Failed scoring attempts per article, axis and scorer version before the score step
     #: gives up on the pair (#374). Attempts are 10, 20, 40, ... minutes apart.
     score_max_attempts: int = Field(default=4, ge=1, le=20)
@@ -59,6 +80,21 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_is_none(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("llm_budget_slots")
+    @classmethod
+    def _slots_are_times(cls, value: str) -> str:
+        parse_slot_times(value)
+        return value
+
+    @field_validator("llm_budget_timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (KeyError, ValueError) as e:  # ZoneInfoNotFoundError is a KeyError
+            raise ValueError(f"unknown time zone {value!r}") from e
+        return value
 
 
 #: The repository root in a source checkout (services/worker/src/worker/config.py).
