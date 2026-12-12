@@ -129,6 +129,19 @@
     "saveNote": "Notu kaydet",
     "remove": "Kaldır",
     "removeFrom": "{{title}} haberini {{name}} listesinden kaldır",
+    "sharing": {
+      "share": "Bağlantıyı paylaş",
+      "shareNamed": "{{name}} listesinin bağlantısını paylaş",
+      "stop": "Paylaşımı durdur",
+      "stopNamed": "{{name}} listesinin paylaşımını durdur",
+      "signedOut": "Bu listeyi bağlantıyla paylaşmak için giriş yapın.",
+      "unsynced": "Liste hesabınızla eşitlendiğinde paylaşılabilir.",
+      "shared": "Bu bağlantıya sahip herkes listeyi görebilir: {{url}}",
+      "copied": "Bağlantı kopyalandı. Ona sahip herkes listeyi görebilir: {{url}}",
+      "shown": "Listeyi paylaşmak için bu bağlantıyı kopyalayın: {{url}}",
+      "stopped": "Paylaşım durduruldu. Eski bağlantı artık çalışmıyor.",
+      "error": "Bağlantı güncellenemedi. Bağlantınızı kontrol edip tekrar deneyin."
+    },
     "shared": {
       "heading": "Unbiased'da paylaşılan bir liste",
       "updated": "Güncellendi: {{date}}",
