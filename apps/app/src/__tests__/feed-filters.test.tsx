@@ -7,7 +7,7 @@ import { DEMO_AXES } from '@/api/demo';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
-import { balancedOrder } from '@/feed/balance';
+import { balancedOrder, withAxisBalance } from '@/feed/balance';
 import {
   filterChips,
   filterFromParams,
@@ -105,6 +105,23 @@ describe('filter in the URL', () => {
     expect(balancedOrder([1, 1, 1], { sort: 'balanced', axisBalance: {} })).toEqual({
       sort: 'balanced',
     });
+  });
+
+  it('sets and clears one axis target, only on a balanced order', () => {
+    const order: FeedOrder = { sort: 'balanced', balance: [1, 2, 1] };
+    const set = withAxisBalance(order, 'economic', [2, 1, 2]);
+    expect(set).toEqual({
+      sort: 'balanced',
+      balance: [1, 2, 1],
+      axisBalance: { economic: [2, 1, 2] },
+    });
+    const both = withAxisBalance(set, 'social', [1, 1, 1]);
+    expect(both.axisBalance).toEqual({ economic: [2, 1, 2], social: [1, 1, 1] });
+    expect(withAxisBalance(both, 'economic', undefined).axisBalance).toEqual({ social: [1, 1, 1] });
+    // Clearing the last target drops axisBalance, so the URL has no empty balance.<axis>.
+    expect(withAxisBalance(set, 'economic', undefined)).toEqual(order);
+    expect(withAxisBalance({}, 'economic', [2, 1, 2])).toEqual({});
+    expect(withAxisBalance(order, 'economic', [0, 0, 0])).toEqual(order);
   });
 
   it('rejects an unknown or invalid balance.<id>, keeping sort', () => {
@@ -391,6 +408,51 @@ describe('feed filters on screen', () => {
     await act(async () => fireEvent.press(screen.getByLabelText(tr.balanced)));
     expect(urlParams().toString()).toBe('sort=balanced');
     expect(screen.queryByText(kept)).toBeNull();
+  });
+
+  it('sets and clears a per-axis target in the sheet, in Turkish', async () => {
+    const fetchMock = mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+    view = await renderRouter(routes, { initialUrl: '/?languages=tr' });
+    await screen.findByText('Story 1');
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+    // Newest first has no targets to edit.
+    expect(screen.queryByText(tr.axisBalance)).toBeNull();
+
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.balanced)));
+    expect(screen.getByText(tr.axisBalance)).toBeTruthy();
+    const saved = resources.tr.savedFeeds;
+    const target = (axis: string, label: string) =>
+      saved.axisTarget.replace('{{axis}}', axis).replace('{{target}}', label);
+    // Axis names come from GET /axes in Turkish.
+    const follow = await screen.findByLabelText(target('Ekonomik', saved.followFeedTarget));
+    expect(follow).toBeChecked();
+
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(target('Ekonomik', tr.balanceEdges))),
+    );
+    expect(urlParams().get('balance.economic')).toBe('2,1,2');
+    expect(urlParams().get('languages')).toBe('tr');
+    let query = new URL(fetchMock.mock.calls.at(-1)![0]).searchParams;
+    expect(query.get('sort')).toBe('balanced');
+    expect(query.get('balance.economic')).toBe('2,1,2');
+    expect(screen.getByLabelText(target('Ekonomik', tr.balanceEdges))).toBeChecked();
+    expect(screen.getByLabelText(target('Ekonomik', saved.followFeedTarget))).not.toBeChecked();
+    expect(screen.getByText(tr.axisTargetsKept_one.replace('{{count}}', '1'))).toBeTruthy();
+
+    // A preset for the feed keeps the axis's own target.
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.balanceCentre)));
+    expect(urlParams().get('balance')).toBe('1,2,1');
+    expect(urlParams().get('balance.economic')).toBe('2,1,2');
+
+    // Clearing it makes the axis follow the feed's target again.
+    await act(async () =>
+      fireEvent.press(screen.getByLabelText(target('Ekonomik', saved.followFeedTarget))),
+    );
+    expect(urlParams().has('balance.economic')).toBe(false);
+    expect(urlParams().get('balance')).toBe('1,2,1');
+    query = new URL(fetchMock.mock.calls.at(-1)![0]).searchParams;
+    expect(query.has('balance.economic')).toBe(false);
+    expect(screen.getByLabelText(target('Ekonomik', saved.followFeedTarget))).toBeChecked();
   });
 
   describe.each(['ios', 'web'] as const)('closing the sheet (%s layout)', (os) => {
