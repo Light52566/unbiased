@@ -163,6 +163,14 @@ def test_rejects_entities_even_split_across_chunks() -> None:
         reader.feed(body[split:])
 
 
+def test_rejects_entities_fed_one_byte_at_a_time() -> None:
+    body = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]>' + SM_OPEN + b"&a;</urlset>"
+    reader = PlainSitemapReader("/haber/", SINCE)
+    with pytest.raises(ValueError, match="entities"):
+        for i in range(len(body)):
+            reader.feed(body[i : i + 1])
+
+
 # ── FeedFetcher with an article_path ──────────────────────────────────────────────
 
 

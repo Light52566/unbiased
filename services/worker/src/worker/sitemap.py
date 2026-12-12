@@ -137,7 +137,7 @@ class PlainSitemapReader:
         # `parse_sitemap` does.
         if _ENTITY in (self._tail + chunk).upper():
             raise ValueError("sitemap declares XML entities")
-        self._tail = chunk[-(len(_ENTITY) - 1) :]
+        self._tail = (self._tail + chunk)[-(len(_ENTITY) - 1) :]
         try:
             self._parser.feed(chunk)
             self._drain()
