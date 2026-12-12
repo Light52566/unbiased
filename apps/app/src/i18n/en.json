@@ -285,8 +285,9 @@
     "balanceEdges": "More from both ends",
     "balanceCustom": "Custom mix",
     "balancedChip": "Balanced: {{target}}",
-    "axisTargetsKept_one": "{{count}} axis keeps its own target. Change it in Saved feeds.",
-    "axisTargetsKept_other": "{{count}} axes keep their own targets. Change them in Saved feeds."
+    "axisTargetsKept_one": "{{count}} axis keeps its own target. Change it under Balance per axis.",
+    "axisTargetsKept_other": "{{count}} axes keep their own targets. Change them under Balance per axis.",
+    "axisBalance": "Balance per axis"
   },
   "savedFeeds": {
     "title": "Saved feeds",

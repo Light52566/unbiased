@@ -1,5 +1,5 @@
 {
-  "id": "392ab8eb-93ac-415f-aa9c-4f2c0681c3d6",
+  "id": "bf205c63-1873-4099-a3e7-0e7341c6ab54",
   "prevId": "064797fb-6259-42ae-b5a9-b75c7b1b9b0d",
   "version": "7",
   "dialect": "postgresql",
@@ -1395,13 +1395,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "categories": {
-          "name": "categories",
-          "type": "text[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::text[]"
         }
       },
       "indexes": {
@@ -1795,6 +1788,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "article_path": {
+          "name": "article_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "active": {
           "name": "active",

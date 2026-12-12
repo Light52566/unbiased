@@ -64,7 +64,7 @@ UI text lives in `src/i18n/<code>.json`, one file per language, read with
 1. Copy `src/i18n/en.json` to `src/i18n/<code>.json`, where `<code>` is the ISO 639-1
    language code (for example `de.json`), and translate every value. Set `language.name`
    to the language's own name (`Deutsch`), as it is shown in the language picker.
-2. Import it and add it to `resources` in `src/i18n/index.ts`.
+2. Import it and add it to `resources` in `src/i18n/resources.ts`.
 
 `tsc` fails if the new file misses a key, and the tests fail if a file in `src/i18n/` is
 not registered.

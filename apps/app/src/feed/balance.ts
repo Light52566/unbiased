@@ -1,4 +1,9 @@
-import { DEFAULT_BALANCE_WEIGHTS, type FeedOrder } from '@unbiased/shared';
+import {
+  DEFAULT_BALANCE_WEIGHTS,
+  FeedOrderSchema,
+  type AxisId,
+  type FeedOrder,
+} from '@unbiased/shared';
 
 /** Balance targets offered (weights over left, centre and right); `even` is the API default. */
 export const BALANCE_PRESETS = [
@@ -28,4 +33,25 @@ export function balancedOrder(weights: readonly number[], order: FeedOrder = {})
     next.axisBalance = order.axisBalance;
   }
   return next;
+}
+
+/**
+ * `order` with the target of `axis` set to `weights`, or cleared (the axis then follows the
+ * order's own target) when `weights` is undefined. Only a balanced order takes per-axis
+ * targets; any other order, or invalid weights, comes back unchanged.
+ */
+export function withAxisBalance(
+  order: FeedOrder,
+  axis: AxisId,
+  weights: readonly number[] | undefined,
+): FeedOrder {
+  if (order.sort !== 'balanced') return order;
+  const axisBalance = { ...order.axisBalance };
+  if (weights) axisBalance[axis] = [...weights];
+  else delete axisBalance[axis];
+  const next: FeedOrder = { ...order };
+  delete next.axisBalance;
+  if (Object.keys(axisBalance).length > 0) next.axisBalance = axisBalance;
+  const parsed = FeedOrderSchema.safeParse(next);
+  return parsed.success ? parsed.data : order;
 }

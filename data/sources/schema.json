@@ -94,6 +94,18 @@
             "default": false,
             "type": "boolean"
           },
+          "article_path": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\/\\S+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "previous_homepages": {
             "default": [],
             "type": "array",

@@ -98,6 +98,12 @@ describe('fetch tables', () => {
     assert.equal(column.default, false);
   });
 
+  it('give sources an optional article_path for plain sitemaps (#589)', () => {
+    const column = getTableConfig(sources).columns.find((c) => c.name === 'article_path');
+    assert.ok(column);
+    assert.equal(column.notNull, false);
+  });
+
   it('keep at most one article per content hash, with optional text', () => {
     const { columns, indexes } = getTableConfig(articles);
     const unique = indexes.find((i) => i.config.name === 'articles_content_hash_key');

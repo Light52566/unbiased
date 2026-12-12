@@ -10,6 +10,13 @@
   clears them. A 304 or a failed request leaves them as they were.
 - A successful response body (feed, sitemap or child sitemap) is read as a stream and
   dropped once it passes `MAX_BODY_BYTES`, decoded, before anything parses it (#258).
+- A source with an `article_path` has a plain sitemap as its `feed_url` (#589): every
+  page of the site, no titles, often above `MAX_BODY_BYTES`. Its body is parsed while it
+  streams (`sitemap.PlainSitemapReader`), keeping `<url>` entries under that path whose
+  `lastmod` is within `PLAIN_SITEMAP_WINDOW`, newest first, at most
+  `sitemap.MAX_PLAIN_ENTRIES`. Reading stops once those are found, after a run of old
+  entries, or at `MAX_PLAIN_SITEMAP_BYTES` decoded; the body is never kept whole.
+  Items get an empty title; the extract step takes it from the article page.
 
 - Titles and summaries are stored as plain text (`worker.clean`, #480): feeds put
   HTML, entities, link footers and the headline itself in their descriptions.
@@ -77,6 +84,12 @@ DEFAULT_CONCURRENCY = 8
 #: Largest decoded response body read. News sitemaps hold at most 1,000 URLs and feeds
 #: are smaller still; the general sitemap limit is 50 MB.
 MAX_BODY_BYTES = 10 * 1024 * 1024
+#: Decoded bytes of a plain sitemap read at most (the sitemap protocol's own limit).
+#: Only parsed entries are kept, not the body.
+MAX_PLAIN_SITEMAP_BYTES = 50 * 1024 * 1024
+#: How far back a plain sitemap's `lastmod` may be for the page to be fetched; matches
+#: `score_step.SCORE_WINDOW`, as older articles are not scored anyway.
+PLAIN_SITEMAP_WINDOW = timedelta(days=2)
 #: Response headers that describe the wire body, not the decoded one we keep.
 _WIRE_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
 #: Longest `last_error` stored for an unexpected error; the full traceback is only logged.
@@ -112,6 +125,8 @@ class Source:
     #: Store only the feed's title and summary, never the article's full text
     #: (for publishers that do not allow full-text storage).
     summary_only: bool = False
+    #: Set when `feed_url` is a plain sitemap: only URLs containing it are articles.
+    article_path: str | None = None
 
     @property
     def interval(self) -> timedelta:
@@ -363,6 +378,26 @@ def _categories(entry: Any) -> tuple[str, ...]:
     return tuple(dict.fromkeys(t for t in terms if t))
 
 
+def _plain_items(
+    entries: Sequence[sitemap.SitemapEntry], source: Source, now: datetime
+) -> list[RawItem]:
+    """Raw items of plain-sitemap entries; the title is usually empty (see extract)."""
+    return [
+        RawItem(
+            source_id=source.id,
+            guid=e.url,
+            url=e.url,
+            title=clean_title(e.title),
+            summary=None,
+            language=source.language,
+            country=source.country,
+            # The reader keeps only dated entries; `now` is a type-level fallback.
+            published_at=e.published_at or now,
+        )
+        for e in entries
+    ]
+
+
 class _RobotsUnavailable(Exception):
     pass
 
@@ -420,13 +455,15 @@ class FeedFetcher:
         max_concurrency: int = DEFAULT_CONCURRENCY,
         resolve: Resolver = system_resolver,
         max_body_bytes: int = MAX_BODY_BYTES,
+        max_plain_sitemap_bytes: int = MAX_PLAIN_SITEMAP_BYTES,
     ) -> None:
         """`resolve` looks up host addresses for the public-address check (see `netguard`)."""
         if max_concurrency < 1:
             raise ValueError("max_concurrency must be at least 1")
-        if max_body_bytes < 1:
-            raise ValueError("max_body_bytes must be at least 1")
+        if max_body_bytes < 1 or max_plain_sitemap_bytes < 1:
+            raise ValueError("body limits must be at least 1")
         self.max_body_bytes = max_body_bytes
+        self.max_plain_sitemap_bytes = max_plain_sitemap_bytes
         self.client = client
         self.store = store
         self.user_agent = user_agent
@@ -478,8 +515,15 @@ class FeedFetcher:
         status, http_status, error, new_items = FetchStatus.OK, None, None, 0
         moved_to: str | None = None
         skipped: tuple[SkippedSitemap, ...] = ()
+        plain = (
+            sitemap.PlainSitemapReader(source.article_path, now - PLAIN_SITEMAP_WINDOW)
+            if source.article_path
+            else None
+        )
         try:
-            response, moved_to = await self._get_feed(source.feed_url, self._headers(state), now)
+            response, moved_to = await self._get_feed(
+                source.feed_url, self._headers(state), now, plain
+            )
             if response is None:
                 status = FetchStatus.BLOCKED_BY_ROBOTS
             else:
@@ -487,7 +531,10 @@ class FeedFetcher:
                 if response.status_code == 304:
                     status = FetchStatus.NOT_MODIFIED
                 elif response.is_success:
-                    items, skipped = await self._parse(response, source, now)
+                    if plain is None:
+                        items, skipped = await self._parse(response, source, now)
+                    else:
+                        items, skipped = _plain_items(plain.close(), source, now), ()
                     new_items = await self.store.add_items(items)
                     state = replace(
                         state,
@@ -597,9 +644,16 @@ class FeedFetcher:
         return FetchResult(source.id, status, 0, state)
 
     async def _get_feed(
-        self, url: str, headers: dict[str, str], now: datetime
+        self,
+        url: str,
+        headers: dict[str, str],
+        now: datetime,
+        plain: sitemap.PlainSitemapReader | None = None,
     ) -> tuple[httpx.Response | None, str | None]:
         """GET a feed, following redirects; no response if robots.txt disallows any hop.
+
+        With `plain`, a successful body is fed to it as it streams instead of being
+        kept: the response returned then has an empty body.
 
         Raises `BlockedURL`, before anything is requested from it, for a hop whose
         host has a non-public address.
@@ -614,7 +668,7 @@ class FeedFetcher:
             if not await self._allowed(url, now):
                 return None, None
             # The shared client may follow redirects itself; that would skip robots.txt.
-            response = await self._get(url, headers)
+            response = await self._get(url, headers, plain)
             target = _redirect_target(response)
             if target is None:
                 return response, moved_to
@@ -623,16 +677,26 @@ class FeedFetcher:
             url = target
         raise _BadRedirect(f"more than {MAX_REDIRECTS} redirects")
 
-    async def _get(self, url: str, headers: dict[str, str]) -> httpx.Response:
+    async def _get(
+        self,
+        url: str,
+        headers: dict[str, str],
+        plain: sitemap.PlainSitemapReader | None = None,
+    ) -> httpx.Response:
         """GET `url` without following redirects, reading at most `max_body_bytes`.
 
         Only a successful body is read; others are not needed. Raises `_TooLarge`
         once the decoded body passes the cap, so a gzip bomb counts at full size.
+        With `plain`, the body goes to it instead (see `_read_plain`).
         """
         request = self.client.build_request("GET", url, headers=headers)
         response = await self.client.send(request, stream=True, follow_redirects=False)
         try:
-            body = await self._read_capped(response) if response.is_success else b""
+            body = b""
+            if response.is_success and plain is not None:
+                await self._read_plain(response, plain)
+            elif response.is_success:
+                body = await self._read_capped(response)
         finally:
             await response.aclose()
         kept = [(k, v) for k, v in response.headers.multi_items() if k not in _WIRE_HEADERS]
@@ -649,6 +713,22 @@ class FeedFetcher:
             if len(body) > self.max_body_bytes:
                 raise too_large
         return bytes(body)
+
+    async def _read_plain(
+        self, response: httpx.Response, plain: sitemap.PlainSitemapReader
+    ) -> None:
+        """Feed a plain sitemap to `plain` until it is done or `max_plain_sitemap_bytes`
+        decoded bytes were read; the rest of the body is never downloaded."""
+        read = 0
+        async for chunk in response.aiter_bytes():
+            room = self.max_plain_sitemap_bytes - read
+            plain.feed(chunk[:room])
+            read += len(chunk)
+            if plain.done:
+                return
+            if read >= self.max_plain_sitemap_bytes:
+                log.info("plain sitemap %s cut at %d bytes", response.url, read)
+                return
 
     def _headers(self, state: FetchState) -> dict[str, str]:
         headers = {"User-Agent": self.user_agent}
