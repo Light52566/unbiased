@@ -12,6 +12,7 @@ uv run python -m worker.eval --dataset <path> --scorer llm --output "$GITHUB_STE
 |---|---|
 | `--dataset` | JSONL file in the format below (required) |
 | `--scorer` | `dummy` or `llm` (keys of `SCORERS` in `worker/eval.py`); `llm` needs `ANTHROPIC_API_KEY` |
+| `--classifier` | instead of `--scorer`: a trained classifier's model directory ([classifier-training.md](classifier-training.md)) |
 | `--test-fraction` | share of outlets held out for test, default `0.5` |
 | `--output` | also append the report to this file, e.g. the workflow summary |
 | `--concurrency` | scorer calls in flight at once, default `4`. The report is the same at any value |
