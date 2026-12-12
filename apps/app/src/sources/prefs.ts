@@ -171,12 +171,25 @@ export const newListId = () =>
 const nameKey = (name: string) => name.trim().toLowerCase().normalize('NFC').replace(/i̇/g, 'i');
 
 /**
+ * `nameKey` with Turkish casing: I lowercases to dotless ı and İ to i. Written out rather
+ * than `toLocaleLowerCase('tr')`, which depends on the engine's Intl support.
+ */
+const turkishNameKey = (name: string) =>
+  name.trim().normalize('NFC').replace(/İ/g, 'i').replace(/I/g, 'ı').toLowerCase();
+
+/**
+ * True when two names are the same list name, under either plain or Turkish casing. Turkish
+ * casing only changes I and İ, so it adds matches like KAYNAKLARIM = Kaynaklarım without
+ * dropping plain ones like INDIA = india.
+ */
+const sameName = (a: string, b: string) =>
+  nameKey(a) === nameKey(b) || turkishNameKey(a) === turkishNameKey(b);
+
+/**
  * The name an unnamed list is shown with, in every supported language. Stored names are
  * not translated, so after a language switch any of these could sit next to it.
  */
-const DEFAULT_NAME_KEYS = new Set(
-  Object.values(resources).map((r) => nameKey(r.sourceLists.defaultName)),
-);
+const DEFAULT_NAMES = Object.values(resources).map((r) => r.sourceLists.defaultName);
 
 /**
  * True when another list already has `name` (trimmed, ignoring case). `except` is the
@@ -188,10 +201,11 @@ export function listNameTaken(
   name: string,
   { except }: { except?: string } = {},
 ): boolean {
-  const key = nameKey(name);
   return sourceLists(prefs).some((l) => {
     if (l.id === except) return false;
-    return l.name === undefined ? DEFAULT_NAME_KEYS.has(key) : nameKey(l.name) === key;
+    return l.name === undefined
+      ? DEFAULT_NAMES.some((d) => sameName(d, name))
+      : sameName(l.name, name);
   });
 }
 

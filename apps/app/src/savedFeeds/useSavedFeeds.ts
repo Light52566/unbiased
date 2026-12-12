@@ -38,7 +38,12 @@ export function updateSavedFeeds(change: (feeds: SavedFeed[]) => SavedFeed[]) {
   const feeds = change(before);
   set({ loaded: true, feeds });
   void writeStoredFeeds(serializeSavedFeeds(feeds));
-  if (feeds !== before) pushSettings({ savedFeeds: savedFeedsDocument(feeds) });
+  if (feeds === before) return;
+  pushSettings({ savedFeeds: savedFeedsDocument(feeds) }, () => {
+    const again = change(state.feeds);
+    replaceSavedFeeds(again);
+    return { savedFeeds: savedFeedsDocument(again) };
+  });
 }
 
 /** The current list, outside React. */

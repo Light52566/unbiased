@@ -2,7 +2,13 @@
 // (`/me/settings`) while signed in. The device files stay as an offline cache. Signing out
 // resets them to defaults, so the next reader on the device never inherits them; a reader who
 // never signs in keeps them on the device only.
-import type { UserSettings, UserSettingsInput } from '@unbiased/shared';
+import {
+  ApiError,
+  SETTINGS_KINDS,
+  type SettingsPrecondition,
+  type UserSettings,
+  type UserSettingsInput,
+} from '@unbiased/shared';
 
 import { DEFAULT_AXIS_PREFS } from '@/axes/prefs';
 import { getAxisPrefs, loadAxisPrefs, replaceAxisPrefs } from '@/axes/useAxisPrefs';
@@ -17,7 +23,6 @@ import {
   forgetDirty,
   loadDirtyKinds,
   markDirty,
-  SETTINGS_KINDS,
   type SettingsKind,
 } from './dirty';
 import {
@@ -28,7 +33,7 @@ import {
   sourceDocument,
   sourcePrefsFrom,
 } from './documents';
-import { setSettingsPush } from './push';
+import { setSettingsPush, type RedoChange } from './push';
 import { readStoredOwner, writeStoredOwner } from './storage';
 
 /** Bumped on every start and stop, so an answer for an earlier session is dropped. */
@@ -47,18 +52,23 @@ const lastWrite: Partial<Record<SettingsKind, number>> = {};
 const kindsOf = (input: UserSettingsInput) =>
   SETTINGS_KINDS.filter((kind) => input[kind] !== undefined);
 
+/** Put one kind's document on the device in place of its copy. */
+function replaceLocal(input: UserSettingsInput) {
+  if (input.sources) replaceSourcePrefs(sourcePrefsFrom(input.sources));
+  if (input.axes) replaceAxisPrefs(axisPrefsFrom(input.axes));
+  if (input.savedFeeds) replaceSavedFeeds(savedFeedsFrom(input.savedFeeds));
+}
+
 /**
  * Replace each local copy the account has with the account's, except the kinds changed on
  * this device that the account has not confirmed yet: those are newer and are being sent.
+ * Kinds in `redone` are replaced anyway, because their change is redone on top after.
  */
-function adopt(settings: UserSettings) {
+function adopt(settings: UserSettings, redone: ReadonlySet<SettingsKind> = new Set()) {
   const pending = new Set(dirtyKinds(userOfSync));
-  if (settings.sources && !pending.has('sources')) {
-    replaceSourcePrefs(sourcePrefsFrom(settings.sources.data));
-  }
-  if (settings.axes && !pending.has('axes')) replaceAxisPrefs(axisPrefsFrom(settings.axes.data));
-  if (settings.savedFeeds && !pending.has('savedFeeds')) {
-    replaceSavedFeeds(savedFeedsFrom(settings.savedFeeds.data));
+  for (const kind of SETTINGS_KINDS) {
+    const doc = settings[kind];
+    if (doc && (!pending.has(kind) || redone.has(kind))) replaceLocal({ [kind]: doc.data });
   }
 }
 
@@ -81,21 +91,74 @@ export function localSettings(): UserSettingsInput {
   return Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
 }
 
-function write(input: UserSettingsInput) {
+/** The account's `updatedAt` per kind as last read (null: none saved), sent as `ifUpdatedAt`. */
+let versions: SettingsPrecondition = {};
+
+/** Take the account's copy of every kind it has, and remember which version that was. */
+function adoptAll(settings: UserSettings, redone?: ReadonlySet<SettingsKind>) {
+  adopt(settings, redone);
+  for (const kind of SETTINGS_KINDS) versions[kind] = settings[kind]?.updatedAt ?? null;
+}
+
+interface Pending {
+  input: UserSettingsInput;
+  redo: RedoChange;
+}
+/** Changes queued behind the one being sent. */
+let queue: Pending[] = [];
+
+const isConflict = (error: unknown) =>
+  error instanceof ApiError && error.status === 409 && error.code === 'conflict';
+
+/** PATCH the kinds given, on the condition that nobody changed them since we last read them. */
+async function patch(input: UserSettingsInput, mine: number) {
+  const kinds = SETTINGS_KINDS.filter((kind) => input[kind] !== undefined);
+  if (kinds.length === 0) return;
+  const ifUpdatedAt = Object.fromEntries(kinds.map((kind) => [kind, versions[kind] ?? null]));
+  const settings = await accountApi.patchSettings({ ...input, ifUpdatedAt });
+  if (mine !== generation) return;
+  // Only the kinds written: the device has not adopted the others at these versions.
+  for (const kind of kinds) versions[kind] = settings[kind]?.updatedAt ?? null;
+}
+
+/** Resolves true once the account has confirmed the change. */
+async function send(entry: Pending, mine: number): Promise<boolean> {
+  queue = queue.filter((other) => other !== entry);
+  if (mine !== generation) return false;
+  try {
+    await patch(entry.input, mine);
+  } catch (error) {
+    if (!isConflict(error)) throw error;
+    // Another device changed this kind first. Take its copy and redo this change (and the
+    // ones still queued, which the adopt also replaced) on top, then try once more.
+    const settings = await accountApi.getSettings();
+    if (mine !== generation) return false;
+    const redoing = [entry, ...queue];
+    adoptAll(settings, new Set(redoing.flatMap((pending) => kindsOf(pending.input))));
+    for (const pending of redoing) pending.input = pending.redo();
+    await patch(entry.input, mine);
+  }
+  return mine === generation;
+}
+
+function write(input: UserSettingsInput, redo: RedoChange) {
   sent += 1;
   const id = sent;
+  const mine = generation;
   const userId = userOfSync;
   const kinds = kindsOf(input);
   // Pending until the account confirms it; a failure leaves the kind dirty, so the next
   // start (or the next change of that kind) sends the device copy again.
   markDirty(kinds);
   for (const kind of kinds) lastWrite[kind] = id;
+  const entry: Pending = { input, redo };
+  queue.push(entry);
   // Sent in order, so the account ends on the last change.
   writes = writes
-    .then(() => accountApi.patchSettings(input))
+    .then(() => send(entry, mine))
     .then(
-      () => {
-        if (userId !== null)
+      (confirmed) => {
+        if (confirmed && userId !== null)
           clearDirty(
             userId,
             kinds.filter((kind) => lastWrite[kind] === id),
@@ -123,6 +186,8 @@ export async function startSettingsSync(userId: string): Promise<void> {
   live = false;
   userOfSync = userId;
   setSettingsPush(hold);
+  versions = {};
+  queue = [];
   // Only this account's flags load: another account's never get sent to this one.
   const [owner] = await Promise.all([readStoredOwner(), loadLocal(), loadDirtyKinds(userId)]);
   if (mine !== generation) return;
@@ -142,12 +207,20 @@ export async function startSettingsSync(userId: string): Promise<void> {
     return;
   }
   if (mine !== generation) return;
+  // The account's versions first, so the offline changes are sent against them.
+  adoptAll(settings);
   const pending = dirtyKinds(userId);
   if (pending.length > 0) {
     const local = localSettings();
-    write(Object.fromEntries(pending.map((kind) => [kind, local[kind]])));
+    const offline: UserSettingsInput = Object.fromEntries(
+      pending.map((kind) => [kind, local[kind]]),
+    );
+    // On a conflict the offline change is put back over the other device's copy.
+    write(offline, () => {
+      replaceLocal(offline);
+      return offline;
+    });
   }
-  adopt(settings);
   live = true;
   setSettingsPush(write);
 }
@@ -166,7 +239,7 @@ export async function refreshSettings(): Promise<void> {
   }
   // A change made meanwhile is newer than this answer; the next refresh catches up.
   if (mine !== generation || !live || sent !== before) return;
-  adopt(settings);
+  adoptAll(settings);
 }
 
 /** Sync ends (signed out, or another reader signed in): back to device only. */
