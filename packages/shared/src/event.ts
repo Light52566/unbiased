@@ -4,7 +4,7 @@ import { AxisIdSchema } from './axis.ts';
 import { FeedItemSchema } from './feed.ts';
 
 /** A group of articles (in any language) covering the same real-world event. */
-export const EventSummarySchema = z.object({
+const EventBaseSchema = z.object({
   id: z.uuid(),
   /** Null until the clusterer has named the event. */
   title: z.string().nullable(),
@@ -12,6 +12,12 @@ export const EventSummarySchema = z.object({
   articleCount: z.number().int().positive(),
   firstSeenAt: z.iso.datetime({ offset: true }),
   lastSeenAt: z.iso.datetime({ offset: true }),
+});
+
+/** One item of `GET /events`. */
+export const EventSummarySchema = EventBaseSchema.extend({
+  /** Distinct outlets of the articles counted in `articleCount`. */
+  sourceCount: z.number().int().positive(),
 });
 export type EventSummary = z.infer<typeof EventSummarySchema>;
 
@@ -54,7 +60,7 @@ export const EventAxisSpreadSchema = z.object({
 export type EventAxisSpread = z.infer<typeof EventAxisSpreadSchema>;
 
 /** One event with a page of its member articles and its coverage spread, for the event view. */
-export const EventDetailSchema = EventSummarySchema.extend({
+export const EventDetailSchema = EventBaseSchema.extend({
   /** Every member article; 0 for an event the clusterer has emptied. */
   articleCount: z.number().int().nonnegative(),
   /** One page of member articles, newest first, each with its outlet and global score per axis. */

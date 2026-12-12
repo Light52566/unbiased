@@ -9,6 +9,8 @@ import {
 } from './articles.js';
 import { AXES_CACHE_CONTROL, AxisListSchema, type ListAxes } from './axes.js';
 import {
+  EVENT_LIST_WINDOW_DAYS,
+  EVENT_MIN_SOURCES,
   EventArticlesQuerySchema,
   EventDetailSchema,
   EventPageSchema,
@@ -197,8 +199,10 @@ const eventsRoute = createRoute({
   tags: ['events'],
   summary: 'Recent events with their title and article count, for the feed event filter',
   description:
-    'Only events with an article matching `countries` and `languages` (as on GET /feed); ' +
-    '`articleCount` counts those articles. Most recently seen first; page with `nextCursor`.',
+    `Only events with a new story in the last ${EVENT_LIST_WINDOW_DAYS} days whose articles ` +
+    'matching `countries` and `languages` (as on GET /feed) come from at least ' +
+    `${EVENT_MIN_SOURCES} sources; \`articleCount\` counts those ` +
+    'articles and `sourceCount` their sources. Most recently seen first; page with `nextCursor`.',
   request: { query: EventQuerySchema },
   responses: {
     200: {

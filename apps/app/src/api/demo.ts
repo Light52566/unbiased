@@ -255,7 +255,7 @@ export const DEMO_AXES: Axis[] = [
   },
 ];
 
-type DemoEvent = EventSummary & {
+type DemoEvent = Omit<EventSummary, 'sourceCount'> & {
   countries: string[];
   languages: string[];
   /** Where the event's coverage leans on each axis, from -1 to 1. */
@@ -311,6 +311,8 @@ export function demoEventsPage(url: URL): EventPage {
       id,
       title,
       articleCount,
+      // Made up like the rest: every sample event has at least two outlets, as GET /events needs.
+      sourceCount: Math.min(articleCount, 3),
       firstSeenAt,
       lastSeenAt,
     })),

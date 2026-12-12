@@ -19,6 +19,7 @@ const page = {
       id: '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c',
       title: 'Merkez Bankası faiz kararı',
       articleCount: 2,
+      sourceCount: 2,
       firstSeenAt: '2026-12-07T09:00:00.000Z',
       lastSeenAt: '2026-12-08T09:00:00.000Z',
     },
@@ -82,11 +83,25 @@ describe('GET /events', () => {
     expect(doc.paths['/events']).toBeDefined();
     expect(doc.paths['/events/{id}']).toBeDefined();
   });
+
+  it('returns sourceCount on list items only, as documented in OpenAPI', async () => {
+    const res = await recordingApp().app.request('/openapi.json');
+    const doc = (await res.json()) as {
+      components: { schemas: Record<string, { required?: string[] }> };
+    };
+    expect(doc.components.schemas.EventSummary?.required).toEqual(
+      expect.arrayContaining(['articleCount', 'sourceCount']),
+    );
+    expect(doc.components.schemas.EventDetail?.required).not.toContain('sourceCount');
+    const { sourceCount: _, ...withoutSources } = page.items[0]!;
+    expect(() => EventPageSchema.parse({ ...page, items: [withoutSources] })).toThrow();
+  });
 });
 
-const eventId = page.items[0]!.id;
+const { sourceCount: _sourceCount, ...summary } = page.items[0]!;
+const eventId = summary.id;
 const detail: EventDetail = {
-  ...page.items[0]!,
+  ...summary,
   articleCount: 0,
   articles: [],
   nextCursor: null,

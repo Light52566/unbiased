@@ -24,6 +24,12 @@ import {
 
 export const EVENTS_DEFAULT_LIMIT = 20;
 
+/** GET /events lists an event only when this many distinct outlets cover it. */
+export const EVENT_MIN_SOURCES = 2;
+
+/** GET /events lists an event only when it got a new story in this many days. */
+export const EVENT_LIST_WINDOW_DAYS = 3;
+
 export interface EventQuery {
   countries?: string[];
   languages?: string[];
@@ -75,18 +81,24 @@ interface EventRow {
   id: string;
   title: string | null;
   article_count: number;
+  source_count: number;
   first_seen_at: Date;
   last_seen_at: Date;
   cursor_at: string;
 }
 
 /**
- * Events backed by Postgres: those with at least one article matching the country and
- * language filter, most recently seen first, keyset paging on (last_seen_at, id).
+ * Events backed by Postgres: those seen in the last EVENT_LIST_WINDOW_DAYS whose articles
+ * matching the country and language filter come from at least EVENT_MIN_SOURCES outlets,
+ * most recently seen first, keyset paging on (last_seen_at, id). Counts cover every member
+ * that matches the filter, not only the recent ones.
  */
 export function makeListEvents(sql: Sql): ListEvents {
   return async ({ countries, languages, limit, cursor }) => {
-    const conditions = [sql`true`, ...feedConditions(sql, { countries, languages })];
+    const conditions = [
+      sql`e.last_seen_at >= now() - make_interval(days => ${EVENT_LIST_WINDOW_DAYS}::int)`,
+      ...feedConditions(sql, { countries, languages }),
+    ];
     if (cursor) {
       conditions.push(
         sql`(e.last_seen_at, e.id) < (${cursor.publishedAt}::timestamptz, ${cursor.id}::uuid)`,
@@ -94,13 +106,14 @@ export function makeListEvents(sql: Sql): ListEvents {
     }
     const rows = await sql<EventRow[]>`
       select e.id, ${eventTitle(sql, languages)} as title, count(*)::int as article_count,
-        e.first_seen_at, e.last_seen_at,
+        count(distinct a.source_id)::int as source_count, e.first_seen_at, e.last_seen_at,
         to_char(e.last_seen_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from events e
       join event_articles ea on ea.event_id = e.id
       join articles a on a.id = ea.article_id
       where ${sql` and `.join(conditions)}
       group by e.id
+      having count(distinct a.source_id) >= ${EVENT_MIN_SOURCES}::int
       order by e.last_seen_at desc, e.id desc
       limit ${limit + 1}
     `;
@@ -111,6 +124,7 @@ export function makeListEvents(sql: Sql): ListEvents {
         id: row.id,
         title: row.title,
         articleCount: row.article_count,
+        sourceCount: row.source_count,
         firstSeenAt: row.first_seen_at.toISOString(),
         lastSeenAt: row.last_seen_at.toISOString(),
       })),

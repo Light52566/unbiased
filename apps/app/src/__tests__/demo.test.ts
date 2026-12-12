@@ -186,7 +186,7 @@ describe('demo feed', () => {
     ]);
     expect(nextCursor).toBeNull();
     expect(Object.keys(items[0]!).sort()).toEqual(
-      ['articleCount', 'firstSeenAt', 'id', 'lastSeenAt', 'title'].sort(),
+      ['articleCount', 'firstSeenAt', 'id', 'lastSeenAt', 'sourceCount', 'title'].sort(),
     );
   });
 
