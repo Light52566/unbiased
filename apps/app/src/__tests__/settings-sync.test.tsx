@@ -325,6 +325,41 @@ describe('settings sync', () => {
     expect(getSourcePrefs().off).toEqual([]);
   });
 
+  it('resets the device on sign-out for a reader signed in before the owner record', async () => {
+    // Reader A signed in on an older version: no owner is stored, and the sync cannot start
+    // because a v1 source list waits for the sources, which fail to load.
+    await writeStored(JSON.stringify({ selectedIds: [A], custom: [], region: 'TR' }));
+    await writeStoredAxes(JSON.stringify({ version: 1, hidden: ['economic'] }));
+    await writeStoredFeeds(JSON.stringify({ version: 1, feeds: [FEED] }));
+    mockApi({ ...EMPTY });
+    const api = global.fetch;
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) =>
+      new URL(url, 'http://test.invalid').pathname.endsWith('/sources')
+        ? respond({ error: 'unavailable' }, 503)
+        : api(url, init),
+    ) as unknown as typeof fetch;
+    fakeAuth.signIn('a@example.org', 'user-a');
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await act(async () => {
+      await Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds()]);
+    });
+    expect(getSavedFeeds()).toEqual([FEED]);
+    expect(getSourcePrefs().legacySelectedIds).toEqual([A]);
+
+    await act(async () => {
+      await fakeAuth.signOut();
+    });
+    await waitFor(() => expect(getSavedFeeds()).toEqual([]));
+    expect(getAxisPrefs().hidden).toEqual([]);
+    expect(getSourcePrefs().legacySelectedIds).toBeUndefined();
+
+    const account: UserSettings = { ...EMPTY };
+    const calls = mockApi(account);
+    await act(async () => fakeAuth.signIn('b@example.org', 'user-b'));
+    await waitFor(() => expect(account.savedFeeds).not.toBeNull());
+    expectNothingOfA(settingsCalls(calls)[0], account);
+  });
+
   describe('a change made offline', () => {
     // Saved while offline on this device: a feed with a Turkish name.
     const OFFLINE_FEED: SavedFeed = {

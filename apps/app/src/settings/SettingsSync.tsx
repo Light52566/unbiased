@@ -7,6 +7,7 @@ import { useSourcePrefs } from '@/sources/useSourcePrefs';
 import { useDefaultSources } from '@/sources/useSources';
 
 import {
+  claimAccountSettings,
   forgetAccountSettings,
   refreshSettings,
   startSettingsSync,
@@ -35,6 +36,11 @@ function AccountSync({ userId }: { userId: string }) {
   const { loaded, prefs } = useSourcePrefs();
   const legacy = prefs.legacySelectedIds !== undefined;
   const ready = loaded && !legacy;
+  // Before the sync starts, so a sign-out in between still resets the device.
+  useEffect(() => {
+    void claimAccountSettings(userId);
+  }, [userId]);
+
   useEffect(() => {
     if (!ready) return;
     void startSettingsSync(userId);
