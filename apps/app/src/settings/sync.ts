@@ -225,6 +225,21 @@ export async function startSettingsSync(userId: string): Promise<void> {
   setSettingsPush(write);
 }
 
+/**
+ * Signed in (app start or sign-in): record this reader as the owner of the device's choices
+ * if no owner is stored yet. A reader who signed in before the owner record existed (#626)
+ * gets one here even when the sync cannot start yet (a v1 source list waiting for the
+ * sources), so their sign-out resets the device too. A stored owner is left as is for
+ * `startSettingsSync` to check.
+ */
+export async function claimAccountSettings(userId: string): Promise<void> {
+  const mine = generation;
+  const owner = await readStoredOwner();
+  // A start or a sign-out meanwhile handles the owner itself.
+  if (owner !== null || mine !== generation) return;
+  await writeStoredOwner(userId);
+}
+
 /** Load the account's copy again (app back in front, pull to refresh). */
 export async function refreshSettings(): Promise<void> {
   if (!live) return;
