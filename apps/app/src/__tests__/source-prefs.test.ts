@@ -310,6 +310,28 @@ describe('named source lists', () => {
     expect(sourceLists(recased).map((l) => l.name)).toEqual([undefined, 'WORK', 'Şehir']);
   });
 
+  it('matches Turkish dotless and dotted I casing', () => {
+    let prefs = createList(DEFAULT_PREFS, 'Kaynaklarım', 'mine');
+    prefs = createList(prefs, 'Kır', 'country');
+    // Turkish capital I lowercases to dotless ı.
+    expect(listNameTaken(prefs, 'KAYNAKLARIM')).toBe(true);
+    expect(listNameTaken(prefs, 'KIR')).toBe(true);
+    expect(createList(prefs, ' KAYNAKLARIM ', 'other')).toBe(prefs);
+    // Turkish dotted İ, precomposed or decomposed, still matches i.
+    expect(listNameTaken(prefs, 'kır')).toBe(true);
+    const city = createList(prefs, 'şehir', 'city');
+    expect(listNameTaken(city, 'ŞEHİR')).toBe(true);
+    expect(listNameTaken(city, 'ŞEHİR')).toBe(true); // decomposed Ş and İ
+    expect(listNameTaken(city, 'SEHIR')).toBe(false);
+    // Different Turkish words that differ only in ı/i stay distinct.
+    expect(listNameTaken(prefs, 'kir')).toBe(false);
+    expect(listNameTaken(prefs, 'Kaynaklarim')).toBe(false);
+    // Other languages keep plain casing: I matches i.
+    const india = createList(DEFAULT_PREFS, 'india', 'in');
+    expect(listNameTaken(india, 'INDIA')).toBe(true);
+    expect(listNameTaken(india, 'ındıa')).toBe(false);
+  });
+
   it('refuses the default name of every language, whichever is in use', async () => {
     const { en, tr } = resources;
     // A Turkish reader names a list; the unnamed first list shows "Kaynaklarım".
