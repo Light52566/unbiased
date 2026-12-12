@@ -89,19 +89,31 @@ export function eventSearchParams({ countries, languages, cursor, limit }: Event
 export const eventsQueryKey = (request: Omit<EventPageRequest, 'cursor'> = {}) =>
   ['events', request] as const;
 
-/** Paging for the member articles of `GET /events/{id}`. */
+/** Paging for the member articles of `GET /events/{id}`, and the reader's languages. */
 export interface EventArticlesRequest {
+  /**
+   * Languages the reader prefers for the title when the event has none of its own.
+   * Picks the fallback title only; it does not filter the articles.
+   */
+  languages?: string[];
   cursor?: string;
   limit?: number;
 }
 
-/** Query string for `GET /events/{id}`. */
-export function eventArticlesSearchParams({ cursor, limit }: EventArticlesRequest) {
+/** Query string for `GET /events/{id}`; `languages` is comma-separated as on `GET /events`. */
+export function eventArticlesSearchParams({ languages, cursor, limit }: EventArticlesRequest) {
   const params = new URLSearchParams();
+  if (languages?.length) params.set('languages', languages.join(','));
   if (limit !== undefined) params.set('limit', String(limit));
   if (cursor !== undefined) params.set('cursor', cursor);
   return params;
 }
 
-/** TanStack Query key for one event (`GET /events/{id}`). */
-export const eventQueryKey = (id: string) => ['event', id] as const;
+/**
+ * TanStack Query key for one event (`GET /events/{id}`). The languages are part of it, as
+ * they can change the title; `['event', id]` still matches every variant as a prefix.
+ */
+export const eventQueryKey = (id: string, languages?: readonly string[]) =>
+  languages?.length
+    ? (['event', id, { languages: [...languages] }] as const)
+    : (['event', id] as const);

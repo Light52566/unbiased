@@ -1,5 +1,5 @@
 import type { EventDetail, EventPage, FeedAxisScore, FeedItem, Source } from '@unbiased/shared';
-import { act, fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 
 import { DEMO_AXES } from '@/api/demo';
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -9,6 +9,8 @@ import EventScreen from '@/app/event/[id]';
 import { updateAxisPrefs } from '@/axes/useAxisPrefs';
 import { blindspotsOn, eventCoverage, eventScope, placementsOn } from '@/events/compare';
 import { resources, setLocale } from '@/i18n';
+import { serializePrefs } from '@/sources/prefs';
+import { writeStored } from '@/sources/storage';
 import { makeArticle } from '@/test-utils/mockFeed';
 
 jest.mock('expo-localization', () => ({
@@ -103,6 +105,7 @@ function mockApi({
   page = PAGE,
   more = {} as Record<string, EventDetail>,
   failing = new Set<string>(),
+  sources = [] as Source[],
 } = {}) {
   const respond = (body: unknown, status = 200) =>
     ({ ok: status < 400, status, json: async () => body }) as Response;
@@ -110,7 +113,7 @@ function mockApi({
   global.fetch = (async (url: string) => {
     urls.push(url);
     const { pathname: path, searchParams } = new URL(url, 'http://test.invalid');
-    if (path.endsWith('/sources')) return respond({ sources: [] });
+    if (path.endsWith('/sources')) return respond({ sources });
     if (path.endsWith('/axes')) return respond({ axes: DEMO_AXES });
     if (path.endsWith('/events')) return respond(page);
     const cursor = searchParams.get('cursor');
@@ -230,6 +233,45 @@ describe('event compare screen', () => {
       'Muhalif taraftan az haber var',
     );
     expect(screen.getByTestId('event-languages')).toHaveTextContent('Diller: de, tr');
+  });
+
+  it("sends the reader's languages for the fallback title, without changing the articles", async () => {
+    const source = (n: number, country: string, language: string): Source => ({
+      id: `00000000-0000-4000-a000-00000000000${n}`,
+      name: `Kaynak ${n}`,
+      url: 'https://example.com',
+      country,
+      language,
+      ownership: null,
+      isCurated: true,
+    });
+    const urls = mockApi({
+      sources: [source(1, 'TR', 'tr'), source(2, 'TR', 'en'), source(3, 'DE', 'de')],
+    });
+    // A Turkish reader: the predefined list is the two Turkish outlets, in Turkish and English.
+    await writeStored(serializePrefs({ off: [], on: [], custom: [], region: 'TR' }));
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    expect(await screen.findByTestId('blindspot-badge')).toBeTruthy();
+    const detail = `/events/${EVENT_ID}`;
+    await waitFor(() =>
+      expect(urls.filter((u) => u.includes(detail)).at(-1)).toMatch(
+        /\?languages=en%2Ctr&limit=50$/,
+      ),
+    );
+    // The articles are the same as without languages.
+    expect(screen.getByTestId('event-languages')).toHaveTextContent('Languages: de, tr');
+    expect(screen.getByLabelText(/^Hürriyet Örnek, TR, tr/)).toBeTruthy();
+  });
+
+  it('omits languages when the reader has not narrowed their sources', async () => {
+    const urls = mockApi();
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    expect(await screen.findByTestId('blindspot-badge')).toBeTruthy();
+    const detailUrls = urls.filter((u) => u.includes(`/events/${EVENT_ID}`));
+    expect(detailUrls.length).toBeGreaterThan(0);
+    expect(detailUrls.some((u) => u.includes('languages='))).toBe(false);
   });
 
   it('says the event is not available for an unknown or malformed id', async () => {
