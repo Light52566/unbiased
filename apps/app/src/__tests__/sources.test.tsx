@@ -1,5 +1,6 @@
 import type { FeedPage, Source } from '@unbiased/shared';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { AccessibilityInfo } from 'react-native';
 
 import { apiBaseUrl } from '@/api/client';
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -338,6 +339,49 @@ describe('Source picker', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('radio', { name: 'Work' }).props.accessibilityState.checked).toBe(true);
     expect(await saved()).toEqual(before);
+  });
+
+  it('moves focus into the delete prompt and back out of it', async () => {
+    const focused = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation();
+    mockApi();
+    await renderRouter(routes, { initialUrl: '/sources' });
+    await screen.findByText('Örnek Haber');
+    const sl = en.sourceLists;
+    const named = (label: string, name: string) =>
+      screen.getByRole('button', { name: label.replace('{{name}}', name) });
+    for (const name of ['Work', 'Home']) {
+      await fireEvent.press(screen.getByRole('button', { name: sl.new }));
+      await fireEvent.changeText(screen.getByLabelText(sl.nameLabel), name);
+      await fireEvent.press(screen.getByRole('button', { name: sl.create }));
+    }
+    /** The label of the control screen readers were last sent to. */
+    const lastFocused = () => {
+      const [target, event] = focused.mock.lastCall ?? [];
+      expect(event).toBe('focus');
+      return (target as unknown as { props: { accessibilityLabel?: string } }).props
+        .accessibilityLabel;
+    };
+
+    // Opening the prompt focuses Cancel, the safe choice; cancelling returns to Delete.
+    await fireEvent.press(named(sl.deleteNamed, 'Work'));
+    expect(lastFocused()).toBe(sl.cancelDeleteNamed.replace('{{name}}', 'Work'));
+    await fireEvent.press(named(sl.cancelDeleteNamed, 'Work'));
+    expect(lastFocused()).toBe(sl.deleteNamed.replace('{{name}}', 'Work'));
+
+    // Selecting another list closes the prompt without deleting anything.
+    await fireEvent.press(named(sl.deleteNamed, 'Work'));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Home' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Work' })).toBeTruthy();
+
+    // Deleting the list in use moves focus to the list that takes its place.
+    await fireEvent.press(screen.getByRole('radio', { name: 'Work' }));
+    await fireEvent.press(named(sl.deleteNamed, 'Work'));
+    await fireEvent.press(named(sl.confirmDeleteNamed, 'Work'));
+    const now = screen.getByRole('radio', { name: sl.defaultName });
+    expect(now.props.accessibilityState.checked).toBe(true);
+    expect(lastFocused()).toBe(sl.defaultName);
+    focused.mockRestore();
   });
 
   it('refuses a list name already in use, on create and on rename', async () => {
