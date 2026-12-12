@@ -256,6 +256,53 @@ describe('settings sync', () => {
     expect(account.savedFeeds!.data.feeds).toEqual([SECIM]);
   });
 
+  it('does not adopt a refresh that started while a change was still queued', async () => {
+    const YEREL: SavedFeed = {
+      id: 'f4',
+      name: 'Yerel seçim',
+      filter: { countries: ['TR'], languages: ['tr'] },
+      sort: 'newest',
+    };
+    const { account } = await signInWithFeed();
+    // The axes PATCH waits until released; the refresh's GET finds another device's feed.
+    const api = global.fetch;
+    let releaseAxes!: () => void;
+    const axesHeld = new Promise<void>((release) => (releaseAxes = release));
+    let otherDevice = true;
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      if (method === 'PATCH' && String(init?.body).includes('"axes"')) await axesHeld;
+      if (method === 'GET' && url.endsWith('/me/settings') && otherDevice) {
+        otherDevice = false;
+        account.savedFeeds = {
+          data: { version: 1, feeds: [...account.savedFeeds!.data.feeds, SECIM] },
+          updatedAt: stamp(),
+        };
+      }
+      return api(url, init);
+    }) as unknown as typeof fetch;
+
+    // The refresh waits for the first write; two more are queued behind it meanwhile.
+    let refreshing!: Promise<void>;
+    await act(async () => {
+      updateSavedFeeds((feeds) => [...feeds, GUNDEM]);
+      refreshing = refreshSettings();
+      updateAxisPrefs(() => ({ hidden: ['social'] }));
+      updateSavedFeeds((feeds) => [...feeds, YEREL]);
+    });
+    await act(() => refreshing);
+
+    // The queued feed is still on the device, and was not given the refresh's version...
+    expect(getSavedFeeds()).toEqual([FEED, GUNDEM, YEREL]);
+    releaseAxes();
+    // ...so it conflicts and is redone on top of the other device's feed instead of erasing it.
+    await waitFor(() =>
+      expect(account.savedFeeds!.data.feeds).toEqual([FEED, GUNDEM, SECIM, YEREL]),
+    );
+    await waitFor(() => expect(getSavedFeeds()).toEqual([FEED, GUNDEM, SECIM, YEREL]));
+    expect(account.axes!.data.hidden).toEqual(['social']);
+  });
+
   it('keeps signed-out readers on the device only', async () => {
     await seedDevice();
     const calls = mockApi({ ...EMPTY });
