@@ -35,7 +35,8 @@ log = logging.getLogger(__name__)
 #: marked calibrated; there are none yet, so every score is uncalibrated.
 LABELLED_SETS: frozenset[tuple[str, str]] = frozenset()
 #: Only articles fetched this recently are scored, so a new scorer version rescores new
-#: coverage rather than the whole archive.
+#: coverage rather than the whole archive. Feed items published longer ago than this
+#: are not extracted at all (`jobs.extract_pending`).
 SCORE_WINDOW = timedelta(days=2)
 #: A failed (article, axis) is retried after 10, 20, 40, ... minutes.
 SCORE_RETRY_DELAY = timedelta(minutes=10)
@@ -77,8 +78,9 @@ class ScoreStore(Protocol):
         limit: int,
     ) -> list[PendingArticle]:
         """Articles fetched after `fetched_after` missing the blended row of
-        `blend_versions[axis]` on some axis, with those axes. Newest first, so
-        articles that keep failing cannot fill every batch and block fresh ones.
+        `blend_versions[axis]` on some axis, with those axes. Newest first by
+        `published_at`, then fetch time (#606), so the LLM budget goes to the latest
+        stories and articles that keep failing cannot fill every batch.
         An axis is left out while its next attempt is after `now`, and for good once it
         has failed `max_attempts` times with that blend version."""
         ...

@@ -300,7 +300,10 @@ def test_unknown_scorer_setting_is_rejected() -> None:
 
 
 async def add_tr_article(
-    pool: AsyncConnectionPool[Any], fetched_at: datetime, title: str = TR_TITLE
+    pool: AsyncConnectionPool[Any],
+    fetched_at: datetime,
+    title: str = TR_TITLE,
+    published_at: datetime | None = None,
 ) -> str:
     source_id, article_id = str(uuid.uuid4()), str(uuid.uuid4())
     async with pool.connection() as conn:
@@ -321,7 +324,7 @@ async def add_tr_article(
             " published_at, fetched_at, content_hash) VALUES (%s, %s, %s, %s, %s, 'tr', 'TR',"
             " %s, %s, %s)",
             (article_id, source_id, f"https://{article_id}.example.com.tr/", title, TR_TEXT,
-             fetched_at, fetched_at, article_id),
+             published_at or fetched_at, fetched_at, article_id),
         )  # fmt: skip
     return article_id
 
@@ -378,6 +381,32 @@ async def test_postgres_pending_is_newest_first(pg_pool: AsyncConnectionPool[Any
     )
     assert fresh not in {a.id for a in pending}
     assert len(pending) == 3
+
+
+async def test_postgres_pending_is_newest_published_first(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    # The LLM budget goes to the latest stories (#606): a story published long ago but
+    # fetched just now waits behind one published recently but fetched earlier.
+    store = PostgresScoreStore(pg_pool)
+    late_fetch = await add_tr_article(
+        pg_pool, NOW - timedelta(minutes=5), "Eski bütçe haberi", NOW - timedelta(hours=30)
+    )
+    recent = await add_tr_article(
+        pg_pool, NOW - timedelta(hours=2), TR_TITLE, NOW - timedelta(hours=3)
+    )
+    middle = await add_tr_article(
+        pg_pool, NOW - timedelta(hours=1), TR_TITLE, NOW - timedelta(hours=10)
+    )
+    pending = await store.pending_scores(
+        blend_versions(SourcePriorScorer(), llm_registry()),
+        fetched_after=NOW - timedelta(days=2),
+        now=NOW,
+        max_attempts=4,
+        limit=10,
+    )
+    assert [a.id for a in pending] == [recent, middle, late_fetch]
+    assert all(a.language == "tr" for a in pending)
 
 
 async def test_postgres_caps_and_backs_off_failing_articles(

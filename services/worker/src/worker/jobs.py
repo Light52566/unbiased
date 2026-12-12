@@ -38,7 +38,7 @@ from worker.merge import merge_events
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
 from worker.response_cache import RedisCache, RedisLike
-from worker.score_step import score_pending
+from worker.score_step import SCORE_WINDOW, score_pending
 from worker.scoring import DummyScorer, ScorerRegistry
 from worker.store import (
     PostgresArticleStore,
@@ -86,16 +86,20 @@ async def extract_pending(
     limit: int = EXTRACT_BATCH,
     concurrency: int = 8,
     retry_delay: timedelta = EXTRACT_RETRY_DELAY,
+    now: datetime | None = None,
 ) -> dict[str, int]:
-    """Turn raw items that have not been extracted yet into articles.
+    """Turn raw items that have not been extracted yet into articles, newest first.
 
     An item is marked extracted only once its article (or the one it duplicates) is
     stored, so items that fail are retried on the next run. A transient page failure
     (timeout, 5xx, 429) defers the item by `retry_delay`, doubling per attempt; the
     last of `MAX_EXTRACT_ATTEMPTS` keeps the feed summary instead. An item with no
-    title in the feed or on its page is marked extracted without an article.
+    title in the feed or on its page is marked extracted without an article. Items
+    published more than `SCORE_WINDOW` before `now` would never be scored, so they
+    are marked extracted with no article (#606).
     """
-    pending = await store.pending_items(limit)
+    now = now or datetime.now(UTC)
+    pending = await store.pending_items(limit, published_after=now - SCORE_WINDOW)
     gate = asyncio.Semaphore(concurrency)
 
     async def extract(item: RawItem, source: Source) -> ExtractStatus | str | None:
@@ -134,7 +138,7 @@ async def fetch_feeds(ctx: dict[str, Any]) -> dict[str, int]:
     results = await fetcher.fetch_due(sources)
     ok = (FetchStatus.OK, FetchStatus.NOT_MODIFIED)
     extracted = await extract_pending(
-        fetcher.store, ctx["extractor"], concurrency=fetcher.max_concurrency
+        fetcher.store, ctx["extractor"], concurrency=fetcher.max_concurrency, now=fetcher.clock()
     )
     return {
         "fetched": len(results),
