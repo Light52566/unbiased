@@ -339,12 +339,14 @@ describe('pulling lists made on other devices', () => {
         serverId: SERVER_DEFAULT,
         name: null, // still shown under its localized name
         items: [{ article: story, note: 'webden not', addedAt: NOW }],
+        pulledAt: NOW,
       },
       {
         id: SERVER_WEB,
         serverId: SERVER_WEB,
         name: 'Seçimler',
         items: [{ article: other, note: null, addedAt: '2026-12-11T09:00:00Z' }],
+        pulledAt: NOW,
       },
     ]);
     expect(s.outbox).toEqual([]);
@@ -478,9 +480,119 @@ describe('pulling lists made on other devices', () => {
         serverId: SERVER_DEFAULT,
         name: null,
         items: [{ article: story, note: 'webden not', addedAt: NOW }],
+        pulledAt: NOW,
       },
       webHere, // not deleted or emptied: the next pull tries it again
     ]);
+  });
+
+  describe('only changed lists', () => {
+    const LATER = '2026-12-12T08:00:00.000Z';
+    /** A fake API serving `server` (mutable), recording each GET. */
+    function serve(server: ListDetail[]) {
+      const calls: string[] = [];
+      global.fetch = jest.fn(async (url: string) => {
+        const path = url.slice(apiBaseUrl.length);
+        calls.push(path);
+        const detail = server.find((l) => path === `/lists/${l.id}`);
+        const body = path === '/lists' ? { lists: server.map(({ items: _, ...l }) => l) } : detail;
+        return { ok: !!body, status: body ? 200 : 404, json: async () => body } as Response;
+      }) as unknown as typeof fetch;
+      return calls;
+    }
+    const pull = async (state: ListsState) => {
+      let s = state;
+      await pullLists({
+        baseUrl: apiBaseUrl,
+        fetch: (input, init) => globalThis.fetch(input, init),
+        getState: () => s,
+        update: (change) => (s = change(s)),
+      });
+      return s;
+    };
+
+    it('does not refetch an unchanged list and refetches one changed elsewhere', async () => {
+      const server = [...remote];
+      const calls = serve(server);
+      let s = await pull(emptyLists());
+      expect(calls).toEqual(['/lists', `/lists/${SERVER_DEFAULT}`, `/lists/${SERVER_WEB}`]);
+
+      // Nothing changed: only the summary is read.
+      calls.length = 0;
+      expect(await pull(s)).toEqual(s);
+      expect(calls).toEqual(['/lists']);
+
+      // The web app adds a Turkish story to Seçimler and renames it.
+      server[1] = {
+        ...remoteList(SERVER_WEB, 'Seçim 2027', [
+          remoteItem(third, 'Ankara notu', LATER),
+          remoteItem(other, null, '2026-12-11T09:00:00Z'),
+        ]),
+        updatedAt: LATER,
+      };
+      calls.length = 0;
+      s = await pull(s);
+      expect(calls).toEqual(['/lists', `/lists/${SERVER_WEB}`]);
+      const web = s.lists.find((l) => l.id === SERVER_WEB);
+      expect(web?.name).toBe('Seçim 2027');
+      expect(web?.pulledAt).toBe(LATER);
+      expect(web?.items.map((i) => [i.article.title, i.note])).toEqual([
+        [third.title, 'Ankara notu'],
+        [other.title, null],
+      ]);
+      expect(s.lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID, SERVER_WEB]);
+
+      // Deleted elsewhere: dropped without a fetch.
+      server.splice(1, 1);
+      calls.length = 0;
+      s = await pull(s);
+      expect(calls).toEqual(['/lists']);
+      expect(s.lists.map((l) => l.id)).toEqual([DEFAULT_LIST_ID]);
+    });
+
+    it('keeps queued local edits on a list changed elsewhere', async () => {
+      const server = [...remote];
+      serve(server);
+      let s = await pull(emptyLists());
+      s = renameList(s, SERVER_WEB, 'Seçimler (telefon)');
+      s = setNote(s, SERVER_WEB, other.id, 'telefondan not');
+
+      server[1] = {
+        ...remoteList(SERVER_WEB, 'Seçim 2027', [
+          remoteItem(other, 'webden not', '2026-12-11T09:00:00Z'),
+        ]),
+        updatedAt: LATER,
+      };
+      const calls = serve(server);
+      s = await pull(s);
+      expect(calls).toContain(`/lists/${SERVER_WEB}`);
+      const web = s.lists.find((l) => l.id === SERVER_WEB);
+      expect(web?.name).toBe('Seçimler (telefon)');
+      expect(web?.items.map((i) => i.note)).toEqual(['telefondan not']);
+      expect(s.outbox).toHaveLength(2);
+
+      // Unchanged on the server since: the device copy, edits and all, stays as it is.
+      calls.length = 0;
+      expect(await pull(s)).toEqual(s);
+      expect(calls).toEqual(['/lists']);
+    });
+
+    it('refetches a list after the API refuses a change to it', async () => {
+      serve([...remote]);
+      let s = await pull(emptyLists());
+      s = toggleSaved(s, SERVER_WEB, third, NOW);
+      fakeApi((method) => (method === 'PUT' ? 404 : 200));
+      s = await flush(s);
+      expect(s.outbox).toEqual([]);
+      expect(s.lists.find((l) => l.id === SERVER_WEB)?.pulledAt).toBeUndefined();
+
+      const calls = serve([...remote]);
+      s = await pull(s);
+      expect(calls).toEqual(['/lists', `/lists/${SERVER_WEB}`]);
+      expect(s.lists.find((l) => l.id === SERVER_WEB)?.items.map((i) => i.article.id)).toEqual([
+        other.id,
+      ]);
+    });
   });
 });
 
