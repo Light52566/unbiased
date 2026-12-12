@@ -83,5 +83,18 @@ On a T4, 5,000 articles take roughly 20 to 30 minutes per model.
 
 Unzip each into `~/unbiased-beta/models/`, so you get
 `~/unbiased-beta/models/clf-xlmr/model.onnx`, `model.json` and the tokenizer files.
-Serving them in the worker is #647. Its `scorer_version` comes from the model files,
-so a retrained model is a new version and never overwrites old scores.
+`worker.classifier_scorer` (#647) loads such a directory and runs it on CPU. Its
+`scorer_version` is `clf-<name>@1.0.0+<digest of the model files>`, so a retrained model
+is a new version and never overwrites old scores. It only offers the axes where the
+model beat the baseline in `model.json`, gives every score a confidence of
+`1 - 2 × test MAE` (between 0.05 and 0.9), and returns confidence 0 for a language the
+model was not trained on.
+
+To score a labelled set with it, for example a human evaluation set:
+
+```bash
+docker compose run --rm -v ~/unbiased-beta/models:/models -v "$PWD":/data worker \
+  python -m worker.eval --dataset /data/eval-tr.jsonl --classifier /models/clf-berturk
+```
+
+Using it in the live scoring step is part of #57 and #58.

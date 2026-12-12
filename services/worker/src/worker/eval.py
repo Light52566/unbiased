@@ -259,7 +259,11 @@ async def evaluate(
 async def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m worker.eval", description=__doc__)
     parser.add_argument("--dataset", type=Path, required=True, help="labelled JSONL file")
-    parser.add_argument("--scorer", choices=sorted(SCORERS), required=True)
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--scorer", choices=sorted(SCORERS))
+    which.add_argument(
+        "--classifier", type=Path, metavar="DIR", help="trained classifier model directory"
+    )
     parser.add_argument("--test-fraction", type=float, default=0.5)
     parser.add_argument("--output", type=Path, help="also append the report to this file")
     parser.add_argument(
@@ -273,9 +277,13 @@ async def main(argv: list[str]) -> int:
         parser.error("--test-fraction must be between 0 and 1")
     if args.concurrency < 1:
         parser.error("--concurrency must be at least 1")
-    text = await evaluate(
-        SCORERS[args.scorer](), load_dataset(args.dataset), args.test_fraction, args.concurrency
-    )
+    if args.classifier is not None:
+        from worker.classifier_scorer import ClassifierScorer
+
+        scorer: Scorer = ClassifierScorer(args.classifier)
+    else:
+        scorer = SCORERS[args.scorer]()
+    text = await evaluate(scorer, load_dataset(args.dataset), args.test_fraction, args.concurrency)
     print(text)
     if args.output is not None:
         with args.output.open("a", encoding="utf-8") as f:
