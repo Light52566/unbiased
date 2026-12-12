@@ -442,6 +442,46 @@ describe('pulling lists made on other devices', () => {
     });
     expect(state).toBe(s);
   });
+
+  it('merges the other lists when one list fails to load, keeping its device copy', async () => {
+    // The web list is on this device already, with an item the server's copy may not have.
+    const webHere = {
+      id: SERVER_WEB,
+      serverId: SERVER_WEB,
+      name: 'Seçimler',
+      items: [{ article: third, note: 'cihazdaki not', addedAt: NOW }],
+    };
+    let state: ListsState = {
+      ...emptyLists(),
+      lists: [{ id: DEFAULT_LIST_ID, serverId: SERVER_DEFAULT, name: null, items: [] }, webHere],
+    };
+    global.fetch = jest.fn(async (url: string) => {
+      const path = url.slice(apiBaseUrl.length);
+      if (path === `/lists/${SERVER_WEB}`) {
+        return { ok: false, status: 500, json: async () => ({}) } as Response;
+      }
+      const detail = remote.find((l) => path === `/lists/${l.id}`);
+      const body = path === '/lists' ? { lists: remote.map(({ items: _, ...l }) => l) } : detail;
+      return { ok: !!body, status: body ? 200 : 404, json: async () => body } as Response;
+    }) as unknown as typeof fetch;
+
+    await pullLists({
+      baseUrl: apiBaseUrl,
+      fetch: (input, init) => globalThis.fetch(input, init),
+      getState: () => state,
+      update: (change) => (state = change(state)),
+    });
+
+    expect(state.lists).toEqual([
+      {
+        id: DEFAULT_LIST_ID,
+        serverId: SERVER_DEFAULT,
+        name: null,
+        items: [{ article: story, note: 'webden not', addedAt: NOW }],
+      },
+      webHere, // not deleted or emptied: the next pull tries it again
+    ]);
+  });
 });
 
 describe('save button and Saved tab', () => {

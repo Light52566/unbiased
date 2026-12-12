@@ -52,7 +52,9 @@ export async function flushOutbox(deps: SyncDeps): Promise<void> {
 /**
  * Fetch the reader's lists and their items from the API and merge them into the device's
  * copy, so lists made on another device show here. Changes still queued are kept (see
- * `mergeRemote`). Any failure (signed out, offline) leaves the device's copy as it was.
+ * `mergeRemote`). If the list of lists can't be fetched (signed out, offline), the device's
+ * copy stays as it was; a list whose items can't be fetched keeps its device copy while the
+ * others are merged, and is tried again on the next pull.
  */
 export async function pullLists(deps: SyncDeps): Promise<void> {
   const call = caller(deps);
@@ -61,15 +63,21 @@ export async function pullLists(deps: SyncDeps): Promise<void> {
     if (!res.ok) return;
     const { lists } = ListPageSchema.parse(await res.json());
     const details = await Promise.all(
-      lists.map(async (list): Promise<ListDetail> => {
+      lists.map(async (list): Promise<ListDetail | null> => {
         if (list.itemCount === 0) return { ...list, items: [] };
-        const detail = await call('GET', `/lists/${list.id}`);
-        if (!detail.ok) throw new Error(`GET /lists/${list.id}: ${detail.status}`);
-        return ListDetailSchema.parse(await detail.json());
+        try {
+          const detail = await call('GET', `/lists/${list.id}`);
+          if (!detail.ok) return null;
+          return ListDetailSchema.parse(await detail.json());
+        } catch {
+          return null;
+        }
       }),
     );
+    const fetched = details.filter((d): d is ListDetail => d !== null);
+    const unfetched = new Set(lists.filter((_, i) => details[i] === null).map((l) => l.id));
     // Merged against the state at this moment, so edits made during the fetch are kept.
-    deps.update((state) => mergeRemote(state, details));
+    deps.update((state) => mergeRemote(state, fetched, unfetched));
   } catch {
     // Try again on the next start, sign-in, reconnect or foreground.
   }

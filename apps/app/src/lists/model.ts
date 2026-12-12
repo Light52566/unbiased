@@ -200,9 +200,14 @@ const fromRemoteItem = (item: ListItem): LocalItem => ({
  * except for changes still queued in the outbox: a pending create or rename keeps the local
  * name, and a pending save, note or removal keeps the local item (or its absence). Lists
  * never sent stay; lists deleted on another device go, with their queued changes. Lists
- * deleted here whose delete is still queued stay gone.
+ * deleted here whose delete is still queued stay gone. Lists in `unfetched` (server ids the
+ * API listed but whose items couldn't be loaded) keep their device copy as it is.
  */
-export function mergeRemote(state: ListsState, remote: readonly ListDetail[]): ListsState {
+export function mergeRemote(
+  state: ListsState,
+  remote: readonly ListDetail[],
+  unfetched: ReadonlySet<string> = new Set(),
+): ListsState {
   const deleting = new Set(
     state.outbox.flatMap((o) => (o.kind === 'deleteList' ? [o.serverId] : [])),
   );
@@ -238,7 +243,7 @@ export function mergeRemote(state: ListsState, remote: readonly ListDetail[]): L
 
   const ids = new Set(merged.map((l) => l.id));
   const unsent = state.lists.filter(
-    (l) => !ids.has(l.id) && (!l.serverId || l.id === DEFAULT_LIST_ID),
+    (l) => !ids.has(l.id) && (!l.serverId || l.id === DEFAULT_LIST_ID || unfetched.has(l.serverId)),
   );
   const lists = [...merged, ...unsent].sort(
     (a, b) => Number(b.id === DEFAULT_LIST_ID) - Number(a.id === DEFAULT_LIST_ID),
