@@ -30,6 +30,7 @@ from worker.fetch import (
     Source,
 )
 from worker.jobs import MAX_EXTRACT_ATTEMPTS, extract_pending, fetch_feeds
+from worker.score_step import SCORE_WINDOW
 from worker.store import PostgresArticleStore, PostgresFetchStore
 from worker.topics import TopicFilter, load_topics, topics_file
 
@@ -385,7 +386,8 @@ async def test_pending_items_take_turns_across_sources(backend: Backend) -> None
 
 
 async def test_pending_items_follow_fetch_time_not_insert_order(backend: Backend) -> None:
-    # The memory store used to keep insertion order; Postgres sorts by fetched_at (#348).
+    # The memory store used to keep insertion order (#348). With equal publish times,
+    # the latest fetch goes first (#606).
     tr = await backend.add_source(TR_FEED, "TR", "tr")
     de = await backend.add_source("https://gross.example.de/rss", "DE", "de")
     tr_late, tr_early = item(tr, "faiz-karari"), item(tr, "butce-gorusmeleri")
@@ -395,7 +397,62 @@ async def test_pending_items_follow_fetch_time_not_insert_order(backend: Backend
     for raw, minutes in ((tr_late, 3), (tr_early, 1), (de_mid, 2)):
         await backend.set_fetched_at(raw, NOW + timedelta(minutes=minutes))
 
-    assert await backend.store.pending_items(10) == [(tr_early, tr), (de_mid, de), (tr_late, tr)]
+    assert await backend.store.pending_items(10) == [(tr_late, tr), (de_mid, de), (tr_early, tr)]
+
+
+async def test_pending_items_take_each_sources_newest_story_first(backend: Backend) -> None:
+    # A backlog of old stories must not hold back new ones (#606): within a source and
+    # within a turn, the latest published item goes first, whatever its fetch time.
+    tr = await backend.add_source(TR_FEED, "TR", "tr")
+    de = await backend.add_source("https://gross.example.de/rss", "DE", "de")
+    tr_old = replace(
+        item(tr, "eski", "Bütçe görüşmeleri başladı"), published_at=NOW - timedelta(hours=20)
+    )
+    tr_new = replace(
+        item(tr, "yeni", "Faiz kararı açıklandı"), published_at=NOW - timedelta(hours=1)
+    )
+    de_mid = replace(
+        item(de, "haushalt", "Haushaltsdebatte", "de"), published_at=NOW - timedelta(hours=5)
+    )
+    await backend.store.add_items([tr_old, tr_new, de_mid])
+    # The old Turkish story was fetched last, so fetch order alone would pick it first.
+    for raw, minutes in ((tr_new, 1), (de_mid, 2), (tr_old, 3)):
+        await backend.set_fetched_at(raw, NOW + timedelta(minutes=minutes))
+
+    assert await backend.store.pending_items(1) == [(tr_new, tr)]
+    assert await backend.store.pending_items(10) == [(tr_new, tr), (de_mid, de), (tr_old, tr)]
+
+
+async def test_pending_items_skip_stories_older_than_the_score_window(backend: Backend) -> None:
+    # A story too old to be scored is marked extracted with no article (#606).
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    stale = replace(item(source, "eski", "Eski haber"), published_at=NOW - timedelta(days=3))
+    fresh = replace(item(source, "yeni", "Yeni haber"), published_at=NOW - timedelta(days=1))
+    await backend.store.add_items([stale, fresh])
+    cutoff = NOW - timedelta(days=2)
+
+    assert await backend.store.pending_items(10, published_after=cutoff) == [(fresh, source)]
+    # The stale item is gone for good, even without a cutoff.
+    assert await backend.store.pending_items(10) == [(fresh, source)]
+    assert await backend.stored_texts() == []
+
+
+async def test_extract_job_skips_stories_older_than_the_score_window(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    stale = replace(
+        item(source, "1", "Eski haber"), published_at=NOW - SCORE_WINDOW - timedelta(minutes=1)
+    )
+    fresh = replace(
+        item(source, "2", "Faiz kararı açıklandı"), published_at=NOW - timedelta(hours=1)
+    )
+    await backend.store.add_items([stale, fresh])
+    ctx, _ = job_context(backend, flaky_tr_page([404]))
+
+    summary = await extract_pending(backend.store, ctx["extractor"], now=NOW)
+
+    assert (summary["new_articles"], summary["extract_failed"]) == (1, 0)
+    assert len(await backend.stored_texts()) == 1
+    assert await backend.store.pending_items(10) == []
 
 
 async def test_deferred_items_are_skipped_in_the_round_robin(backend: Backend) -> None:
@@ -406,13 +463,14 @@ async def test_deferred_items_are_skipped_in_the_round_robin(backend: Backend) -
     await backend.store.add_items([first, second, third, tr_item])
     for minutes, raw in enumerate((first, second, third, tr_item)):
         await backend.set_fetched_at(raw, NOW + timedelta(minutes=minutes))
-    await backend.store.defer_extract(first, timedelta(hours=1))
+
+    await backend.store.defer_extract(third, timedelta(hours=1))
 
     # The deferred item gives up its turn: the big source's next item takes it.
     assert await backend.store.pending_items(10) == [
-        (second, big),
         (tr_item, small),
-        (third, big),
+        (second, big),
+        (first, big),
     ]
 
 
@@ -599,7 +657,9 @@ async def test_transient_page_failure_defers_the_item(backend: Backend) -> None:
     await backend.store.add_items([item(source, "1")])
     ctx, _ = job_context(backend, flaky_tr_page([503]))
 
-    summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta(hours=1))
+    summary = await extract_pending(
+        backend.store, ctx["extractor"], retry_delay=timedelta(hours=1), now=NOW
+    )
 
     assert (summary["extract_deferred"], summary["new_articles"]) == (1, 0)
     assert await backend.stored_texts() == []
@@ -614,11 +674,15 @@ async def test_deferred_item_gets_its_text_on_retry(backend: Backend) -> None:
     ctx, _ = job_context(backend, flaky_tr_page([503, 429]))
 
     for _ in range(2):
-        summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+        summary = await extract_pending(
+            backend.store, ctx["extractor"], retry_delay=timedelta(), now=NOW
+        )
         assert summary["extract_deferred"] == 1
     assert await backend.store.pending_items(10) == [(replace(raw, extract_attempts=2), source)]
 
-    summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+    summary = await extract_pending(
+        backend.store, ctx["extractor"], retry_delay=timedelta(), now=NOW
+    )
 
     assert summary["new_articles"] == 1
     [text] = await backend.stored_texts()
@@ -633,7 +697,7 @@ async def test_last_attempt_keeps_the_summary(backend: Backend) -> None:
     ctx, _ = job_context(backend, flaky_tr_page([503] * 10))
 
     runs = [
-        await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+        await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta(), now=NOW)
         for _ in range(MAX_EXTRACT_ATTEMPTS)
     ]
 
@@ -671,7 +735,7 @@ async def test_off_topic_items_are_dropped_without_a_page_fetch(backend: Backend
     ctx, _ = job_context(backend, handle)
     topics = TopicFilter.build(load_topics(topics_file()), ["sports", "magazine", "horoscope"])
 
-    summary = await extract_pending(backend.store, ctx["extractor"], topics=topics)
+    summary = await extract_pending(backend.store, ctx["extractor"], topics=topics, now=NOW)
 
     assert (summary["extract_off_topic"], summary["new_articles"]) == (2, 1)
     assert len(await backend.stored_texts()) == 1
@@ -705,11 +769,13 @@ async def test_unreachable_robots_defers_then_gets_the_text(
     await backend.store.add_items([item(source, "1")])
     ctx, _ = job_context(backend, tr_page_behind_robots([robots]))
 
-    first = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+    first = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta(), now=NOW)
     assert (first["extract_deferred"], first["new_articles"]) == (1, 0)
     assert await backend.stored_texts() == []
 
-    second = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+    second = await extract_pending(
+        backend.store, ctx["extractor"], retry_delay=timedelta(), now=NOW
+    )
     assert second["new_articles"] == 1
     [text] = await backend.stored_texts()
     assert text is not None
@@ -721,7 +787,9 @@ async def test_robots_disallow_keeps_the_summary_without_retry(backend: Backend)
     await backend.store.add_items([item(source, "1")])
     ctx, _ = job_context(backend, tr_page_behind_robots(["User-agent: *\nDisallow: /\n"]))
 
-    summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+    summary = await extract_pending(
+        backend.store, ctx["extractor"], retry_delay=timedelta(), now=NOW
+    )
 
     assert (summary["new_articles"], summary["extract_deferred"]) == (1, 0)
     assert await backend.stored_texts() == [None]
@@ -736,7 +804,7 @@ async def test_unreachable_robots_keeps_the_summary_on_the_last_attempt(
     ctx, _ = job_context(backend, tr_page_behind_robots([503] * 10))
 
     runs = [
-        await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+        await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta(), now=NOW)
         for _ in range(MAX_EXTRACT_ATTEMPTS)
     ]
 
@@ -753,7 +821,9 @@ async def test_missing_page_is_extracted_without_retry(backend: Backend) -> None
     )
     ctx, _ = job_context(backend, flaky_tr_page([404, 410]))
 
-    summary = await extract_pending(backend.store, ctx["extractor"], retry_delay=timedelta())
+    summary = await extract_pending(
+        backend.store, ctx["extractor"], retry_delay=timedelta(), now=NOW
+    )
 
     assert (summary["new_articles"], summary["extract_deferred"]) == (2, 0)
     assert await backend.stored_texts() == [None, None]
