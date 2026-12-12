@@ -189,8 +189,9 @@ Restore: `gunzip -c backups/unbiased-<date>.sql.gz | docker compose exec -T post
 cd ~/unbiased-beta
 docker compose ps                         # what is running
 docker compose logs -f api worker jobs    # logs (jobs = feed fetching)
-docker compose --env-file .env --env-file .deploy.env up -d   # restart the deployed build
-IMAGE_TAG=<older-sha> docker compose up -d                       # roll back to an earlier build
+docker compose up -d                      # restart (or recreate) the deployed build
+docker compose restart api                # restart one service, same build
+IMAGE_TAG=<older-sha> docker compose up -d   # roll back to an earlier build (needs that image locally or a ghcr.io login)
 ```
 
 The `jobs` service runs the arq job runner (`arq worker.jobs.WorkerSettings`) from the
@@ -200,8 +201,15 @@ stays empty after a deploy, check `docker compose logs jobs`. The job runner ser
 HTTP, so its health check is off and `docker compose ps` shows it without a health status.
 It shares the `hf-cache` volume with `worker`, so BGE-M3 downloads once.
 
-`.deploy.env` records the build the last deploy started. A plain `docker compose up -d`
-uses the `:main` images, which are the latest merge.
+**Manual restarts.** Each deploy records the build it started in a block at the end of
+`.env`, between `# >>> deployed build …` and `# <<< deployed build <<<` (`IMAGE_OWNER`
+and `IMAGE_TAG`). Compose reads `.env` on its own, so a plain `docker compose up -d` in
+`~/unbiased-beta` (after a reboot, a `.env` edit or `docker compose down`) recreates the
+containers on the deployed tag from the local images, with no registry login. The next
+deploy rewrites only that block: keep your own keys above it, and don't edit inside it.
+A roll back with `IMAGE_TAG=<older-sha>` on the command line lasts until the next plain
+`docker compose up -d` or deploy. Deploys before
+#582 wrote `.deploy.env` instead; the next deploy deletes it.
 
 Redis and Postgres have no published ports. Caddy is only published on `127.0.0.1:8080` (plus `caddy:80` inside the compose network for cloudflared), so only the tunnel can reach it.
 If a deploy fails partway, the old containers keep running. While the PC is off, merges wait: the deploy job starts when the runner comes back online (GitHub cancels jobs that wait in the queue for more than 24 hours).
