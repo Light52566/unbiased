@@ -47,7 +47,7 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
 
   /** Applies `change` unless another list (not `except`) already shows `name`. */
   const submit = (name: string, change: (p: SourcePrefs) => SourcePrefs, except?: string) => {
-    if (listNameTaken(prefs, name, { except, defaultName })) {
+    if (listNameTaken(prefs, name, { except })) {
       setTaken(name.trim());
       return;
     }

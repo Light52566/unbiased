@@ -1,6 +1,8 @@
 import { SAVED_FEED_NAME_MAX, SourceSchema, type FeedFilter, type Source } from '@unbiased/shared';
 import { z } from 'zod';
 
+import { resources } from '@/i18n/resources';
+
 import { RegionSchema, type Region } from './region';
 
 /**
@@ -169,20 +171,27 @@ export const newListId = () =>
 const nameKey = (name: string) => name.trim().toLowerCase().normalize('NFC').replace(/i̇/g, 'i');
 
 /**
+ * The name an unnamed list is shown with, in every supported language. Stored names are
+ * not translated, so after a language switch any of these could sit next to it.
+ */
+const DEFAULT_NAME_KEYS = new Set(
+  Object.values(resources).map((r) => nameKey(r.sourceLists.defaultName)),
+);
+
+/**
  * True when another list already has `name` (trimmed, ignoring case). `except` is the
- * list being renamed, which may keep or recase its own name. `defaultName` is the name
- * shown for an unnamed list; pass it so a new name can't look like that one either.
+ * list being renamed, which may keep or recase its own name. An unnamed list counts as
+ * having its default name in every supported language, whichever one is in use.
  */
 export function listNameTaken(
   prefs: SourcePrefs,
   name: string,
-  { except, defaultName }: { except?: string; defaultName?: string } = {},
+  { except }: { except?: string } = {},
 ): boolean {
   const key = nameKey(name);
   return sourceLists(prefs).some((l) => {
     if (l.id === except) return false;
-    const shown = l.name ?? defaultName;
-    return shown !== undefined && nameKey(shown) === key;
+    return l.name === undefined ? DEFAULT_NAME_KEYS.has(key) : nameKey(l.name) === key;
   });
 }
 

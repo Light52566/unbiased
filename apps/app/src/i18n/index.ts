@@ -5,13 +5,9 @@ import { getLocales } from 'expo-localization';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
-import en from './en.json';
-import tr from './tr.json';
+import { resources } from './resources';
 
-export type Strings = typeof en;
-
-// Typed against en.json: a new language must define every key or tsc fails.
-export const resources = { en, tr } satisfies Record<string, Strings>;
+export { resources, type Strings } from './resources';
 
 export type Locale = keyof typeof resources;
 export const fallbackLocale: Locale = 'en';

@@ -1,6 +1,8 @@
 import { renderHook, waitFor } from '@testing-library/react-native';
 import type { Source } from '@unbiased/shared';
 
+import { resources, setLocale } from '@/i18n';
+
 import {
   addCustomSource,
   createList,
@@ -299,14 +301,52 @@ describe('named source lists', () => {
     // The list being renamed may keep or recase its own name.
     expect(listNameTaken(prefs, 'WORK', { except: 'work' })).toBe(false);
     // The unnamed first list counts under the name it is shown with.
-    expect(listNameTaken(prefs, 'my sources')).toBe(false);
-    expect(listNameTaken(prefs, 'my sources', { defaultName: 'My sources' })).toBe(true);
+    expect(listNameTaken(prefs, 'my sources')).toBe(true);
 
     expect(createList(prefs, ' WORK ', 'other')).toBe(prefs);
     expect(createList(prefs, 'ŞEHİR', 'other')).toBe(prefs);
     expect(renameList(prefs, 'city', 'work')).toBe(prefs);
     const recased = renameList(prefs, 'work', 'WORK');
     expect(sourceLists(recased).map((l) => l.name)).toEqual([undefined, 'WORK', 'Şehir']);
+  });
+
+  it('refuses the default name of every language, whichever is in use', async () => {
+    const { en, tr } = resources;
+    // A Turkish reader names a list; the unnamed first list shows "Kaynaklarım".
+    await setLocale('tr');
+    let prefs = createList(DEFAULT_PREFS, 'Haberler', 'news');
+    expect(createList(prefs, tr.sourceLists.defaultName, 'other')).toBe(prefs);
+    expect(createList(prefs, ' kaynaklarım ', 'other')).toBe(prefs);
+    // The English default name would look the same once the language is switched.
+    expect(createList(prefs, en.sourceLists.defaultName, 'other')).toBe(prefs);
+    expect(renameList(prefs, 'news', 'my sources')).toBe(prefs);
+
+    // After switching to English, the Turkish default name is still refused.
+    await setLocale('en');
+    expect(createList(prefs, 'Kaynaklarım', 'other')).toBe(prefs);
+    expect(renameList(prefs, 'news', ' kaynaklarım ')).toBe(prefs);
+    expect(listNameTaken(prefs, 'Kaynaklarım', { except: 'news' })).toBe(true);
+    // The unnamed list itself may take a default name.
+    prefs = renameList(prefs, 'main', 'Kaynaklarım');
+    expect(sourceLists(prefs).map((l) => l.name)).toEqual(['Kaynaklarım', 'Haberler']);
+    // With no unnamed list left, the default names are free.
+    expect(listNameTaken(prefs, 'My sources')).toBe(false);
+  });
+
+  it('leaves stored names that match a default name as they are', () => {
+    // Saved before this check: a list stored as "My sources" next to the unnamed one.
+    const stored = JSON.stringify({
+      version: 2,
+      active: 'main',
+      lists: [
+        { id: 'main', off: [], on: [] },
+        { id: 'old', name: 'My sources', off: [], on: [] },
+      ],
+      custom: [],
+    });
+    const prefs = parsePrefs(stored);
+    expect(sourceLists(prefs).map((l) => l.name)).toEqual([undefined, 'My sources']);
+    expect(JSON.parse(serializePrefs(prefs))).toEqual(JSON.parse(stored));
   });
 
   it('leaves a first-format choice alone until it is converted', () => {
