@@ -25,13 +25,19 @@ With two LLM families the cap is split by model (#583): a `DailyBudget` with a `
 stops when that model's own spend (from `llm_usage`) reaches its share, and every budget
 also stops when the day's total reaches the whole cap. Measuring the share on the total
 instead let Claude spend Gemini's half first, so Gemini never ran.
+
+The score step can release the budget in slots through the day (`BudgetSlots`, #604):
+with N local times, an equal part opens at each, so after the k-th slot k/N of the day's
+budget may be spent and parts not used carry over. Before the first slot no paid call is
+made. Without slots (and always for POST /score) the whole budget is there from the reset.
 """
 
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from psycopg_pool import AsyncConnectionPool
 
@@ -164,6 +170,33 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+@dataclass(frozen=True)
+class BudgetSlots:
+    """Local times at which an equal part of the day's budget opens (#604)."""
+
+    times: tuple[time, ...]
+    tz: ZoneInfo
+
+    @classmethod
+    def parse(cls, spec: str, tz_name: str) -> "BudgetSlots | None":
+        """Slots from "07:00,12:00"; None for an empty spec. Raises ValueError."""
+        parts = [p.strip() for p in spec.split(",") if p.strip()]
+        if not parts:
+            return None
+        times = sorted({time.fromisoformat(p) for p in parts})
+        return cls(tuple(times), ZoneInfo(tz_name))
+
+    def released(self, now: datetime) -> float:
+        """Share of the day's budget open at `now`: slots passed today (local) / slots."""
+        local = now.astimezone(self.tz).time()
+        return sum(t <= local for t in self.times) / len(self.times)
+
+    def next_opening(self, now: datetime) -> time | None:
+        """The next slot's local time today, or None after the last one."""
+        local = now.astimezone(self.tz).time()
+        return next((t for t in self.times if t > local), None)
+
+
 class DailyBudget:
     """The day's cap: `share` of the budget, which is `llm_control.daily_budget_usd` when set
     and else `limit_usd` (LLM_DAILY_BUDGET_USD; None = no cap).
@@ -178,14 +211,16 @@ class DailyBudget:
         *,
         share: float = 1.0,
         model: str | None = None,
+        slots: BudgetSlots | None = None,
         now: Callable[[], datetime] = utc_now,
     ) -> None:
         self.ledger = ledger
+        self.slots = slots
         self.limit_usd = limit_usd
         self.share = share
         self.model = model
         self._now = now
-        self._capped_day: date | None = None
+        self._capped: tuple[date, float] | None = None
         self._disabled_logged = False
 
     def today(self) -> date:
@@ -194,7 +229,8 @@ class DailyBudget:
     async def check(self) -> None:
         """Raise `LLMDisabled` when LLM scoring is switched off and `BudgetExhausted` when
         today's spend has reached the budget."""
-        day = self.today()
+        now = self._now()
+        day = now.astimezone(UTC).date()
         try:
             control = await self.ledger.control()
         except Exception as e:
@@ -209,6 +245,8 @@ class DailyBudget:
         base = control.daily_budget_usd if control.daily_budget_usd is not None else self.limit_usd
         if base is None:
             return
+        released = self.slots.released(now) if self.slots else 1.0
+        base *= released
         limit = base * self.share
         try:
             spent = await self.ledger.spent(day)
@@ -226,15 +264,19 @@ class DailyBudget:
             raise BudgetUnavailable(f"LLM spend ledger unreachable for {day}") from e
         if spent < limit:
             return
-        if self._capped_day != day:
-            self._capped_day = day
+        if self._capped != (day, released):
+            self._capped = (day, released)
+            opening = self.slots.next_opening(now) if self.slots else None
             log.warning(
-                "LLM daily budget reached%s: spent %.6f of %.2f USD on %s (UTC); "
-                "LLM scoring paused until the next UTC day",
+                "LLM %s reached%s: spent %.6f of %.2f USD on %s (UTC); LLM scoring paused until %s",
+                "budget slot" if self.slots else "daily budget",
                 f" for {self.model}" if self.model and limit < base else "",
                 spent,
                 limit,
                 day,
+                f"the {opening:%H:%M} slot ({self.slots.tz.key})"
+                if opening and self.slots
+                else "the next UTC day",
             )
         raise BudgetExhausted(f"LLM budget of {limit:.2f} USD spent for {day}")
 
@@ -243,13 +285,22 @@ class DailyBudget:
             await self.ledger.add(self.today(), usd, usage)
 
 
-def daily_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
+def score_slots(settings: Settings) -> BudgetSlots | None:
+    """The score step's budget slots (LLM_BUDGET_SLOTS), None when unset."""
+    return BudgetSlots.parse(settings.llm_budget_slots, settings.llm_budget_timezone)
+
+
+def daily_budget(
+    settings: Settings, ledger: SpendLedger, slots: BudgetSlots | None = None
+) -> DailyBudget:
     """The budget from LLM_DAILY_BUDGET_USD (None = no cap unless the dashboard sets one).
     Always built, so the dashboard's on/off switch and budget apply."""
-    return DailyBudget(ledger, settings.llm_daily_budget_usd)
+    return DailyBudget(ledger, settings.llm_daily_budget_usd, slots=slots)
 
 
-def secondary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
+def secondary_budget(
+    settings: Settings, ledger: SpendLedger, slots: BudgetSlots | None = None
+) -> DailyBudget:
     """The Gemini scorer's budget in the score step: the same ledger, capped at
     GEMINI_BUDGET_SHARE of the day's budget, counted on Gemini's own spend."""
     return DailyBudget(
@@ -257,10 +308,13 @@ def secondary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
         settings.llm_daily_budget_usd,
         share=settings.gemini_budget_share,
         model=settings.gemini_model,
+        slots=slots,
     )
 
 
-def primary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
+def primary_budget(
+    settings: Settings, ledger: SpendLedger, slots: BudgetSlots | None = None
+) -> DailyBudget:
     """Claude's budget when Gemini also scores: the rest of the day's budget after
     GEMINI_BUDGET_SHARE, counted on Claude's own spend, so neither family starves the other."""
     return DailyBudget(
@@ -268,4 +322,5 @@ def primary_budget(settings: Settings, ledger: SpendLedger) -> DailyBudget:
         settings.llm_daily_budget_usd,
         share=1.0 - settings.gemini_budget_share,
         model=settings.llm_model,
+        slots=slots,
     )

@@ -1,18 +1,20 @@
 """Daily LLM spend cap (#416), with the mocked LLM and Turkish text."""
 
 import logging
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytest
 from fake_llm import PRICING, FakeClient, fake_scorer, registry_of
 from fastapi.testclient import TestClient
 from psycopg_pool import AsyncConnectionPool
+from pydantic import ValidationError
 from test_score_step import MemoryScoreStore, tr_article
 
 from worker.api import app, get_scorers
 from worker.budget import (
     BudgetExhausted,
+    BudgetSlots,
     BudgetUnavailable,
     DailyBudget,
     LLMControl,
@@ -22,6 +24,7 @@ from worker.budget import (
     Usage,
     daily_budget,
     primary_budget,
+    score_slots,
     secondary_budget,
 )
 from worker.config import Settings
@@ -229,6 +232,82 @@ async def test_the_whole_cap_stops_every_family() -> None:
     await ledger.add(gemini.today(), 1.0)
     with pytest.raises(BudgetExhausted):
         await gemini.check()
+
+
+#: The beta's slots (#604): 07:00, 12:00, 16:00 and 19:00 in Istanbul (UTC+3).
+SLOTS = "07:00,12:00,16:00,19:00"
+
+
+def istanbul(hour: int, minute: int = 0) -> datetime:
+    """10 December 2026 at a local Istanbul time, in UTC."""
+    return datetime(2026, 12, 10, hour - 3, minute, tzinfo=UTC)
+
+
+def test_slots_release_an_equal_part_at_each_local_time() -> None:
+    slots = score_slots(Settings(llm_budget_slots=SLOTS))
+    assert slots is not None
+    assert slots.released(istanbul(3, 30)) == 0  # after the UTC reset, before 07:00
+    assert slots.released(istanbul(7)) == 0.25
+    assert slots.released(istanbul(11, 59)) == 0.25
+    assert slots.released(istanbul(12)) == 0.5
+    assert slots.released(istanbul(18)) == 0.75
+    assert slots.released(istanbul(23, 59)) == 1
+    assert slots.next_opening(istanbul(13)) == time(16)
+    assert slots.next_opening(istanbul(20)) is None
+    assert score_slots(Settings(llm_budget_slots="")) is None
+
+
+def test_bad_slots_or_time_zone_are_refused() -> None:
+    with pytest.raises(ValidationError):
+        Settings(llm_budget_slots="7 am")
+    with pytest.raises(ValidationError):
+        Settings(llm_budget_timezone="Mars/Olympus")
+
+
+async def test_slotted_budget_opens_in_parts_and_carries_unused_parts_over(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = Clock(istanbul(6))
+    ledger = MemorySpendLedger()
+    budget = DailyBudget(ledger, 1.0, slots=BudgetSlots.parse(SLOTS, "Europe/Istanbul"), now=clock)
+    day = budget.today()
+    with caplog.at_level(logging.WARNING, logger="worker.budget"):
+        with pytest.raises(BudgetExhausted):
+            await budget.check()  # nothing before the first slot
+        clock.now = istanbul(7)
+        await budget.check()
+        await ledger.add(day, 0.25)
+        with pytest.raises(BudgetExhausted):
+            await budget.check()  # the 07:00 part is spent
+        with pytest.raises(BudgetExhausted):
+            await budget.check()
+        clock.now = istanbul(16, 30)  # 12:00 and 16:00 opened; nothing spent since
+        await ledger.add(day, 0.45)
+        await budget.check()  # 0.70 of 0.75: the unused 12:00 part carried over
+        await ledger.add(day, 0.05)
+        with pytest.raises(BudgetExhausted):
+            await budget.check()
+    paused = [r.message for r in caplog.records if "slot reached" in r.message]
+    assert len(paused) == 3  # once per slot, not once per check
+    assert "until the 07:00 slot (Europe/Istanbul)" in paused[0]
+    assert "until the 12:00 slot" in paused[1]
+    assert "until the 19:00 slot" in paused[2]
+
+
+async def test_family_shares_apply_within_the_open_part() -> None:
+    ledger = MemorySpendLedger()
+    settings = Settings(llm_daily_budget_usd=1.0, gemini_budget_share=0.5, llm_budget_slots=SLOTS)
+    clock = Clock(istanbul(12, 30))  # half the day's budget is open: 0.25 per family
+    claude = primary_budget(settings, ledger, score_slots(settings))
+    gemini = secondary_budget(settings, ledger, score_slots(settings))
+    claude._now = gemini._now = clock
+    day = claude.today()
+    await ledger.add(day, 0.25, Usage(settings.llm_model, 1, 1))
+    with pytest.raises(BudgetExhausted):
+        await claude.check()
+    await gemini.check()
+    clock.now = istanbul(19)
+    await claude.check()  # 0.25 of its 0.5
 
 
 async def test_postgres_control_and_token_usage(pg_pool: AsyncConnectionPool[Any]) -> None:
