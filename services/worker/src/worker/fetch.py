@@ -198,11 +198,15 @@ class FetchStore(Protocol):
         """Store items not seen before (by source and guid); return how many were new."""
         ...
 
-    async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
+    async def pending_items(
+        self, limit: int, *, published_after: datetime | None = None
+    ) -> list[tuple[RawItem, Source]]:
         """Up to `limit` items not yet extracted and not deferred, with their source.
 
-        Sources take turns (one item each, then a second each, ...), oldest fetch first
-        within a source, so one big feed cannot fill the whole batch."""
+        Sources take turns (one item each, then a second each, ...), so one big feed
+        cannot fill the whole batch. Within a source, and within a turn, the newest
+        items come first: by `published_at`, then fetch time (#606). Items published
+        before `published_after` are marked extracted, with no article, and left out."""
         ...
 
     async def move_feed(self, source_id: str, old_url: str, new_url: str) -> bool:
@@ -221,6 +225,10 @@ class FetchStore(Protocol):
         ...
 
 
+#: (published_at, fetched_at, row id): what `MemoryFetchStore.pending_items` sorts by.
+type _Order = tuple[datetime, datetime, str]
+
+
 @dataclass
 class MemoryFetchStore:
     sources: list[Source] = field(default_factory=list)
@@ -232,29 +240,38 @@ class MemoryFetchStore:
     #: (fetch time, row id) per item, like `raw_items.fetched_at` and `raw_items.id`.
     fetched: dict[tuple[str, str], tuple[datetime, str]] = field(default_factory=dict)
 
-    async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
-        # Same order as `PostgresFetchStore.pending_items` (#348): each source's queue by
-        # (fetched_at, id), then turn by turn, by (fetched_at, id) within a turn.
+    async def pending_items(
+        self, limit: int, *, published_after: datetime | None = None
+    ) -> list[tuple[RawItem, Source]]:
+        # Same order as `PostgresFetchStore.pending_items` (#348, #606): each source's
+        # queue newest first by (published_at, fetched_at) with id ascending on ties,
+        # then turn by turn, in the same order within a turn.
         by_id = {s.id: s for s in self.sources}
         now = datetime.now(UTC)
-        per_source: dict[str, list[tuple[tuple[datetime, str], RawItem]]] = {}
+
+        def newest_first[T](rows: list[tuple[_Order, T]]) -> list[T]:
+            rows = sorted(rows, key=lambda r: r[0][2])  # id ascending on ties (stable)
+            return [r[1] for r in sorted(rows, key=lambda r: r[0][:2], reverse=True)]
+
+        per_source: dict[str, list[tuple[_Order, RawItem]]] = {}
         for key, item in self.items.items():
             if key in self.extracted or item.source_id not in by_id:
                 continue
+            if published_after is not None and item.published_at < published_after:
+                self.extracted.add(key)
+                continue
             attempts, due = self.deferred.get(key, (0, now))
             if due <= now:
+                fetched_at, id_ = self.fetched.get(key, (now, ""))
                 per_source.setdefault(item.source_id, []).append(
-                    (self.fetched.get(key, (now, "")), replace(item, extract_attempts=attempts))
+                    ((item.published_at, fetched_at, id_), replace(item, extract_attempts=attempts))
                 )
-        ranked = sorted(
-            (
-                (turn, order, item)
-                for queue in per_source.values()
-                for turn, (order, item) in enumerate(sorted(queue, key=lambda q: q[0]))
-            ),
-            key=lambda r: (r[0], r[1]),
+        queues = [newest_first([(o, (o, i)) for o, i in q]) for q in per_source.values()]
+        ranked = newest_first(
+            [(order, (turn, item)) for q in queues for turn, (order, item) in enumerate(q)]
         )
-        return [(item, by_id[item.source_id]) for _, _, item in ranked[:limit]]
+        ranked.sort(key=lambda r: r[0])  # by turn; stable, so newest first within a turn
+        return [(item, by_id[item.source_id]) for _, item in ranked[:limit]]
 
     async def mark_extracted(self, item: RawItem) -> None:
         self.extracted.add((item.source_id, item.guid))

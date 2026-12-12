@@ -185,20 +185,30 @@ class PostgresFetchStore:
             )
             return cur.rowcount
 
-    async def pending_items(self, limit: int) -> list[tuple[RawItem, Source]]:
+    async def pending_items(
+        self, limit: int, *, published_after: datetime | None = None
+    ) -> list[tuple[RawItem, Source]]:
         """Up to `limit` items not yet extracted, with their source: one item from each
-        source in turn (oldest fetch first within a source), so a large backlog from a
-        few sources cannot hold back every other source (#345)."""
+        source in turn (newest first within a source), so a large backlog from a few
+        sources cannot hold back every other source (#345) and new stories do not wait
+        behind old ones (#606). Items published before `published_after` are marked
+        extracted without an article."""
         async with self.pool.connection() as conn:
+            if published_after is not None:
+                await conn.execute(
+                    "UPDATE raw_items SET extracted_at = now()"
+                    " WHERE extracted_at IS NULL AND published_at < %s",
+                    (published_after,),
+                )
             cur = await conn.execute(
                 "SELECT r.guid, r.url, r.title, r.summary, r.language, r.country,"
                 f" r.published_at, r.extract_attempts, {_SOURCE_COLUMNS}"
-                " FROM (SELECT *, row_number() OVER"
-                "   (PARTITION BY source_id ORDER BY fetched_at, id) AS turn"
+                " FROM (SELECT *, row_number() OVER (PARTITION BY source_id"
+                "   ORDER BY published_at DESC, fetched_at DESC, id) AS turn"
                 "   FROM raw_items WHERE extracted_at IS NULL"
                 "   AND (next_extract_at IS NULL OR next_extract_at <= now())) r"
                 " JOIN sources ON sources.id = r.source_id"
-                " ORDER BY r.turn, r.fetched_at, r.id LIMIT %s",
+                " ORDER BY r.turn, r.published_at DESC, r.fetched_at DESC, r.id LIMIT %s",
                 (limit,),
             )
             rows = await cur.fetchall()
@@ -591,7 +601,7 @@ class PostgresScoreStore:
                 "   AND t.scorer_version = v.version"
                 "   AND (t.attempts >= %s OR t.next_attempt_at > %s))) m"
                 " WHERE a.fetched_at > %s AND m.axes IS NOT NULL"
-                " ORDER BY a.fetched_at DESC, a.id LIMIT %s",
+                " ORDER BY a.published_at DESC, a.fetched_at DESC, a.id LIMIT %s",
                 (list(axes), list(versions), max_attempts, now, fetched_after, limit),
             )
             rows = await cur.fetchall()
