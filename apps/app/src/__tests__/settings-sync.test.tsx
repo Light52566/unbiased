@@ -19,6 +19,7 @@ import {
   updateSavedFeeds,
 } from '@/savedFeeds/useSavedFeeds';
 import { dirtySaved, resetDirtyMemory } from '@/settings/dirty';
+import { readStoredOwner, writeStoredDirty, writeStoredOwner } from '@/settings/storage';
 import { refreshSettings, startSettingsSync, stopSettingsSync } from '@/settings/sync';
 import { readStored, writeStored } from '@/sources/storage';
 import { getSourcePrefs, loadSourcePrefs, resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
@@ -405,6 +406,44 @@ describe('settings sync', () => {
     await act(async () => fakeAuth.signIn('b@example.org', 'user-b'));
     await waitFor(() => expect(account.savedFeeds).not.toBeNull());
     expectNothingOfA(settingsCalls(calls)[0], account);
+  });
+
+  it('keeps unsynced edits when the reader signs in while a sign-out reset is in flight', async () => {
+    // Last session: this device synced with u1 and saved a feed u1's account never confirmed.
+    // Its source list is still v1, so the start waits for the sources to convert it.
+    await writeStored(JSON.stringify({ selectedIds: [A], custom: [], region: 'TR' }));
+    await writeStoredFeeds(JSON.stringify({ version: 1, feeds: [FEED] }));
+    await writeStoredOwner('u1');
+    await writeStoredDirty(JSON.stringify({ version: 1, userId: 'u1', kinds: ['savedFeeds'] }));
+    // The owner read (which the sign-out reset waits on) and the sources are held back.
+    let releaseOwner: () => void = () => undefined;
+    jest
+      .mocked(readStoredOwner)
+      .mockImplementationOnce(() => new Promise((resolve) => (releaseOwner = () => resolve('u1'))));
+    const account: UserSettings = { ...EMPTY };
+    const calls = mockApi(account);
+    const api = global.fetch;
+    let releaseSources: () => void = () => undefined;
+    const sources = new Promise<void>((resolve) => (releaseSources = resolve));
+    global.fetch = (async (url: string, init?: RequestInit) => {
+      if (new URL(url, 'http://test.invalid').pathname.endsWith('/sources')) await sources;
+      return api(url, init);
+    }) as typeof fetch;
+
+    // The app opens signed out (the reset starts), then the same reader signs back in.
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await act(async () => fakeAuth.signIn('okur@example.org', 'u1'));
+    await act(async () => releaseOwner());
+    await act(async () => releaseSources());
+
+    await waitFor(() => expect(account.savedFeeds).not.toBeNull());
+    expect(account.savedFeeds!.data.feeds).toEqual([FEED]);
+    expect(getSavedFeeds()).toEqual([FEED]);
+    expect(getSourcePrefs().region).toBe('TR');
+    expect(settingsCalls(calls).find((c) => c.method === 'PATCH')?.body?.savedFeeds).toEqual({
+      version: 1,
+      feeds: [FEED],
+    });
   });
 
   describe('a change made offline', () => {

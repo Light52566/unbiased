@@ -270,15 +270,27 @@ export function stopSettingsSync() {
 }
 
 /**
+ * Bumped on every sign-in. Separate from `generation`: the start can come later (it waits for
+ * the device copy to load), and bumping `generation` here could drop a start already running.
+ */
+let signIns = 0;
+
+/** A reader signed in: a sign-out reset still in flight must leave the choices alone. */
+export function noteSignIn() {
+  signIns += 1;
+}
+
+/**
  * Signed out: if the device's choices were synced with an account, reset them to defaults
  * so the next reader neither sees them nor uploads them to their own account. Choices made
  * by a reader who never signed in are kept.
  */
 export async function forgetAccountSettings(): Promise<void> {
   const mine = generation;
+  const signedIn = signIns;
   const [owner] = await Promise.all([readStoredOwner(), loadLocal()]);
-  // A sign-in started meanwhile does its own check.
-  if (owner === null || mine !== generation) return;
+  // A sign-in meanwhile does its own check, even if its start has not run yet (#625).
+  if (owner === null || mine !== generation || signedIn !== signIns) return;
   resetLocal();
   forgetDirty();
   await writeStoredOwner(null);
