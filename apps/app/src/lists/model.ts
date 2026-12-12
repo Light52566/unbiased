@@ -206,11 +206,15 @@ const fromRemoteItem = (item: ListItem): LocalItem => ({
  * API listed but whose items couldn't be loaded, or that haven't changed since the last pull)
  * keep their device copy as it is. Each merged list remembers the server's `version` in
  * `pulledVersion`.
+ *
+ * This is the one place that orders lists: the default list first, then lists in the server's
+ * order (`serverOrder`, server ids; defaults to the order of `remote`), then lists not yet sent.
  */
 export function mergeRemote(
   state: ListsState,
   remote: readonly ListDetail[],
   unfetched: ReadonlySet<string> = new Set(),
+  serverOrder: readonly string[] = remote.map((r) => r.id),
 ): ListsState {
   const deleting = new Set(
     state.outbox.flatMap((o) => (o.kind === 'deleteList' ? [o.serverId] : [])),
@@ -255,9 +259,14 @@ export function mergeRemote(
   const unsent = state.lists.filter(
     (l) => !ids.has(l.id) && (!l.serverId || l.id === DEFAULT_LIST_ID || unfetched.has(l.serverId)),
   );
-  const lists = [...merged, ...unsent].sort(
-    (a, b) => Number(b.id === DEFAULT_LIST_ID) - Number(a.id === DEFAULT_LIST_ID),
-  );
+  const order = new Map(serverOrder.map((id, i) => [id, i]));
+  const rank = (l: LocalList) =>
+    l.id === DEFAULT_LIST_ID
+      ? -1
+      : l.serverId === undefined
+        ? serverOrder.length
+        : (order.get(l.serverId) ?? serverOrder.length);
+  const lists = [...merged, ...unsent].sort((a, b) => rank(a) - rank(b));
   const kept = new Set(lists.map((l) => l.id));
   return {
     ...state,
