@@ -1,6 +1,7 @@
 """Postgres storage for the fetch, extract and embed steps (tables from packages/db).
 
-- `sources`: feeds to poll (`feed_url`, `fetch_interval_minutes`, `summary_only`).
+- `sources`: feeds to poll (`feed_url`, `fetch_interval_minutes`, `summary_only`,
+  `article_path` for plain sitemaps).
 - `source_fetch_state`: one row per source, upserted after every fetch.
   `skipped_sitemaps` is a jsonb list of `{"url", "reason"}` objects.
 - `raw_items`: feed entries, unique on (source_id, guid), so refetches add nothing.
@@ -51,7 +52,7 @@ _STATE_COLUMNS = (
 #: Qualified so they can be selected alongside raw_items, which shares column names.
 _SOURCE_COLUMNS = (
     "sources.id::text, coalesce(sources.feed_url, ''), sources.country, sources.language,"
-    " sources.fetch_interval_minutes, sources.summary_only"
+    " sources.fetch_interval_minutes, sources.summary_only, sources.article_path"
 )
 _ARTICLE_COLUMNS = (
     "source_id::text, url, title, summary, text, language, country, published_at, content_hash"
@@ -61,7 +62,7 @@ _ARTICLE_COLUMNS_A = ", ".join(f"a.{c.strip()}" for c in _ARTICLE_COLUMNS.split(
 
 
 def _source(row: TupleRow) -> Source:
-    id_, url, country, language, minutes, summary_only = row
+    id_, url, country, language, minutes, summary_only, article_path = row
     return Source(
         id=id_,
         feed_url=url,
@@ -69,6 +70,7 @@ def _source(row: TupleRow) -> Source:
         language=language,
         interval_minutes=minutes,
         summary_only=summary_only,
+        article_path=article_path,
     )
 
 

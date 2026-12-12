@@ -63,6 +63,11 @@ export const sources = pgTable(
     isCurated: boolean('is_curated').notNull().default(false),
     /** Keep only the feed's title and summary, never the article's full text. */
     summaryOnly: boolean('summary_only').notNull().default(false),
+    /**
+     * Set when feed_url is a plain sitemap (no RSS, no news sitemap): only URLs containing
+     * this path, e.g. "/haber/", are articles. Null for feeds and news sitemaps.
+     */
+    articlePath: text('article_path'),
     /** Fetched by the worker. Switched on the admin dashboard; off keeps old articles. */
     active: boolean('active').notNull().default(true),
     createdAt: createdAt(),

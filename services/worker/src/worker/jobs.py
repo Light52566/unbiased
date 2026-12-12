@@ -29,7 +29,7 @@ from worker.budget import (
 from worker.cluster import cluster_pending
 from worker.config import Settings, get_settings
 from worker.embed import MODEL_VERSION, BgeM3Embedder, Embedder, EmbedResult, embed_pending
-from worker.extract import Extractor, ExtractStatus, PageFetchError
+from worker.extract import Extractor, ExtractStatus, NoTitle, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.gemini_scorer import build_gemini_scorer
 from worker.llm_scorer import MemoryCache, ResponseCache, build_llm_scorer
@@ -69,6 +69,8 @@ MERGE_MINUTE = 31
 #: fifth attempt gives up on the page and keeps the feed's title and summary.
 EXTRACT_RETRY_DELAY = timedelta(minutes=10)
 MAX_EXTRACT_ATTEMPTS = 5
+#: `extract_pending`'s outcome for an item dropped because it has no title (`NoTitle`).
+UNTITLED = "untitled"
 
 
 async def ping(ctx: dict[str, Any]) -> str:
@@ -89,12 +91,13 @@ async def extract_pending(
     An item is marked extracted only once its article (or the one it duplicates) is
     stored, so items that fail are retried on the next run. A transient page failure
     (timeout, 5xx, 429) defers the item by `retry_delay`, doubling per attempt; the
-    last of `MAX_EXTRACT_ATTEMPTS` keeps the feed summary instead.
+    last of `MAX_EXTRACT_ATTEMPTS` keeps the feed summary instead. An item with no
+    title in the feed or on its page is marked extracted without an article.
     """
     pending = await store.pending_items(limit)
     gate = asyncio.Semaphore(concurrency)
 
-    async def extract(item: RawItem, source: Source) -> ExtractStatus | None:
+    async def extract(item: RawItem, source: Source) -> ExtractStatus | str | None:
         async with gate:
             retry = item.extract_attempts + 1 < MAX_EXTRACT_ATTEMPTS
             try:
@@ -103,6 +106,10 @@ async def extract_pending(
                 log.info("extracting %s deferred: %s", item.url, exc)
                 await store.defer_extract(item, retry_delay * 2**item.extract_attempts)
                 return None
+            except NoTitle as exc:
+                log.info("dropping %s: %s", item.url, exc)
+                await store.mark_extracted(item)
+                return UNTITLED
             await store.mark_extracted(item)
             return result.status
 
@@ -114,6 +121,7 @@ async def extract_pending(
         "new_articles": sum(r is ExtractStatus.NEW for r in results),
         "duplicate_articles": sum(r is ExtractStatus.DUPLICATE for r in results),
         "extract_deferred": sum(r is None for r in results),
+        "extract_untitled": sum(r == UNTITLED for r in results),
         "extract_failed": sum(isinstance(r, BaseException) for r in results),
     }
 

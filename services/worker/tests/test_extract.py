@@ -12,6 +12,7 @@ from worker.extract import (
     Extractor,
     ExtractStatus,
     MemoryArticleStore,
+    NoTitle,
     PageFetchError,
     build_article,
     canonical_url,
@@ -686,3 +687,52 @@ async def test_page_re_extracted_with_full_text_upgrades_the_article() -> None:
     assert again.article.content_hash == content_hash(again.article.text)
     assert list(store.by_url.values()) == [again.article]
     assert list(store.by_hash.values()) == [again.article]
+
+
+TR_PAGE = "https://haber.example.com.tr/politika/butce"
+
+
+async def test_untitled_item_takes_the_title_from_its_page() -> None:
+    # A plain-sitemap entry has no title (#589); the page supplies it before storing.
+    store = MemoryArticleStore()
+    extractor, _, _ = make_extractor(store)
+    anka = source("anka", "tr")
+    result = await extractor.extract_item(item(anka, TR_PAGE, title=""), anka)
+
+    assert result.status is ExtractStatus.NEW
+    assert result.article.title == "Meclis'te bütçe görüşmeleri başladı"
+    assert result.article.text is not None
+    assert result.article.language == "tr"
+
+
+async def test_feed_title_is_kept_over_the_page_title() -> None:
+    store = MemoryArticleStore()
+    extractor, _, _ = make_extractor(store)
+    tr = source("tr", "tr")
+    result = await extractor.extract_item(item(tr, TR_PAGE, title="Bütçe"), tr)
+
+    assert result.article.title == "Bütçe"
+
+
+@pytest.mark.parametrize(
+    ("url", "summary_only"),
+    [
+        # The page is gone: nothing to take a title from.
+        ("https://haber.example.com.tr/haber/silinmis", False),
+        # Summary-only sources never fetch pages, so there is no title either.
+        (TR_PAGE, True),
+    ],
+    ids=["page-404", "summary-only"],
+)
+async def test_untitled_item_without_a_page_title_is_not_stored(
+    url: str, summary_only: bool
+) -> None:
+    store = MemoryArticleStore()
+    extractor, requests, _ = make_extractor(store)
+    anka = source("anka", "tr", summary_only=summary_only)
+
+    with pytest.raises(NoTitle):
+        await extractor.extract_item(item(anka, url, title=""), anka)
+    assert store.by_url == {}
+    if summary_only:
+        assert requests == []

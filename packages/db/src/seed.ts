@@ -62,6 +62,7 @@ export function sourceRow(entry: SourceEntry): SourceRow {
     kind: entry.kind,
     priorRatings: entry.prior_ratings,
     summaryOnly: entry.summary_only,
+    articlePath: entry.article_path,
     isCurated: true,
   };
 }
@@ -207,6 +208,7 @@ async function upsert(tx: Tx, rows: SourceRow[]): Promise<void> {
         kind: sql`excluded.kind`,
         priorRatings: sql`excluded.prior_ratings`,
         summaryOnly: sql`excluded.summary_only`,
+        articlePath: sql`excluded.article_path`,
         isCurated: sql`excluded.is_curated`,
       },
     });

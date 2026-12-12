@@ -68,6 +68,15 @@ export const SourceEntrySchema = z.strictObject({
   /** Store only the feed's title and summary, never full text (publisher does not allow it). */
   summary_only: z.boolean().default(false),
   /**
+   * Set when feed_url is a plain sitemap (every page of the site, no titles): only URLs
+   * containing this path, e.g. "/haber/", are fetched as articles.
+   */
+  article_path: z
+    .string()
+    .regex(/^\/\S+$/, 'must be a path like "/haber/"')
+    .nullable()
+    .default(null),
+  /**
    * Homepages this outlet was listed under before (e.g. after a rebrand). The seed moves an
    * existing row for an old homepage to `homepage`, or merges it into the row already there.
    */
