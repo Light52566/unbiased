@@ -1,4 +1,4 @@
-import type { SavedFeed, UserSettings, UserSettingsInput } from '@unbiased/shared';
+import type { SavedFeed, UserSettings, UserSettingsPatch } from '@unbiased/shared';
 import { act, renderRouter, waitFor } from 'expo-router/testing-library';
 
 import { DEMO_AXES } from '@/api/demo';
@@ -7,7 +7,7 @@ import SettingsScreen from '@/app/settings';
 import { writeStoredAxes } from '@/axes/storage';
 import { getAxisPrefs, loadAxisPrefs, updateAxisPrefs } from '@/axes/useAxisPrefs';
 import { writeStoredFeeds } from '@/savedFeeds/storage';
-import { getSavedFeeds, loadSavedFeeds } from '@/savedFeeds/useSavedFeeds';
+import { getSavedFeeds, loadSavedFeeds, updateSavedFeeds } from '@/savedFeeds/useSavedFeeds';
 import { refreshSettings } from '@/settings/sync';
 import { readStored, writeStored } from '@/sources/storage';
 import { getSourcePrefs, loadSourcePrefs } from '@/sources/useSourcePrefs';
@@ -35,27 +35,47 @@ const respond = (body: unknown, status = 200) =>
 interface Call {
   method: string;
   path: string;
-  body: UserSettingsInput | undefined;
+  body: UserSettingsPatch | undefined;
   headers: Record<string, string>;
 }
 
+const KINDS = ['sources', 'axes', 'savedFeeds'] as const;
+let clock = 0;
+/** A fresh `updatedAt`, later than every one before it. */
+const stamp = () => new Date(Date.parse(AT) + ++clock * 1000).toISOString();
+
 /**
  * The API with an account holding `account`. Import writes only the kinds the account has
- * none of (as the server does), PATCH replaces the kinds given.
+ * none of (as the server does), PATCH replaces the kinds given, unless a kind named in
+ * `ifUpdatedAt` changed since: then it answers 409 `conflict` and writes nothing.
+ * `beforePatch` runs before each PATCH is handled, to play another device.
  */
-function mockApi(account: UserSettings) {
+function mockApi(account: UserSettings, beforePatch?: (account: UserSettings) => void) {
   const calls: Call[] = [];
   global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, 'http://test.invalid').pathname;
     const method = init?.method ?? 'GET';
-    const body = init?.body ? (JSON.parse(String(init.body)) as UserSettingsInput) : undefined;
+    const body = init?.body ? (JSON.parse(String(init.body)) as UserSettingsPatch) : undefined;
     calls.push({ method, path, body, headers: (init?.headers ?? {}) as Record<string, string> });
     if (path.endsWith('/me/settings/import') || path.endsWith('/me/settings')) {
-      for (const kind of ['sources', 'axes', 'savedFeeds'] as const) {
+      if (method === 'PATCH') {
+        beforePatch?.(account);
+        const stale = KINDS.some(
+          (kind) =>
+            body?.ifUpdatedAt?.[kind] !== undefined &&
+            body.ifUpdatedAt[kind] !== (account[kind]?.updatedAt ?? null),
+        );
+        if (stale) {
+          return respond({ error: 'conflict', message: 'changed', settings: account }, 409);
+        }
+      }
+      for (const kind of KINDS) {
         const data = body?.[kind];
         const replace = method === 'PATCH' || account[kind] === null;
         // The kinds have different document types; the cast keeps the mock short.
-        if (data && replace) (account as Record<string, unknown>)[kind] = { data, updatedAt: AT };
+        if (data && replace) {
+          (account as Record<string, unknown>)[kind] = { data, updatedAt: stamp() };
+        }
       }
       return respond(account);
     }
@@ -156,6 +176,73 @@ describe('settings sync', () => {
     await act(() => refreshSettings());
     await waitFor(() => expect(getSavedFeeds()).toEqual([FEED]));
     expect(getAxisPrefs().hidden).toEqual(['social']);
+  });
+
+  /** Signed in to an account holding one saved feed (FEED), read by this device. */
+  async function signInWithFeed(beforePatch?: (account: UserSettings) => void) {
+    const account: UserSettings = {
+      ...EMPTY,
+      savedFeeds: { data: { version: 1, feeds: [FEED] }, updatedAt: AT },
+    };
+    const calls = mockApi(account, beforePatch);
+    fakeAuth.signIn('okur@example.org');
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(getSavedFeeds()).toEqual([FEED]));
+    return { account, calls };
+  }
+
+  const GUNDEM: SavedFeed = { id: 'f2', name: 'Gündem', filter: {}, sort: 'newest' };
+  const SECIM: SavedFeed = { id: 'f3', name: 'Seçim 2028', filter: {}, sort: 'newest' };
+
+  it('sends ifUpdatedAt for the kinds it writes', async () => {
+    const { account, calls } = await signInWithFeed();
+    const axesAt = account.axes!.updatedAt;
+
+    await act(async () => updateSavedFeeds((feeds) => [...feeds, GUNDEM]));
+    await waitFor(() => expect(account.savedFeeds!.data.feeds).toEqual([FEED, GUNDEM]));
+    await act(async () => updateAxisPrefs(() => ({ hidden: ['social'] })));
+    await waitFor(() => expect(account.axes!.data.hidden).toEqual(['social']));
+
+    const patches = settingsCalls(calls).filter((c) => c.method === 'PATCH');
+    expect(patches.map((c) => c.body!.ifUpdatedAt)).toEqual([{ savedFeeds: AT }, { axes: axesAt }]);
+  });
+
+  it("on 409 refetches and redoes the change on top of the other device's", async () => {
+    // Another device saved "Seçim 2028" after this one last read the account.
+    const { account, calls } = await signInWithFeed();
+    account.savedFeeds = { data: { version: 1, feeds: [FEED, SECIM] }, updatedAt: stamp() };
+    const fresh = account.savedFeeds.updatedAt;
+
+    await act(async () => updateSavedFeeds((feeds) => [...feeds, GUNDEM]));
+    await waitFor(() => expect(account.savedFeeds!.data.feeds).toHaveLength(3));
+
+    // Neither change is lost: theirs is kept and ours is added to it, here and on the account.
+    expect(account.savedFeeds.data.feeds).toEqual([FEED, SECIM, GUNDEM]);
+    await waitFor(() => expect(getSavedFeeds()).toEqual([FEED, SECIM, GUNDEM]));
+    const sync = settingsCalls(calls).slice(1);
+    expect(sync.map((c) => c.method)).toEqual(['PATCH', 'GET', 'PATCH']);
+    expect(sync[0]!.body!.ifUpdatedAt).toEqual({ savedFeeds: AT });
+    expect(sync[2]!.body!.ifUpdatedAt).toEqual({ savedFeeds: fresh });
+  });
+
+  it('retries only once and never overwrites a change made on another device', async () => {
+    // The other device changes the list before every PATCH this one sends.
+    const { account, calls } = await signInWithFeed((other) => {
+      other.savedFeeds = { data: { version: 1, feeds: [SECIM] }, updatedAt: stamp() };
+    });
+
+    await act(async () => updateSavedFeeds((feeds) => [...feeds, GUNDEM]));
+    await waitFor(() =>
+      expect(settingsCalls(calls).filter((c) => c.method === 'PATCH')).toHaveLength(2),
+    );
+    await act(() => refreshSettings());
+
+    expect(
+      settingsCalls(calls)
+        .slice(1)
+        .map((c) => c.method),
+    ).toEqual(['PATCH', 'GET', 'PATCH', 'GET']);
+    expect(account.savedFeeds!.data.feeds).toEqual([SECIM]);
   });
 
   it('keeps signed-out readers on the device only', async () => {

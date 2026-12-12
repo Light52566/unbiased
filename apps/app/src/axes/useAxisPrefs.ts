@@ -53,7 +53,12 @@ export function updateAxisPrefs(change: (prefs: AxisPrefs) => AxisPrefs) {
   const prefs = change(before);
   set({ loaded: true, prefs });
   void writeStoredAxes(serializeAxisPrefs(prefs));
-  if (prefs !== before) pushSettings({ axes: axisDocument(prefs) });
+  if (prefs === before) return;
+  pushSettings({ axes: axisDocument(prefs) }, () => {
+    const again = change(state.prefs);
+    replaceAxisPrefs(again);
+    return { axes: axisDocument(again) };
+  });
 }
 
 /** The current choice, outside React. */

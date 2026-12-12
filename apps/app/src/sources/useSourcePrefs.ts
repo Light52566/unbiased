@@ -40,7 +40,12 @@ export function updateSourcePrefs(change: (prefs: SourcePrefs) => SourcePrefs) {
   const prefs = change(before);
   set({ loaded: true, prefs });
   void writeStored(serializePrefs(prefs));
-  if (prefs !== before) pushSettings({ sources: sourceDocument(prefs) });
+  if (prefs === before) return;
+  pushSettings({ sources: sourceDocument(prefs) }, () => {
+    const again = change(state.prefs);
+    replaceSourcePrefs(again);
+    return { sources: sourceDocument(again) };
+  });
 }
 
 /** The current choice, outside React. */

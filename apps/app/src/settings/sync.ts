@@ -2,7 +2,13 @@
 // (`/me/settings`) while signed in. The device files stay as an offline cache. Signing out
 // resets them to defaults, so the next reader on the device never inherits them; a reader who
 // never signs in keeps them on the device only.
-import type { UserSettings, UserSettingsInput } from '@unbiased/shared';
+import {
+  ApiError,
+  SETTINGS_KINDS,
+  type SettingsPrecondition,
+  type UserSettings,
+  type UserSettingsInput,
+} from '@unbiased/shared';
 
 import { DEFAULT_AXIS_PREFS } from '@/axes/prefs';
 import { getAxisPrefs, loadAxisPrefs, replaceAxisPrefs } from '@/axes/useAxisPrefs';
@@ -19,7 +25,7 @@ import {
   sourceDocument,
   sourcePrefsFrom,
 } from './documents';
-import { setSettingsPush } from './push';
+import { setSettingsPush, type RedoChange } from './push';
 import { readStoredOwner, writeStoredOwner } from './storage';
 
 /** Bumped on every start and stop, so an answer for an earlier session is dropped. */
@@ -57,11 +63,61 @@ export function localSettings(): UserSettingsInput {
   return Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
 }
 
-function write(input: UserSettingsInput) {
+/** The account's `updatedAt` per kind as last read (null: none saved), sent as `ifUpdatedAt`. */
+let versions: SettingsPrecondition = {};
+
+/** Take the account's copy of every kind it has, and remember which version that was. */
+function adoptAll(settings: UserSettings) {
+  adopt(settings);
+  for (const kind of SETTINGS_KINDS) versions[kind] = settings[kind]?.updatedAt ?? null;
+}
+
+interface Pending {
+  input: UserSettingsInput;
+  redo: RedoChange;
+}
+/** Changes queued behind the one being sent. */
+let queue: Pending[] = [];
+
+const isConflict = (error: unknown) =>
+  error instanceof ApiError && error.status === 409 && error.code === 'conflict';
+
+/** PATCH the kinds given, on the condition that nobody changed them since we last read them. */
+async function patch(input: UserSettingsInput, mine: number) {
+  const kinds = SETTINGS_KINDS.filter((kind) => input[kind] !== undefined);
+  if (kinds.length === 0) return;
+  const ifUpdatedAt = Object.fromEntries(kinds.map((kind) => [kind, versions[kind] ?? null]));
+  const settings = await accountApi.patchSettings({ ...input, ifUpdatedAt });
+  if (mine !== generation) return;
+  // Only the kinds written: the device has not adopted the others at these versions.
+  for (const kind of kinds) versions[kind] = settings[kind]?.updatedAt ?? null;
+}
+
+async function send(entry: Pending, mine: number) {
+  queue = queue.filter((other) => other !== entry);
+  if (mine !== generation) return;
+  try {
+    await patch(entry.input, mine);
+  } catch (error) {
+    if (!isConflict(error)) throw error;
+    // Another device changed this kind first. Take its copy and redo this change (and the
+    // ones still queued, which the adopt also replaced) on top, then try once more.
+    const settings = await accountApi.getSettings();
+    if (mine !== generation) return;
+    adoptAll(settings);
+    for (const pending of [entry, ...queue]) pending.input = pending.redo();
+    await patch(entry.input, mine);
+  }
+}
+
+function write(input: UserSettingsInput, redo: RedoChange) {
   sent += 1;
+  const mine = generation;
+  const entry: Pending = { input, redo };
+  queue.push(entry);
   // Sent in order, so the account ends on the last change. A failure leaves the device copy
   // newer; the next change of that kind sends it again.
-  writes = writes.then(() => accountApi.patchSettings(input)).catch(() => undefined);
+  writes = writes.then(() => send(entry, mine)).catch(() => undefined);
 }
 
 /**
@@ -75,6 +131,8 @@ export async function startSettingsSync(userId: string): Promise<void> {
   const mine = ++generation;
   live = false;
   setSettingsPush(null);
+  versions = {};
+  queue = [];
   const [owner] = await Promise.all([readStoredOwner(), loadLocal()]);
   if (mine !== generation) return;
   // Choices synced with another account (its sign-out was missed) are not this reader's.
@@ -89,7 +147,7 @@ export async function startSettingsSync(userId: string): Promise<void> {
     return;
   }
   if (mine !== generation) return;
-  adopt(settings);
+  adoptAll(settings);
   live = true;
   setSettingsPush(write);
 }
@@ -108,7 +166,7 @@ export async function refreshSettings(): Promise<void> {
   }
   // A change made meanwhile is newer than this answer; the next refresh catches up.
   if (mine !== generation || !live || sent !== before) return;
-  adopt(settings);
+  adoptAll(settings);
 }
 
 /** Sync ends (signed out, or another reader signed in): back to device only. */
