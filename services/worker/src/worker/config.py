@@ -1,6 +1,7 @@
 """Runtime settings, read from environment variables (see /.env.example)."""
 
 import os
+import re
 from datetime import time
 from functools import lru_cache
 from pathlib import Path
@@ -9,6 +10,18 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_SLOT = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+def parse_slot_times(spec: str) -> tuple[time, ...]:
+    """Sorted local times from "07:00,12:00" (HH:MM, no offset; the zone is separate).
+    Raises ValueError for anything else."""
+    parts = [p.strip() for p in spec.split(",") if p.strip()]
+    for part in parts:
+        if not _SLOT.fullmatch(part):
+            raise ValueError(f"budget slot {part!r} is not a local time like 07:00")
+    return tuple(sorted({time.fromisoformat(p) for p in parts}))
 
 
 class Settings(BaseSettings):
@@ -71,9 +84,7 @@ class Settings(BaseSettings):
     @field_validator("llm_budget_slots")
     @classmethod
     def _slots_are_times(cls, value: str) -> str:
-        for part in value.split(","):
-            if part.strip():
-                time.fromisoformat(part.strip())  # ValueError: not a time like 07:00
+        parse_slot_times(value)
         return value
 
     @field_validator("llm_budget_timezone")

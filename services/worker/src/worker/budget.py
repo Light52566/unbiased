@@ -41,7 +41,7 @@ from zoneinfo import ZoneInfo
 
 from psycopg_pool import AsyncConnectionPool
 
-from worker.config import Settings
+from worker.config import Settings, parse_slot_times
 
 log = logging.getLogger(__name__)
 
@@ -180,11 +180,8 @@ class BudgetSlots:
     @classmethod
     def parse(cls, spec: str, tz_name: str) -> "BudgetSlots | None":
         """Slots from "07:00,12:00"; None for an empty spec. Raises ValueError."""
-        parts = [p.strip() for p in spec.split(",") if p.strip()]
-        if not parts:
-            return None
-        times = sorted({time.fromisoformat(p) for p in parts})
-        return cls(tuple(times), ZoneInfo(tz_name))
+        times = parse_slot_times(spec)
+        return cls(times, ZoneInfo(tz_name)) if times else None
 
     def released(self, now: datetime) -> float:
         """Share of the day's budget open at `now`: slots passed today (local) / slots."""

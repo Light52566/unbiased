@@ -258,8 +258,11 @@ def test_slots_release_an_equal_part_at_each_local_time() -> None:
 
 
 def test_bad_slots_or_time_zone_are_refused() -> None:
-    with pytest.raises(ValidationError):
-        Settings(llm_budget_slots="7 am")
+    for bad in ("7 am", "07:00+03:00,12:00", "0700", "07:00:30", "24:00"):
+        with pytest.raises(ValidationError):
+            Settings(llm_budget_slots=bad)
+    with pytest.raises(ValueError):
+        BudgetSlots.parse("07:00Z", "Europe/Istanbul")  # callers that skip Settings
     with pytest.raises(ValidationError):
         Settings(llm_budget_timezone="Mars/Olympus")
 
