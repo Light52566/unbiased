@@ -1,0 +1,87 @@
+# Training the bias classifiers on Kaggle
+
+The cheap classifiers (#57 BERTurk for Turkish, #58 XLM-R for English and EU languages)
+learn from the scores the LLM judges have already written to the beta database. Training
+needs a GPU for under an hour, so it runs in a free Kaggle notebook (about 30 GPU hours a
+week). The trained model comes back to the beta PC and runs there on CPU.
+
+```
+beta PC (Postgres)  ── export_training_set.py ──▶  train.jsonl
+train.jsonl         ── private Kaggle dataset ──▶  notebook: train_classifier.py
+notebook output     ── download ──────────────▶  ~/unbiased-beta/models/clf-<name>/
+```
+
+## 1. Export the training set on the beta PC
+
+The script is not in the worker image, so pipe it in and copy the file out. In
+`~/unbiased-beta`, using a clone of the repo for the script:
+
+```bash
+docker compose exec -T worker python - --out /tmp/train.jsonl \
+  < <your clone>/services/worker/scripts/export_training_set.py
+docker compose cp worker:/tmp/train.jsonl ./train.jsonl
+```
+
+It logs how many articles each language has. Useful options:
+
+| Option | Meaning |
+|---|---|
+| `--languages tr` | keep only these languages |
+| `--min-confidence 0.5` | drop axis labels whose judges' summed confidence is lower |
+| `--exclude eval.jsonl …` | skip articles whose `id` is in a human evaluation set, so it stays unseen |
+
+Each line follows [eval-dataset.md](eval-dataset.md), with the article text as the
+scorers read it, the source id as `outlet` and an extra `weights` object (judges'
+summed confidence per axis). An axis no judge scored has no label: it is left out,
+not set to 0.
+
+A few thousand labelled articles per model is a reasonable start. Fewer than about a
+thousand for a language will train, but expect the test report to say it does not beat
+the baseline yet.
+
+## 2. Upload it as a private Kaggle dataset
+
+The file holds publisher text, so the dataset **must be private**.
+
+1. kaggle.com › Datasets › New Dataset. Upload `train.jsonl` and
+   `services/worker/training/train_classifier.py`, name it `unbiased-train`, keep
+   visibility **Private**, Create.
+2. To refresh it later: open the dataset › New Version, upload the new `train.jsonl`.
+
+## 3. Train in a notebook
+
+1. kaggle.com › Code › New Notebook.
+2. Right panel › Session options: Accelerator **GPU T4 x2** (or P100), Internet **On**.
+   Internet needs a phone-verified Kaggle account; it downloads the base model.
+3. Add Input › Your Datasets › `unbiased-train`.
+4. Run:
+
+```python
+!pip install -q onnx onnxruntime
+D = "/kaggle/input/unbiased-train"
+
+# Turkish (#57)
+!python {D}/train_classifier.py --data {D}/train.jsonl --languages tr \
+    --base dbmdz/bert-base-turkish-cased --name berturk --out /kaggle/working/clf-berturk
+
+# English and EU languages (#58)
+!python {D}/train_classifier.py --data {D}/train.jsonl --languages en de fr es it pl \
+    --base xlm-roberta-base --name xlmr --out /kaggle/working/clf-xlmr
+```
+
+Each run prints, for held-out outlets, MAE and Spearman per axis next to
+`baseline_mae` (always predicting the training mean). A model is only worth serving on
+an axis where its MAE is clearly below the baseline. The same numbers are saved in
+`model.json`.
+
+Defaults: 3 epochs, batch 16, learning rate 2e-5, 512 tokens, 20% of outlets held out.
+On a T4, 5,000 articles take roughly 20 to 30 minutes per model.
+
+5. Output panel › download `clf-berturk` and `clf-xlmr` (or Save Version › Output).
+
+## 4. Put the model on the beta PC
+
+Unzip each into `~/unbiased-beta/models/`, so you get
+`~/unbiased-beta/models/clf-xlmr/model.onnx`, `model.json` and the tokenizer files.
+Serving them in the worker is #647. Its `scorer_version` comes from the model files,
+so a retrained model is a new version and never overwrites old scores.
