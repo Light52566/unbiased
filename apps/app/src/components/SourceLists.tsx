@@ -1,6 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type HostInstance,
+} from 'react-native';
 
 import { FeedNameForm } from '@/components/FeedNameForm';
 import {
@@ -15,6 +23,19 @@ import {
   type SourcePrefs,
 } from '@/sources/prefs';
 import { useTheme } from '@/theme/useTheme';
+
+/** The control that gets focus after the delete prompt opens or closes. */
+type FocusTarget =
+  | { control: 'cancel' | 'delete'; id: string }
+  // The radio of whichever list is in use (after the prompt deleted a list).
+  | { control: 'active' };
+
+/** Moves keyboard focus (web) or screen-reader focus (iOS, Android) to `target`. */
+function moveFocus(target: HostInstance | null) {
+  if (!target) return;
+  if (Platform.OS === 'web') target.focus();
+  else AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
+}
 
 interface Props {
   prefs: SourcePrefs;
@@ -34,6 +55,16 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
   const [taken, setTaken] = useState<string>();
   // The id of the list waiting for the reader to confirm its deletion.
   const [confirming, setConfirming] = useState<string>();
+  const [focus, setFocus] = useState<FocusTarget>();
+  const focusRef = useRef<HostInstance>(null);
+  useEffect(() => {
+    if (focus) moveFocus(focusRef.current);
+  }, [focus]);
+  /** `focusRef` for the control `focus` points at, nothing for the others. */
+  const refFor = (control: FocusTarget['control'], id?: string) =>
+    focus?.control === control && (focus.control === 'active' || focus.id === id)
+      ? focusRef
+      : undefined;
   const lists = sourceLists(prefs);
   const active = activeListId(prefs);
   const defaultName = t('sourceLists.defaultName');
@@ -61,8 +92,9 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
     </Text>
   ) : null;
 
-  const button = (label: string, a11y: string, onPress: () => void) => (
+  const button = (label: string, a11y: string, onPress: () => void, ref?: Ref<HostInstance>) => (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={a11y}
       accessibilityState={{ disabled: !enabled }}
@@ -107,10 +139,17 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
           </Text>
           {button(t('sourceLists.delete'), t('sourceLists.confirmDeleteNamed', { name }), () => {
             setConfirming(undefined);
+            setFocus({ control: 'active' });
             onChange((p) => deleteList(p, list.id));
           })}
-          {button(t('sourceLists.cancel'), t('sourceLists.cancelDeleteNamed', { name }), () =>
-            setConfirming(undefined),
+          {button(
+            t('sourceLists.cancel'),
+            t('sourceLists.cancelDeleteNamed', { name }),
+            () => {
+              setConfirming(undefined);
+              setFocus({ control: 'delete', id: list.id });
+            },
+            refFor('cancel', list.id),
           )}
         </View>
       );
@@ -118,11 +157,15 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
     return (
       <View key={list.id} style={[styles.row, { gap: spacing.sm }]}>
         <Pressable
+          ref={selected ? refFor('active') : undefined}
           accessibilityRole="radio"
           accessibilityLabel={name}
           accessibilityState={{ checked: selected, disabled: !enabled }}
           disabled={!enabled}
-          onPress={() => onChange((p) => switchList(p, list.id))}
+          onPress={() => {
+            setConfirming(undefined);
+            onChange((p) => switchList(p, list.id));
+          }}
           style={styles.name}
         >
           <Text
@@ -139,10 +182,16 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
           edit(list.id),
         )}
         {lists.length > 1
-          ? button(t('sourceLists.delete'), t('sourceLists.deleteNamed', { name }), () => {
-              edit(undefined);
-              setConfirming(list.id);
-            })
+          ? button(
+              t('sourceLists.delete'),
+              t('sourceLists.deleteNamed', { name }),
+              () => {
+                edit(undefined);
+                setConfirming(list.id);
+                setFocus({ control: 'cancel', id: list.id });
+              },
+              refFor('delete', list.id),
+            )
           : null}
       </View>
     );
