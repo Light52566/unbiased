@@ -86,9 +86,10 @@ class Db:
         return None if row is None else row[0]
 
     async def event_of(self, key: str) -> str | None:
-        return await self.one(
+        value = await self.one(
             "SELECT event_id::text FROM event_articles WHERE article_id = %s", self.ids[key]
         )
+        return None if value is None else str(value)
 
     async def redirect(self, to_event: str) -> str:
         from_event = str(uuid.uuid4())
