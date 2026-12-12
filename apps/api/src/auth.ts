@@ -1,6 +1,7 @@
 import { expo } from '@better-auth/expo';
 import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from 'better-auth';
 import { magicLink } from 'better-auth/plugins';
+import type { AuthMethods } from '@unbiased/shared';
 import type { MiddlewareHandler } from 'hono';
 
 /**
@@ -79,14 +80,6 @@ export interface AuthSession {
 }
 
 /** Which sign-in methods are on, so the app shows only those (GET /auth/providers). */
-export interface AuthMethods {
-  emailLink: boolean;
-  apple: boolean;
-  google: boolean;
-}
-
-export const NO_AUTH_METHODS: AuthMethods = { emailLink: false, apple: false, google: false };
-
 export function authMethods(config: AuthConfig): AuthMethods {
   return { emailLink: !!config.magicLink, apple: !!config.apple, google: !!config.google };
 }

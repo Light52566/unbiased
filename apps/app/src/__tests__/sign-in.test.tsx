@@ -1,11 +1,12 @@
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
 import { DEMO_AXES } from '@/api/demo';
+import type { AuthMethods } from '@unbiased/shared';
+
 import RootLayout from '@/app/_layout';
 import AuthCallbackScreen from '@/app/auth-callback';
 import SettingsScreen from '@/app/settings';
 import SignInScreen from '@/app/sign-in';
-import type { AuthMethods } from '@/auth/methods';
 import { resolveAuthBaseUrl } from '@/auth/urls';
 import { resources } from '@/i18n';
 import { fakeAuth } from '@/test-utils/fakeAuth';
