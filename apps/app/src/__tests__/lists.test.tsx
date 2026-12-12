@@ -26,6 +26,7 @@ import { flushOutbox, pullLists } from '@/lists/sync';
 import { loadLists, syncLists, updateLists, useListSyncOnSignIn } from '@/lists/useLists';
 import { fakeAuth } from '@/test-utils/fakeAuth';
 import { makeArticle } from '@/test-utils/mockFeed';
+import { warmUpRender } from '@/test-utils/warmUp';
 
 // A Turkish reader saving a Turkish story: the lists must come out in Turkish.
 jest.mock('expo-localization', () => ({
@@ -50,6 +51,9 @@ const NOW = '2026-12-11T10:00:00.000Z';
 const SERVER_DEFAULT = '11111111-1111-4111-8111-111111111111';
 const SERVER_NEW = '22222222-2222-4222-8222-222222222222';
 const stored = async () => parseLists(await readStoredLists());
+
+// The first Saved-tab render in this file is slow on a cold CI cache; pay that before the tests.
+warmUpRender(<SavedScreen />);
 
 describe('lists on the device', () => {
   it('saves, annotates, unsaves, creates and renames, queueing each change', () => {
@@ -419,8 +423,7 @@ describe('pulling lists made on other devices', () => {
     // Signed out: nothing to pull.
     expect(calls).toEqual([]);
     await act(async () => fakeAuth.signIn('okur@example.com'));
-    // The pull renders the whole Saved tab; a loaded CI runner needs more than the defaults.
-    const web = await screen.findByTestId(`list-${SERVER_WEB}`, undefined, { timeout: 10_000 });
+    const web = await screen.findByTestId(`list-${SERVER_WEB}`);
     expect(within(web).getByText('Seçimler')).toBeTruthy();
     expect(within(web).getByText(other.title)).toBeTruthy();
     const saved = screen.getByTestId(`list-${DEFAULT_LIST_ID}`);
@@ -431,7 +434,7 @@ describe('pulling lists made on other devices', () => {
       `GET /lists/${SERVER_DEFAULT}`,
       `GET /lists/${SERVER_WEB}`,
     ]);
-  }, 20_000);
+  });
 
   it('keeps the device copy when the pull fails', async () => {
     const s = toggleSaved(emptyLists(), DEFAULT_LIST_ID, story, NOW);

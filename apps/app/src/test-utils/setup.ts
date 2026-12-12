@@ -1,12 +1,6 @@
 // Every test gets an empty, in-memory "device" for the saved source and axis choices, so tests
 // never touch expo-file-system and never see each other's choices.
-import { resetAxisPrefsMemory } from '@/axes/useAxisPrefs';
-import { resetListsMemory } from '@/lists/useLists';
-import { resetSavedFeedsMemory } from '@/savedFeeds/useSavedFeeds';
-import { resetDirtyMemory } from '@/settings/dirty';
-import { stopSettingsSync } from '@/settings/sync';
-import { resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
-import { fakeAuth } from '@/test-utils/fakeAuth';
+import { resetDevice } from '@/test-utils/device';
 
 jest.mock('@/sources/storage', () => {
   let stored: string | null = null;
@@ -82,19 +76,4 @@ jest.mock('@/lists/storage', () => {
   };
 });
 
-afterEach(() => {
-  stopSettingsSync();
-  fakeAuth.reset();
-  (jest.requireMock('@/lists/storage') as { clearStoredForTests(): void }).clearStoredForTests();
-  resetListsMemory();
-  (jest.requireMock('@/sources/storage') as { clearStoredForTests(): void }).clearStoredForTests();
-  (jest.requireMock('@/axes/storage') as { clearStoredForTests(): void }).clearStoredForTests();
-  (
-    jest.requireMock('@/savedFeeds/storage') as { clearStoredForTests(): void }
-  ).clearStoredForTests();
-  resetSourcePrefsMemory();
-  resetAxisPrefsMemory();
-  resetSavedFeedsMemory();
-  (jest.requireMock('@/settings/storage') as { clearStoredForTests(): void }).clearStoredForTests();
-  resetDirtyMemory();
-});
+afterEach(resetDevice);
