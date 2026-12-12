@@ -69,6 +69,15 @@ ignore_missing_imports = true
 module = ["sentence_transformers.*"]  # optional `embed` group; CI does not install it
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# training/ runs on a Kaggle GPU notebook; CI does not install its deps
+module = ["torch.*", "transformers.*", "onnxruntime.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["train_classifier"]
+disallow_subclassing_any = false
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
