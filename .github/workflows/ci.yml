@@ -54,6 +54,8 @@ jobs:
           [ -z "$bad" ] || { echo "::error::not executable (run git update-index --chmod=+x): $bad"; exit 1; }
       - name: Test the board script (scripts/board.sh)
         run: bash scripts/board.test.sh
+      - name: Test the deployed-build recorder (infra/prod/set-deploy-env.sh)
+        run: bash infra/prod/set-deploy-env.test.sh
       - name: Validate YAML/JSON config files
         run: |
           python3 - <<'PY'

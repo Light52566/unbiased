@@ -149,8 +149,10 @@ jobs:
           docker compose pull
           if [ "$RUN_MIGRATIONS" = true ]; then docker compose --profile migrate run --rm migrate; fi
           docker compose up -d --remove-orphans   # COMPOSE_PROFILES in .env adds the tunnel
-          # Record what is running, so a plain `docker compose up -d` later keeps this build.
-          printf 'IMAGE_OWNER=%s\nIMAGE_TAG=%s\n' "$IMAGE_OWNER" "$IMAGE_TAG" > .deploy.env
+          # Record what is running in a managed block of .env (Compose reads .env for
+          # ${IMAGE_TAG}), so a plain `docker compose up -d` later keeps this build (#582).
+          bash "$GITHUB_WORKSPACE/infra/prod/set-deploy-env.sh" "$STACK_DIR" "$IMAGE_OWNER" "$IMAGE_TAG"
+          rm -f .deploy.env   # replaced by the block above
           docker image prune -f
       - name: Health check (local)
         run: |
