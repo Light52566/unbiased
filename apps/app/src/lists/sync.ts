@@ -1,7 +1,14 @@
 import { ListDetailSchema, ListSchema, type ListDetail } from '@unbiased/shared';
 import { z } from 'zod';
 
-import { DEFAULT_LIST_ID, enqueue, mergeRemote, type ListsState, type Op } from './model';
+import {
+  DEFAULT_LIST_ID,
+  enqueue,
+  mergeRemote,
+  type ListsState,
+  type LocalList,
+  type Op,
+} from './model';
 
 export interface SyncDeps {
   baseUrl: string;
@@ -45,7 +52,15 @@ export async function flushOutbox(deps: SyncDeps): Promise<void> {
       outcome = 'stop'; // Offline or the request failed: keep it for the next try.
     }
     if (outcome === 'stop') return;
-    deps.update((state) => ({ ...state, outbox: state.outbox.filter((o) => o !== op) }));
+    deps.update((state) => ({
+      ...state,
+      // A refused change leaves the device copy unlike the server's: fetch it on the next pull.
+      lists:
+        outcome === 'drop'
+          ? state.lists.map((l) => (l.id === op.listId ? { ...l, pulledAt: undefined } : l))
+          : state.lists,
+      outbox: state.outbox.filter((o) => o !== op),
+    }));
   }
 }
 
@@ -54,7 +69,8 @@ export async function flushOutbox(deps: SyncDeps): Promise<void> {
  * copy, so lists made on another device show here. Changes still queued are kept (see
  * `mergeRemote`). If the list of lists can't be fetched (signed out, offline), the device's
  * copy stays as it was; a list whose items can't be fetched keeps its device copy while the
- * others are merged, and is tried again on the next pull.
+ * others are merged, and is tried again on the next pull. A list whose `updatedAt` is the
+ * one seen on the last pull hasn't changed, so its items aren't fetched again.
  */
 export async function pullLists(deps: SyncDeps): Promise<void> {
   const call = caller(deps);
@@ -62,8 +78,13 @@ export async function pullLists(deps: SyncDeps): Promise<void> {
     const res = await call('GET', '/lists');
     if (!res.ok) return;
     const { lists } = ListPageSchema.parse(await res.json());
+    const local = deps.getState().lists;
     const details = await Promise.all(
       lists.map(async (list): Promise<ListDetail | null> => {
+        // Unchanged since the last pull: the device copy is up to date.
+        if (local.some((l) => l.serverId === list.id && l.pulledAt === list.updatedAt)) {
+          return null;
+        }
         if (list.itemCount === 0) return { ...list, items: [] };
         try {
           const detail = await call('GET', `/lists/${list.id}`);
@@ -76,8 +97,15 @@ export async function pullLists(deps: SyncDeps): Promise<void> {
     );
     const fetched = details.filter((d): d is ListDetail => d !== null);
     const unfetched = new Set(lists.filter((_, i) => details[i] === null).map((l) => l.id));
+    // Kept device copies go in the server's order too; lists not yet sent stay last.
+    const order = new Map(lists.map((l, i) => [l.id, i]));
+    const rank = (l: LocalList) =>
+      l.id === DEFAULT_LIST_ID ? -1 : (order.get(l.serverId ?? '') ?? lists.length);
     // Merged against the state at this moment, so edits made during the fetch are kept.
-    deps.update((state) => mergeRemote(state, fetched, unfetched));
+    deps.update((state) => {
+      const merged = mergeRemote(state, fetched, unfetched);
+      return { ...merged, lists: [...merged.lists].sort((a, b) => rank(a) - rank(b)) };
+    });
   } catch {
     // Try again on the next start, sign-in, reconnect or foreground.
   }

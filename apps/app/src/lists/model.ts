@@ -38,6 +38,8 @@ const LocalListSchema = z.object({
   /** Null for the default list until it is renamed: the app shows a localized name. */
   name: z.string().nullable(),
   items: z.array(ItemSchema),
+  /** The API's `updatedAt` for this list when it was last pulled; unchanged means no refetch. */
+  pulledAt: z.string().optional(),
 });
 export type LocalList = z.infer<typeof LocalListSchema>;
 
@@ -201,7 +203,9 @@ const fromRemoteItem = (item: ListItem): LocalItem => ({
  * name, and a pending save, note or removal keeps the local item (or its absence). Lists
  * never sent stay; lists deleted on another device go, with their queued changes. Lists
  * deleted here whose delete is still queued stay gone. Lists in `unfetched` (server ids the
- * API listed but whose items couldn't be loaded) keep their device copy as it is.
+ * API listed but whose items couldn't be loaded, or that haven't changed since the last pull)
+ * keep their device copy as it is. Each merged list remembers the server's `updatedAt` in
+ * `pulledAt`.
  */
 export function mergeRemote(
   state: ListsState,
@@ -238,7 +242,13 @@ export function mergeRemote(
         (a, b) => Date.parse(b.addedAt) - Date.parse(a.addedAt),
       );
 
-      return { id, serverId: r.id, name: nameQueued && local ? local.name : remoteName, items };
+      return {
+        id,
+        serverId: r.id,
+        name: nameQueued && local ? local.name : remoteName,
+        items,
+        pulledAt: r.updatedAt,
+      };
     });
 
   const ids = new Set(merged.map((l) => l.id));
