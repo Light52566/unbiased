@@ -285,8 +285,9 @@
     "balanceEdges": "Daha çok iki uçtan",
     "balanceCustom": "Özel karışım",
     "balancedChip": "Dengeli: {{target}}",
-    "axisTargetsKept_one": "{{count}} eksen kendi hedefini koruyor. Kayıtlı akışlardan değiştirebilirsiniz.",
-    "axisTargetsKept_other": "{{count}} eksen kendi hedefini koruyor. Kayıtlı akışlardan değiştirebilirsiniz."
+    "axisTargetsKept_one": "{{count}} eksen kendi hedefini koruyor. Eksen başına denge bölümünden değiştirebilirsiniz.",
+    "axisTargetsKept_other": "{{count}} eksen kendi hedefini koruyor. Eksen başına denge bölümünden değiştirebilirsiniz.",
+    "axisBalance": "Eksen başına denge"
   },
   "savedFeeds": {
     "title": "Kayıtlı akışlar",
