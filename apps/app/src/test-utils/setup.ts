@@ -46,6 +46,19 @@ jest.mock('@/savedFeeds/storage', () => {
   };
 });
 
+jest.mock('@/settings/storage', () => {
+  let stored: string | null = null;
+  return {
+    readStoredOwner: jest.fn(async () => stored),
+    writeStoredOwner: jest.fn(async (userId: string | null) => {
+      stored = userId;
+    }),
+    clearStoredForTests: () => {
+      stored = null;
+    },
+  };
+});
+
 // Accounts: an in-memory session instead of Better Auth, secure store and the network.
 jest.mock('@/auth/client', () => jest.requireActual('@/test-utils/fakeAuth').fakeAuthModule);
 
@@ -67,6 +80,7 @@ afterEach(() => {
   fakeAuth.reset();
   (jest.requireMock('@/lists/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   resetListsMemory();
+  (jest.requireMock('@/settings/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (jest.requireMock('@/sources/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (jest.requireMock('@/axes/storage') as { clearStoredForTests(): void }).clearStoredForTests();
   (
