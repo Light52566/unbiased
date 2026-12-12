@@ -1,10 +1,13 @@
 // Keeps the reader's sources, region, axes and saved feeds in step with their account
-// (`/me/settings`) while signed in. The device files stay as an offline cache; signed out,
-// nothing here runs and the choices stay on the device only.
+// (`/me/settings`) while signed in. The device files stay as an offline cache. Signing out
+// resets them to defaults, so the next reader on the device never inherits them; a reader who
+// never signs in keeps them on the device only.
 import type { UserSettings, UserSettingsInput } from '@unbiased/shared';
 
+import { DEFAULT_AXIS_PREFS } from '@/axes/prefs';
 import { getAxisPrefs, loadAxisPrefs, replaceAxisPrefs } from '@/axes/useAxisPrefs';
 import { getSavedFeeds, loadSavedFeeds, replaceSavedFeeds } from '@/savedFeeds/useSavedFeeds';
+import { DEFAULT_PREFS } from '@/sources/prefs';
 import { getSourcePrefs, loadSourcePrefs, replaceSourcePrefs } from '@/sources/useSourcePrefs';
 
 import { accountApi } from './api';
@@ -17,6 +20,7 @@ import {
   sourcePrefsFrom,
 } from './documents';
 import { setSettingsPush } from './push';
+import { readStoredOwner, writeStoredOwner } from './storage';
 
 /** Bumped on every start and stop, so an answer for an earlier session is dropped. */
 let generation = 0;
@@ -32,6 +36,15 @@ function adopt(settings: UserSettings) {
   if (settings.sources) replaceSourcePrefs(sourcePrefsFrom(settings.sources.data));
   if (settings.axes) replaceAxisPrefs(axisPrefsFrom(settings.axes.data));
   if (settings.savedFeeds) replaceSavedFeeds(savedFeedsFrom(settings.savedFeeds.data));
+}
+
+const loadLocal = () => Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds()]);
+
+/** Back to the defaults a new install has, on the device too. Nothing is sent. */
+function resetLocal() {
+  replaceSourcePrefs(DEFAULT_PREFS);
+  replaceAxisPrefs(DEFAULT_AXIS_PREFS);
+  replaceSavedFeeds([]);
 }
 
 /** This device's choices as an upload. A v1 source list not yet converted is left out. */
@@ -58,11 +71,15 @@ function write(input: UserSettingsInput) {
  * this, each change is written through. Call once the device copy has loaded and a v1
  * source list has been converted, so it is not left out of the upload.
  */
-export async function startSettingsSync(): Promise<void> {
+export async function startSettingsSync(userId: string): Promise<void> {
   const mine = ++generation;
   live = false;
   setSettingsPush(null);
-  await Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds()]);
+  const [owner] = await Promise.all([readStoredOwner(), loadLocal()]);
+  if (mine !== generation) return;
+  // Choices synced with another account (its sign-out was missed) are not this reader's.
+  if (owner !== null && owner !== userId) resetLocal();
+  await writeStoredOwner(userId);
   if (mine !== generation) return;
   let settings: UserSettings;
   try {
@@ -94,9 +111,23 @@ export async function refreshSettings(): Promise<void> {
   adopt(settings);
 }
 
-/** Signed out: back to device only. The local copy stays as it is. */
+/** Sync ends (signed out, or another reader signed in): back to device only. */
 export function stopSettingsSync() {
   generation += 1;
   live = false;
   setSettingsPush(null);
+}
+
+/**
+ * Signed out: if the device's choices were synced with an account, reset them to defaults
+ * so the next reader neither sees them nor uploads them to their own account. Choices made
+ * by a reader who never signed in are kept.
+ */
+export async function forgetAccountSettings(): Promise<void> {
+  const mine = generation;
+  const [owner] = await Promise.all([readStoredOwner(), loadLocal()]);
+  // A sign-in started meanwhile does its own check.
+  if (owner === null || mine !== generation) return;
+  resetLocal();
+  await writeStoredOwner(null);
 }

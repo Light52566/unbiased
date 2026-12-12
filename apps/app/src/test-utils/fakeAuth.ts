@@ -31,10 +31,10 @@ export const fakeAuth = {
   signOut: jest.fn(defaults.signOut),
   storeSessionCookie: jest.fn(defaults.storeSessionCookie),
   /** Signs a reader in, as a finished sign-in would. */
-  signIn(email: string) {
+  signIn(email: string, userId = 'u1') {
     setSession({
-      user: { id: 'u1', email, name: '' },
-      session: { id: 's1', userId: 'u1', expiresAt: new Date(Date.now() + 86_400_000) },
+      user: { id: userId, email, name: '' },
+      session: { id: 's1', userId, expiresAt: new Date(Date.now() + 86_400_000) },
     });
   },
   reset() {

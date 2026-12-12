@@ -6,29 +6,40 @@ import { authClient } from '@/auth/client';
 import { useSourcePrefs } from '@/sources/useSourcePrefs';
 import { useDefaultSources } from '@/sources/useSources';
 
-import { refreshSettings, startSettingsSync, stopSettingsSync } from './sync';
+import {
+  forgetAccountSettings,
+  refreshSettings,
+  startSettingsSync,
+  stopSettingsSync,
+} from './sync';
 
 /**
  * Syncs settings with the account while a reader is signed in (see sync.ts). Renders
- * nothing; signed out (or in demo mode) it does nothing at all.
+ * nothing. Signed out, it resets choices left by an account and otherwise does nothing;
+ * in demo mode it does nothing at all.
  */
 export function SettingsSync() {
   const session = authClient.useSession();
   const userId = session.data?.user.id;
+  // Only a settled answer with no session counts: not while loading or after a failed check.
+  const signedOut = !session.isPending && !session.error && !session.data;
+  useEffect(() => {
+    if (signedOut && !demoMode) void forgetAccountSettings();
+  }, [signedOut]);
+
   if (!userId || demoMode) return null;
-  return <AccountSync key={userId} />;
+  return <AccountSync key={userId} userId={userId} />;
 }
 
-function AccountSync() {
+function AccountSync({ userId }: { userId: string }) {
   const { loaded, prefs } = useSourcePrefs();
   const legacy = prefs.legacySelectedIds !== undefined;
   const ready = loaded && !legacy;
-
   useEffect(() => {
     if (!ready) return;
-    void startSettingsSync();
+    void startSettingsSync(userId);
     return stopSettingsSync;
-  }, [ready]);
+  }, [ready, userId]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (status) => {
