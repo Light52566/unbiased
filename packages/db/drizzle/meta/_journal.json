@@ -148,6 +148,13 @@
       "when": 1797027464212,
       "tag": "0020_lists_share_token",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797065589179,
+      "tag": "0021_raw_items_categories",
+      "breakpoints": true
     }
   ]
 }

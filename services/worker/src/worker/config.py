@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     event_merge_threshold: float = Field(default=0.70, gt=0, le=1)
     #: Named entities two open events must share for the nightly merge to join them.
     event_merge_min_shared_entities: int = Field(default=2, ge=1)
+    #: Comma-separated topics (from data/topics/topics.yaml) whose stories the extract
+    #: step drops before they are stored or scored (#605). Empty = keep everything.
+    skip_topics: str = "sports,magazine,horoscope"
 
     @field_validator("llm_daily_budget_usd", "gemini_api_key", mode="before")
     @classmethod

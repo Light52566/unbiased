@@ -47,6 +47,7 @@ from worker.store import (
     PostgresMergeStore,
     PostgresScoreStore,
 )
+from worker.topics import TopicFilter, load_topics, parse_skip_topics, topics_file
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +84,7 @@ async def extract_pending(
     limit: int = EXTRACT_BATCH,
     concurrency: int = 8,
     retry_delay: timedelta = EXTRACT_RETRY_DELAY,
+    topics: TopicFilter | None = None,
 ) -> dict[str, int]:
     """Turn raw items that have not been extracted yet into articles.
 
@@ -90,11 +92,19 @@ async def extract_pending(
     stored, so items that fail are retried on the next run. A transient page failure
     (timeout, 5xx, 429) defers the item by `retry_delay`, doubling per attempt; the
     last of `MAX_EXTRACT_ATTEMPTS` keeps the feed summary instead.
+
+    An item whose URL path or feed categories match a skipped topic (`topics`) is
+    marked extracted without fetching its page or storing an article.
     """
     pending = await store.pending_items(limit)
     gate = asyncio.Semaphore(concurrency)
 
     async def extract(item: RawItem, source: Source) -> ExtractStatus | None:
+        topic = topics.match(item.url, item.categories) if topics else None
+        if topic:
+            log.info("dropping %s: off-topic (%s)", item.url, topic)
+            await store.mark_extracted(item)
+            return ExtractStatus.OFF_TOPIC
         async with gate:
             retry = item.extract_attempts + 1 < MAX_EXTRACT_ATTEMPTS
             try:
@@ -113,6 +123,7 @@ async def extract_pending(
     return {
         "new_articles": sum(r is ExtractStatus.NEW for r in results),
         "duplicate_articles": sum(r is ExtractStatus.DUPLICATE for r in results),
+        "extract_off_topic": sum(r is ExtractStatus.OFF_TOPIC for r in results),
         "extract_deferred": sum(r is None for r in results),
         "extract_failed": sum(isinstance(r, BaseException) for r in results),
     }
@@ -125,7 +136,10 @@ async def fetch_feeds(ctx: dict[str, Any]) -> dict[str, int]:
     results = await fetcher.fetch_due(sources)
     ok = (FetchStatus.OK, FetchStatus.NOT_MODIFIED)
     extracted = await extract_pending(
-        fetcher.store, ctx["extractor"], concurrency=fetcher.max_concurrency
+        fetcher.store,
+        ctx["extractor"],
+        concurrency=fetcher.max_concurrency,
+        topics=ctx.get("topics"),
     )
     return {
         "fetched": len(results),
@@ -253,6 +267,10 @@ async def startup(ctx: dict[str, Any]) -> None:
     page_client = guarded_client()
     ctx["page_http"] = page_client
     ctx["extractor"] = Extractor(page_client, PostgresArticleStore(pool), allowed=fetcher.allowed)
+    # Off-topic stories (SKIP_TOPICS) are dropped before any page fetch or LLM call.
+    ctx["topics"] = TopicFilter.build(
+        load_topics(topics_file()), parse_skip_topics(settings.skip_topics)
+    )
     # One embedder for the life of the worker keeps the model in memory between runs.
     ctx["embedder"] = None
     if importlib.util.find_spec("sentence_transformers"):

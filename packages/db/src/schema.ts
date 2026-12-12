@@ -127,6 +127,11 @@ export const rawItems = pgTable(
     extractAttempts: integer('extract_attempts').notNull().default(0),
     /** Earliest time the next extract attempt may run; null when it may run now. */
     nextExtractAt: timestamp('next_extract_at', { withTimezone: true }),
+    /** The feed's categories for this item; the worker's off-topic filter reads them. */
+    categories: text('categories')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
   },
   (t) => [
     uniqueIndex('raw_items_source_guid_key').on(t.sourceId, t.guid),

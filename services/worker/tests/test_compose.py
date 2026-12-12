@@ -57,6 +57,8 @@ def test_worker_image_carries_rubrics_and_anchors() -> None:
     assert "COPY docs/rubrics /app/rubrics" in dockerfile
     assert "COPY data/anchors /app/anchors" in dockerfile
     assert "RUBRICS_DIR=/app/rubrics" in dockerfile and "ANCHORS_DIR=/app/anchors" in dockerfile
+    # The off-topic filter's terms (#605).
+    assert "COPY data/topics /app/topics" in dockerfile and "TOPICS_DIR=/app/topics" in dockerfile
     for svc in ("worker", "jobs"):
         build = services(COMPOSE_FILES[1])[svc]["build"]
         assert build == {"context": "..", "dockerfile": "services/worker/Dockerfile"}

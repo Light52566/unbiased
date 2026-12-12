@@ -31,6 +31,7 @@ from worker.fetch import (
 )
 from worker.jobs import MAX_EXTRACT_ATTEMPTS, extract_pending, fetch_feeds
 from worker.store import PostgresArticleStore, PostgresFetchStore
+from worker.topics import TopicFilter, load_topics, topics_file
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FEEDS = FIXTURES / "feeds"
@@ -325,6 +326,7 @@ async def test_fetch_job_fetches_only_due_sources(backend: Backend) -> None:
         "new_items": 4,
         "new_articles": 4,
         "duplicate_articles": 0,
+        "extract_off_topic": 0,
         "extract_deferred": 0,
         "extract_failed": 0,
     }
@@ -599,6 +601,43 @@ async def test_last_attempt_keeps_the_summary(backend: Backend) -> None:
     assert [r["extract_deferred"] for r in runs] == [1] * (MAX_EXTRACT_ATTEMPTS - 1) + [0]
     assert runs[-1]["new_articles"] == 1
     assert await backend.stored_texts() == [None]
+    assert await backend.store.pending_items(10) == []
+
+
+async def test_categories_round_trip(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    raw = replace(item(source, "1"), categories=("Spor", "Futbol, Süper Lig"))
+    await backend.store.add_items([raw, item(source, "2")])
+
+    pending = dict((i.guid, i) for i, _ in await backend.store.pending_items(10))
+
+    assert pending["1"].categories == ("Spor", "Futbol, Süper Lig")
+    assert pending["2"].categories == ()
+
+
+async def test_off_topic_items_are_dropped_without_a_page_fetch(backend: Backend) -> None:
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    sports = replace(item(source, "spor/derbi"), guid="1")
+    gossip = replace(item(source, "haber/unlu-cift"), guid="2", categories=("Magazin",))
+    politics = replace(item(source, "siyaset/eski-sporcu-aday"), guid="3")
+    await backend.store.add_items([sports, gossip, politics])
+    requested: list[str] = []
+    serve = flaky_tr_page([])
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        response: httpx.Response = serve(request)
+        return response
+
+    ctx, _ = job_context(backend, handle)
+    topics = TopicFilter.build(load_topics(topics_file()), ["sports", "magazine", "horoscope"])
+
+    summary = await extract_pending(backend.store, ctx["extractor"], topics=topics)
+
+    assert (summary["extract_off_topic"], summary["new_articles"]) == (2, 1)
+    assert len(await backend.stored_texts()) == 1
+    assert [p for p in requested if p != "/robots.txt"] == ["/siyaset/eski-sporcu-aday"]
+    # Dropped items are done: not offered again.
     assert await backend.store.pending_items(10) == []
 
 
