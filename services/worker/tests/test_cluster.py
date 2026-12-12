@@ -274,8 +274,8 @@ async def test_events_older_than_the_window_are_never_attached_to(backend: Backe
     await backend.add("tr_rates", T0 + CLUSTER_WINDOW)
     await backend.add("de_rates", T0 + CLUSTER_WINDOW * 2 + timedelta(seconds=1))
     assert await run(backend) == ClusterResult(attached=1, opened=2)
-    # tr_rates came exactly 10 days after en_rates and joined; de_rates came just over
-    # 10 days after that event was last seen, so it opened its own.
+    # tr_rates came exactly 7 days after en_rates and joined; de_rates came just over
+    # 7 days after that event was last seen, so it opened its own.
     events = await backend.snapshot()
     assert {e.members for e in events} == {
         frozenset({"de_rates"}),

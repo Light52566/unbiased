@@ -3,8 +3,9 @@
 Each newly embedded article joins the nearest open event when the cosine similarity of
 its vector to the event centroid reaches the threshold (CLUSTER_SIMILARITY_THRESHOLD),
 else it opens a new event. An event is open to an article published at most
-`CLUSTER_WINDOW` (10 days) after the event was last seen (or before it was first seen),
-so an event that has gone quiet is never extended by later coverage. The centroid is the
+`CLUSTER_WINDOW` (7 days) after the event was last seen (or before it was first seen),
+so an event that has gone quiet is never extended by later coverage; the nightly prune
+(`worker.prune`) then deletes it. The centroid is the
 running mean of the member vectors; only vectors from the same embedding model are compared.
 
 Articles are handled one at a time, oldest first, so an event opened earlier in a batch
@@ -19,7 +20,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 #: How long after an event was last seen it still takes new articles.
-CLUSTER_WINDOW = timedelta(days=10)
+CLUSTER_WINDOW = timedelta(days=7)
 
 
 @dataclass(frozen=True)

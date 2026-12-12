@@ -2,7 +2,7 @@
 
 Run with: `uv run arq worker.jobs.WorkerSettings`.
 Pipeline: fetch_feeds -> embed_articles -> score_articles, cluster_articles;
-merge_open_events nightly.
+merge_open_events, then delete_quiet_events, nightly.
 """
 
 import asyncio
@@ -37,6 +37,7 @@ from worker.llm_scorer import MemoryCache, ResponseCache, build_llm_scorer
 from worker.merge import merge_events
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
+from worker.prune import prune_quiet_events
 from worker.response_cache import RedisCache, RedisLike
 from worker.score_step import SCORE_WINDOW, score_pending
 from worker.scoring import DummyScorer, ScorerRegistry
@@ -46,6 +47,7 @@ from worker.store import (
     PostgresEmbedStore,
     PostgresFetchStore,
     PostgresMergeStore,
+    PostgresPruneStore,
     PostgresScoreStore,
 )
 from worker.topics import TopicFilter, load_topics, parse_skip_topics, topics_file
@@ -67,6 +69,8 @@ CLUSTER_BATCH = 500
 #: The nightly event merge runs at 03:31 UTC (minute 1 avoids the 5-minute jobs' slots).
 MERGE_HOUR_UTC = 3
 MERGE_MINUTE = 31
+#: Quiet events are deleted nightly at 03:36 UTC, after the merge.
+PRUNE_MINUTE = 36
 #: A page that fails transiently is retried after 10, 20, 40 and 80 minutes; the
 #: fifth attempt gives up on the page and keeps the feed's title and summary.
 EXTRACT_RETRY_DELAY = timedelta(minutes=10)
@@ -216,6 +220,13 @@ async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:
     return asdict(result)
 
 
+async def delete_quiet_events(ctx: dict[str, Any]) -> dict[str, int]:
+    """Nightly cron job: delete events last seen more than CLUSTER_WINDOW ago, with their
+    `event_articles` rows and the redirects into them; articles stay (`worker.prune`)."""
+    deleted = await prune_quiet_events(PostgresPruneStore(ctx["pool"]), now=datetime.now(UTC))
+    return {"deleted": deleted}
+
+
 def build_scorers(
     settings: Settings, ledger: SpendLedger | None = None, redis: RedisLike | None = None
 ) -> ScorerRegistry:
@@ -339,6 +350,12 @@ class WorkerSettings:
             hour={MERGE_HOUR_UTC},
             minute={MERGE_MINUTE},
             timeout=timedelta(minutes=30),
+        ),
+        cron(
+            delete_quiet_events,
+            hour={MERGE_HOUR_UTC},
+            minute={PRUNE_MINUTE},
+            timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
         ),
     ]
     on_startup = startup

@@ -49,7 +49,7 @@ Cluster step (`worker.cluster`): the `cluster_articles` cron job takes up to `CL
 embedded articles that are in no event, oldest first. It puts each one in the open event whose
 centroid is nearest by cosine similarity, if that similarity is at least
 `CLUSTER_SIMILARITY_THRESHOLD` (default 0.70); otherwise the article opens a new event. An event
-is open to articles published up to `CLUSTER_WINDOW` (10 days) after it was last seen. The job
+is open to articles published up to `CLUSTER_WINDOW` (7 days) after it was last seen. The job
 keeps `events.centroid` (the mean member vector, compared only within one `embedding_model`),
 `article_count`, `first_seen_at` and `last_seen_at` up to date, and stores
 `event_articles.similarity`. An article belongs to at most one event (a unique index), so
@@ -63,6 +63,12 @@ merges two open events of the same embedding model when their centroids reach
 capitalised words that do not start a sentence, accent-folded and cut to 4-character stems so
 that Türkiye/Turkey/Türk and İzmir/Izmir match. The event with more articles is kept and
 takes the other's articles; its centroid becomes the article-weighted mean.
+
+Event prune (`worker.prune`): the `delete_quiet_events` cron job runs nightly at 03:36 UTC,
+after the merge. It deletes events last seen more than `CLUSTER_WINDOW` (7 days) ago, with
+their `event_articles` rows and the redirects of events merged into them (so GET /events/{id}
+answers 404). Articles and scores stay; a freed article can join a new event. The job summary
+is `{"deleted": n}`.
 
 Clustering quality: `uv run python -m worker.event_eval` prints the adjusted mutual information
 (AMI) of the cluster step, and of the cluster step plus the merge, on the labelled sample

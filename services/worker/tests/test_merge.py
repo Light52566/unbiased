@@ -316,7 +316,7 @@ async def test_only_open_events_of_the_same_model_are_merged(backend: Backend) -
     )
     await backend.add("tr_metro", 2 + CLUSTER_WINDOW.total_seconds() / 3600 + 1)
     await cluster(backend)
-    # The metro events are 10 days apart, so the first is closed by the time of the
+    # The metro events are 7 days apart, so the first is closed by the time of the
     # merge; the quake events use different models.
     now = 2 + CLUSTER_WINDOW.total_seconds() / 3600 + 2
     assert await merge(backend, hours=now) == MergeResult(events=1, merged=0)
