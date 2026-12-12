@@ -33,7 +33,7 @@ import {
   sourceDocument,
   sourcePrefsFrom,
 } from './documents';
-import { setSettingsPush, type RedoChange } from './push';
+import { definedKinds, setSettingsPush, type RedoChange } from './push';
 import { readStoredOwner, writeStoredOwner } from './storage';
 
 /** Bumped on every start and stop, so an answer for an earlier session is dropped. */
@@ -83,12 +83,11 @@ function resetLocal() {
 
 /** This device's choices as an upload. A v1 source list not yet converted is left out. */
 export function localSettings(): UserSettingsInput {
-  const input: UserSettingsInput = {
+  return definedKinds({
     sources: sourceDocument(getSourcePrefs()),
     axes: axisDocument(getAxisPrefs()),
     savedFeeds: savedFeedsDocument(getSavedFeeds()),
-  };
-  return Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
+  });
 }
 
 /** The account's `updatedAt` per kind as last read (null: none saved), sent as `ifUpdatedAt`. */
@@ -130,7 +129,10 @@ async function send(entry: Pending, mine: number): Promise<boolean> {
   } catch (error) {
     if (!isConflict(error)) throw error;
     // Another device changed this kind first. Take its copy and redo this change (and the
-    // ones still queued, which the adopt also replaced) on top, then try once more.
+    // ones still queued, which the adopt also replaced) on top, then try once more. If that
+    // conflicts too, the kind stays dirty: the device keeps the redone change (a refresh does
+    // not adopt dirty kinds) and the account gets it with the next change of that kind, or on
+    // the next start.
     const settings = await accountApi.getSettings();
     if (mine !== generation) return false;
     const redoing = [entry, ...queue];
@@ -229,16 +231,19 @@ export async function startSettingsSync(userId: string): Promise<void> {
 export async function refreshSettings(): Promise<void> {
   if (!live) return;
   const mine = generation;
-  await writes;
+  // Counted before waiting: a change queued while the earlier writes finish may still be
+  // queued or in flight when the answer comes, and adopting would reset its `versions`.
   const before = sent;
+  await writes;
   let settings: UserSettings;
   try {
     settings = await accountApi.getSettings();
   } catch {
     return;
   }
-  // A change made meanwhile is newer than this answer; the next refresh catches up.
-  if (mine !== generation || !live || sent !== before) return;
+  // A change made since the refresh began is newer than this answer, and may not be
+  // confirmed yet; the next refresh catches up.
+  if (mine !== generation || !live || sent !== before || queue.length > 0) return;
   adoptAll(settings);
 }
 
