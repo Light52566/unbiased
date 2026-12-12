@@ -25,7 +25,12 @@ import {
   type ScoreSnippetRequest,
   type ScoreSnippetResponse,
 } from './score.ts';
-import { UserSettingsSchema, type UserSettings, type UserSettingsInput } from './settings.ts';
+import {
+  UserSettingsSchema,
+  type UserSettings,
+  type UserSettingsInput,
+  type UserSettingsPatch,
+} from './settings.ts';
 import {
   SourceListSchema,
   SourceSchema,
@@ -112,9 +117,15 @@ export interface ApiClient {
    * saved. Needs a `fetch` that sends the session; signed out this throws ApiError 401.
    */
   getSettings(options?: { signal?: AbortSignal }): Promise<UserSettings>;
-  /** Replace the kinds given (`PATCH /me/settings`); returns every kind after the change. */
+  /**
+   * Replace the kinds given (`PATCH /me/settings`); returns every kind after the change.
+   * With `ifUpdatedAt` (the `updatedAt` per kind last read, null for none) a write that
+   * another device beat throws ApiError 409 with code `conflict` and changes nothing: call
+   * getSettings, adopt or reapply the change on what it returns, and patch again with the
+   * new `updatedAt` values.
+   */
   patchSettings(
-    input: UserSettingsInput,
+    input: UserSettingsPatch,
     options?: { signal?: AbortSignal },
   ): Promise<UserSettings>;
   /**
