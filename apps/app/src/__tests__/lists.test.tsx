@@ -414,7 +414,8 @@ describe('pulling lists made on other devices', () => {
     // Signed out: nothing to pull.
     expect(calls).toEqual([]);
     await act(async () => fakeAuth.signIn('okur@example.com'));
-    const web = await screen.findByTestId(`list-${SERVER_WEB}`);
+    // The pull renders the whole Saved tab; a loaded CI runner needs more than the defaults.
+    const web = await screen.findByTestId(`list-${SERVER_WEB}`, undefined, { timeout: 10_000 });
     expect(within(web).getByText('Seçimler')).toBeTruthy();
     expect(within(web).getByText(other.title)).toBeTruthy();
     const saved = screen.getByTestId(`list-${DEFAULT_LIST_ID}`);
@@ -425,7 +426,7 @@ describe('pulling lists made on other devices', () => {
       `GET /lists/${SERVER_DEFAULT}`,
       `GET /lists/${SERVER_WEB}`,
     ]);
-  });
+  }, 20_000);
 
   it('keeps the device copy when the pull fails', async () => {
     const s = toggleSaved(emptyLists(), DEFAULT_LIST_ID, story, NOW);

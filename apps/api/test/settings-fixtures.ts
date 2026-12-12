@@ -1,16 +1,34 @@
-import type { SettingsKind, UserSettings, UserSettingsInput } from '@unbiased/shared';
+import {
+  SETTINGS_KINDS,
+  type SettingsKind,
+  type UserSettings,
+  type UserSettingsInput,
+} from '@unbiased/shared';
 
-import { EMPTY_SETTINGS, givenKinds, type SettingsStore } from '../src/settings/store.js';
+import {
+  EMPTY_SETTINGS,
+  givenKinds,
+  SettingsConflictError,
+  staleKinds,
+  type SettingsStore,
+} from '../src/settings/store.js';
 
 /** In-memory SettingsStore with the same rules as the Postgres one. */
 export function memorySettingsStore(): SettingsStore {
   const rows = new Map<string, UserSettings>();
+  let last = 0;
   const get = async (userId: string) => structuredClone(rows.get(userId) ?? EMPTY_SETTINGS);
   return {
     get,
-    async put(userId, input: UserSettingsInput, mode) {
+    async put(userId, input: UserSettingsInput, mode, ifUpdatedAt) {
       const settings = await get(userId);
-      const updatedAt = new Date().toISOString();
+      const stored = Object.fromEntries(
+        SETTINGS_KINDS.map((kind) => [kind, settings[kind]?.updatedAt ?? null]),
+      );
+      if (staleKinds(stored, ifUpdatedAt).length > 0) throw new SettingsConflictError(settings);
+      // Strictly increasing, so two writes in one millisecond still differ.
+      last = Math.max(Date.now(), last + 1);
+      const updatedAt = new Date(last).toISOString();
       for (const kind of givenKinds(input)) {
         if (mode === 'ifAbsent' && settings[kind]) continue;
         (settings as Record<SettingsKind, unknown>)[kind] = { data: input[kind], updatedAt };

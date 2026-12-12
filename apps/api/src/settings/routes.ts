@@ -1,7 +1,11 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
-import { UserSettingsInputSchema, UserSettingsSchema } from '@unbiased/shared';
+import {
+  UserSettingsInputSchema,
+  UserSettingsPatchSchema,
+  UserSettingsSchema,
+} from '@unbiased/shared';
 import { requireUser } from '../auth.js';
-import type { SettingsStore } from './store.js';
+import { SettingsConflictError, type SettingsStore } from './store.js';
 
 export interface SettingsRouteDeps {
   /** Undefined when there is no database; the routes then answer 503 (after the 401 check). */
@@ -20,6 +24,16 @@ export const SettingsErrorSchema = z
 
 const SettingsOut = UserSettingsSchema.openapi('UserSettings');
 const SettingsIn = UserSettingsInputSchema.openapi('UserSettingsInput');
+const SettingsPatchIn = UserSettingsPatchSchema.openapi('UserSettingsPatch');
+
+export const SettingsConflictSchema = z
+  .object({
+    error: z.literal('conflict'),
+    message: z.string(),
+    /** What the account holds now, with the `updatedAt` to send on the retry. */
+    settings: SettingsOut,
+  })
+  .openapi('SettingsConflict');
 
 const json = <T extends z.ZodType>(schema: T, description: string) => ({
   description,
@@ -54,8 +68,21 @@ const patchRoute = createRoute({
   tags,
   security,
   summary: 'Replace the kinds given; the others stay as they are',
-  request,
-  responses: { 200: json(SettingsOut, 'The settings after the change'), ...invalid, ...errors },
+  description:
+    'Send `ifUpdatedAt` with, per kind, the `updatedAt` last read (null when none was ' +
+    'saved) to refuse the write if another device changed that kind since. On 409 nothing ' +
+    'is written; the body holds the settings as they are now. The device should adopt ' +
+    'them (or reapply its change on top) and send the PATCH again with the new ' +
+    '`updatedAt` values. Without `ifUpdatedAt` the write always goes through.',
+  request: {
+    body: { required: true, content: { 'application/json': { schema: SettingsPatchIn } } },
+  },
+  responses: {
+    200: json(SettingsOut, 'The settings after the change'),
+    ...invalid,
+    409: json(SettingsConflictSchema, 'Another device changed a kind named in `ifUpdatedAt`'),
+    ...errors,
+  },
 });
 
 const importRoute = createRoute({
@@ -87,7 +114,14 @@ export function registerSettingsRoutes(app: OpenAPIHono, deps: SettingsRouteDeps
 
   app.openapi(patchRoute, async (c) => {
     if (!deps.settings) return c.json(unavailable, 503);
-    return c.json(await deps.settings.put(userId(c), c.req.valid('json'), 'replace'), 200);
+    const { ifUpdatedAt, ...input } = c.req.valid('json');
+    try {
+      return c.json(await deps.settings.put(userId(c), input, 'replace', ifUpdatedAt), 200);
+    } catch (error) {
+      if (!(error instanceof SettingsConflictError)) throw error;
+      const message = 'Settings changed on another device since they were read';
+      return c.json({ error: 'conflict' as const, message, settings: error.current }, 409);
+    }
   });
 
   app.openapi(importRoute, async (c) => {

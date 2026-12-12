@@ -1,19 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { z } from 'zod';
+import { AuthMethodsSchema, NO_AUTH_METHODS, type AuthMethods } from '@unbiased/shared';
 
 import { demoMode } from '@/api/client';
 
 import { authBaseUrl } from './urls';
-
-/** The sign-in methods the server has turned on (GET /auth/providers). */
-export const AuthMethodsSchema = z.object({
-  emailLink: z.boolean(),
-  apple: z.boolean(),
-  google: z.boolean(),
-});
-export type AuthMethods = z.infer<typeof AuthMethodsSchema>;
-
-export const NO_AUTH_METHODS: AuthMethods = { emailLink: false, apple: false, google: false };
 
 export async function fetchAuthMethods(): Promise<AuthMethods> {
   // The sample stories have no server behind them, so no way to sign in.

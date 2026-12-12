@@ -115,11 +115,94 @@ describe('/me/settings', () => {
     expect((await settingsOf(app, 'ayse')).axes).toBeNull();
   });
 
+  it('refuses a PATCH made on stale settings and keeps what is stored', async () => {
+    const app = settingsApp();
+    await call(app, 'ayse', 'PATCH', '/me/settings', { axes: turkishSettings.axes });
+    // Both devices read the same version…
+    const read = await settingsOf(app, 'ayse');
+    const seen = read.axes!.updatedAt;
+
+    // …"web" saves first, with the version it read…
+    const web = { version: 1, hidden: [] };
+    const first = await call(app, 'ayse', 'PATCH', '/me/settings', {
+      axes: web,
+      ifUpdatedAt: { axes: seen },
+    });
+    expect(first.status).toBe(200);
+    const saved = (await first.json()) as Record<string, { updatedAt: string } | null>;
+    expect(saved.axes!.updatedAt).not.toBe(seen);
+
+    // …then "phone", still holding the old version, is refused along with its other kinds.
+    const before = await settingsOf(app, 'ayse');
+    const phone = await call(app, 'ayse', 'PATCH', '/me/settings', {
+      axes: { version: 1, hidden: ['social'] },
+      savedFeeds: turkishSettings.savedFeeds,
+      ifUpdatedAt: { axes: seen, savedFeeds: null },
+    });
+    expect(phone.status).toBe(409);
+    const conflict = (await phone.json()) as { error: string; settings: unknown };
+    expect(conflict.error).toBe('conflict');
+    expect(conflict.settings).toEqual(before);
+    expect(await settingsOf(app, 'ayse')).toEqual(before);
+
+    // Retrying with what the 409 gave goes through.
+    const retry = await call(app, 'ayse', 'PATCH', '/me/settings', {
+      axes: { version: 1, hidden: ['social'] },
+      ifUpdatedAt: { axes: before.axes!.updatedAt },
+    });
+    expect(retry.status).toBe(200);
+  });
+
+  it('refuses to create a kind another device created first', async () => {
+    const app = settingsApp();
+    await call(app, 'ayse', 'PATCH', '/me/settings', { axes: turkishSettings.axes });
+    const res = await call(app, 'ayse', 'PATCH', '/me/settings', {
+      axes: { version: 1, hidden: [] },
+      ifUpdatedAt: { axes: null },
+    });
+    expect(res.status).toBe(409);
+    expect((await settingsOf(app, 'ayse')).axes?.data).toEqual(turkishSettings.axes);
+  });
+
+  it('matches the same instant written another way', async () => {
+    const app = settingsApp();
+    await call(app, 'ayse', 'PATCH', '/me/settings', { axes: turkishSettings.axes });
+    const seen = (await settingsOf(app, 'ayse')).axes!.updatedAt;
+    const res = await call(app, 'ayse', 'PATCH', '/me/settings', {
+      axes: { version: 1, hidden: [] },
+      ifUpdatedAt: { axes: seen.replace('Z', '+00:00') },
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it('keeps overwriting when the PATCH names no version', async () => {
+    const app = settingsApp();
+    await call(app, 'ayse', 'PATCH', '/me/settings', { axes: turkishSettings.axes });
+    await call(app, 'ayse', 'PATCH', '/me/settings', { axes: { version: 1, hidden: [] } });
+    const axes = { version: 1, hidden: ['social'] };
+    const res = await call(app, 'ayse', 'PATCH', '/me/settings', { axes });
+    expect(res.status).toBe(200);
+    expect((await settingsOf(app, 'ayse')).axes?.data).toEqual(axes);
+  });
+
+  it('rejects a malformed precondition', async () => {
+    const app = settingsApp();
+    for (const ifUpdatedAt of [{ axes: 'yesterday' }, { theme: null }]) {
+      const res = await call(app, 'ayse', 'PATCH', '/me/settings', {
+        axes: turkishSettings.axes,
+        ifUpdatedAt,
+      });
+      expect(res.status, JSON.stringify(ifUpdatedAt)).toBe(400);
+    }
+    expect((await settingsOf(app, 'ayse')).axes).toBeNull();
+  });
+
   it('documents the settings routes in the OpenAPI document', async () => {
     const doc = (await (await settingsApp().request('/openapi.json')).json()) as {
-      paths: Record<string, Record<string, unknown>>;
+      paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
     };
     expect(Object.keys(doc.paths['/me/settings'] ?? {})).toEqual(['get', 'patch']);
     expect(doc.paths['/me/settings/import']).toHaveProperty('post');
+    expect(doc.paths['/me/settings']!.patch!.responses).toHaveProperty('409');
   });
 });
