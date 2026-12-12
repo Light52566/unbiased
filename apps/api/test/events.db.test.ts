@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connect, type Sql } from '../src/db.js';
 import {
+  EVENT_LIST_WINDOW_DAYS,
   EventDetailSchema,
   EventPageSchema,
   makeGetEvent,
@@ -29,6 +30,8 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     budget: 'Meclis bütçeyi kabul etti',
     storm: 'Storm hits the coast',
     rates: 'Faiz kararı / Rate decision',
+    // Three articles, all from one outlet: never listed.
+    quake: 'Deprem bölgesinde yeni konutlar teslim edildi',
   };
 
   const eventIds: Record<string, string> = {};
@@ -38,7 +41,8 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     expect(res.status).toBe(200);
     return EventPageSchema.parse(await res.json());
   };
-  const summary = (page: EventPage) => page.items.map((e) => [e.title, e.articleCount]);
+  const summary = (page: EventPage) =>
+    page.items.map((e) => [e.title, e.articleCount, e.sourceCount]);
 
   beforeAll(async () => {
     sql = connect(url)!;
@@ -49,38 +53,74 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
       getEvent: makeGetEvent(sql),
     });
     await seedAxes(sql);
-    const [source] = await sql<{ id: string }[]>`
-      insert into sources (name, url, country, language)
-      values ('Events test', ${`https://events-test.example/${run}`}, 'TR', 'tr') returning id`;
-    inserted.sources.push(source!.id);
-    const event = async (title: string, lastSeen: string, articles: [string, string][]) => {
-      const [row] = await sql<{ id: string }[]>`
-        insert into events (title, first_seen_at, last_seen_at)
-        values (${title}, ${at('00:00:00')}::timestamptz, ${at(lastSeen)}::timestamptz)
-        returning id`;
-      inserted.events.push(row!.id);
-      eventIds[title] = row!.id;
-      for (const [language, country] of articles) {
-        const [link] = await sql<{ article_id: string }[]>`
-          with a as (
-            insert into articles (source_id, url, title, language, country, published_at)
-            values (${source!.id}, ${`https://events-test.example/${run}/${crypto.randomUUID()}`},
-              ${title}, ${language}, ${country}, ${at('00:00:00')}::timestamptz)
-            returning id)
-          insert into event_articles (event_id, article_id) select ${row!.id}, id from a
-          returning article_id`;
-        inserted.articles.push(link!.article_id);
-      }
-    };
-    await event(titles.rates, '18:00:00', [
-      ['tr', 'TR'],
-      ['tr', 'TR'],
-      ['en', 'US'],
+    // Two outlets: an event is listed only when both cover it.
+    for (const [name, country, language] of [
+      ['Events test', 'TR', 'tr'],
+      ['Events test 2', 'US', 'en'],
+    ]) {
+      const [source] = await sql<{ id: string }[]>`
+        insert into sources (name, url, country, language)
+        values (${name!}, ${`https://events-test.example/${run}/${name}`}, ${country!},
+          ${language!}) returning id`;
+      inserted.sources.push(source!.id);
+    }
+    await event(titles.rates, at('18:00:00'), [
+      ['tr', 'TR', 0],
+      ['tr', 'TR', 1],
+      ['en', 'US', 1],
+    ]);
+    // Newer than budget and storm: paging must skip it without losing either.
+    await event(titles.quake, at('15:00:00'), [
+      ['tr', 'TR', 0],
+      ['tr', 'TR', 0],
+      ['tr', 'TR', 0],
     ]);
     // Inside the same millisecond as the next event: the cursor keeps microseconds.
-    await event(titles.budget, '12:00:00.000999', [['tr', 'TR']]);
-    await event(titles.storm, '12:00:00.000500', [['en', 'US']]);
+    await event(titles.budget, at('12:00:00.000999'), [
+      ['tr', 'TR', 0],
+      ['tr', 'TR', 1],
+    ]);
+    await event(titles.storm, at('12:00:00.000500'), [
+      ['en', 'US', 0],
+      ['en', 'US', 1],
+    ]);
   });
+
+  /** Inserts an event last seen at `lastSeen` with one article per [language, country, source]. */
+  const event = async (
+    title: string,
+    lastSeen: string,
+    articles: [string, string, number][],
+  ): Promise<string> => {
+    const [row] = await sql<{ id: string }[]>`
+      insert into events (title, first_seen_at, last_seen_at)
+      values (${title}, ${lastSeen}::timestamptz, ${lastSeen}::timestamptz)
+      returning id`;
+    inserted.events.push(row!.id);
+    eventIds[title] = row!.id;
+    for (const [language, country, source] of articles)
+      await member(row!.id, title, language, country, source);
+    return row!.id;
+  };
+
+  const member = async (
+    eventId: string,
+    title: string,
+    language: string,
+    country: string,
+    source: number,
+  ) => {
+    const [link] = await sql<{ article_id: string }[]>`
+      with a as (
+        insert into articles (source_id, url, title, language, country, published_at)
+        values (${inserted.sources[source]!},
+          ${`https://events-test.example/${run}/${crypto.randomUUID()}`},
+          ${title}, ${language}, ${country}, ${at('00:00:00')}::timestamptz)
+        returning id)
+      insert into event_articles (event_id, article_id) select ${eventId}, id from a
+      returning article_id`;
+    inserted.articles.push(link!.article_id);
+  };
 
   afterAll(async () => {
     if (!sql) return;
@@ -90,12 +130,12 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     await sql.end({ timeout: 1 });
   });
 
-  it('lists the newest events with every article counted', async () => {
+  it('lists the newest events with every article and source counted', async () => {
     const page = await get('limit=3');
     expect(summary(page)).toEqual([
-      [titles.rates, 3],
-      [titles.budget, 1],
-      [titles.storm, 1],
+      [titles.rates, 3, 2],
+      [titles.budget, 2, 2],
+      [titles.storm, 2, 2],
     ]);
     expect(page.items[0]?.lastSeenAt).toBe(at('18:00:00.000'));
   });
@@ -103,15 +143,71 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
   it('keeps only events with a matching article and counts only those', async () => {
     const page = await get('countries=TR&languages=tr&limit=2');
     expect(summary(page)).toEqual([
-      [titles.rates, 2],
-      [titles.budget, 1],
+      [titles.rates, 2, 2],
+      [titles.budget, 2, 2],
     ]);
+  });
+
+  it('leaves out a one-source event, however many articles it has', async () => {
+    const page = await get('limit=100');
+    expect(page.items.map((e) => e.id)).not.toContain(eventIds[titles.quake]);
+    // A direct link still opens it.
+    const res = await app.request(`/events/${eventIds[titles.quake]}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).not.toHaveProperty('sourceCount');
+    expect(EventDetailSchema.parse(body)).toMatchObject({ title: titles.quake, articleCount: 3 });
+  });
+
+  it('counts sources after the filter', async () => {
+    // Rates has one US article, from one outlet: not enough for a US reader.
+    const page = await get('countries=US&limit=2');
+    expect(summary(page)).toEqual([[titles.storm, 2, 2]]);
   });
 
   it('pages without gaps or repeats inside one millisecond', async () => {
     const first = await get('limit=2');
     const second = await get(`limit=1&cursor=${first.nextCursor}`);
-    expect(summary(second)).toEqual([[titles.storm, 1]]);
+    expect(summary(second)).toEqual([[titles.storm, 2, 2]]);
+  });
+
+  it('pages past a one-source event without losing the next one', async () => {
+    const first = await get('limit=1');
+    expect(summary(first)).toEqual([[titles.rates, 3, 2]]);
+    const second = await get(`limit=1&cursor=${first.nextCursor}`);
+    expect(summary(second)).toEqual([[titles.budget, 2, 2]]);
+  });
+
+  describe('the recent window', () => {
+    // A cursor just past `lastSeen`: the first item is this event if it is listed.
+    const firstFrom = async (lastSeen: string) => {
+      const page = await makeListEvents(sql)({
+        limit: 1,
+        cursor: { publishedAt: lastSeen, id: 'ffffffff-ffff-ffff-ffff-ffffffffffff' },
+      });
+      return page.items[0];
+    };
+    const ago = async (interval: string) => {
+      const [row] = await sql<{ at: string }[]>`
+        select to_char((now() - ${interval}::interval) at time zone 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at`;
+      return row!.at;
+    };
+
+    it(`leaves out events without a new story in ${EVENT_LIST_WINDOW_DAYS} days`, async () => {
+      const lastSeen = await ago(`${EVENT_LIST_WINDOW_DAYS} days 1 hour`);
+      const id = await event('Seçim takvimi açıklandı', lastSeen, [
+        ['tr', 'TR', 0],
+        ['tr', 'TR', 1],
+      ]);
+      expect((await firstFrom(lastSeen))?.id).not.toBe(id);
+
+      // A new story brings it back, counted with every member.
+      const now = await ago('1 hour');
+      await member(id, 'Seçim takvimi Resmi Gazete’de', 'tr', 'TR', 0);
+      await sql`update events set last_seen_at = ${now}::timestamptz where id = ${id}::uuid`;
+      expect(await firstFrom(now)).toMatchObject({ id, articleCount: 3, sourceCount: 2 });
+    });
   });
 
   it('returns one event with its articles, outlet scores, spread and blindspot', async () => {
@@ -133,7 +229,9 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     expect(event.title).toBe(titles.rates);
     expect(event.articleCount).toBe(3);
     expect(event.articles.map((a) => a.id).sort()).toEqual([left, nearLeft, centre].sort());
-    expect(event.articles.every((a) => a.source.name === 'Events test')).toBe(true);
+    expect(new Set(event.articles.map((a) => a.source.name))).toEqual(
+      new Set(['Events test', 'Events test 2']),
+    );
     const leftScore = event.articles
       .find((a) => a.id === left)!
       .scores.find((s) => s.axis === 'economic');
@@ -236,7 +334,7 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
 
     const event = await makeGetEvent(intercept(sql))(storm, { limit: 100 });
     expect(added).toBeDefined();
-    expect(event).toMatchObject({ articleCount: 1 });
+    expect(event).toMatchObject({ articleCount: 2 });
     const detail = event as { articles: { id: string }[]; articleCount: number };
     expect(detail.articles.map((a) => a.id)).not.toContain(added);
     expect(detail.articles).toHaveLength(detail.articleCount);
@@ -245,7 +343,7 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
     const after = EventDetailSchema.parse(
       await (await app.request(`/events/${storm}?limit=100`)).json(),
     );
-    expect(after.articleCount).toBe(2);
+    expect(after.articleCount).toBe(3);
     expect(after.articles.map((a) => a.id)).toContain(added);
   });
 
@@ -266,18 +364,19 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
         returning id`;
       id = row!.id;
       inserted.events.push(id);
-      const members: [string, string, string, number | null, string][] = [
-        [untitled.en, 'en', 'US', 0.95, '03:00:00'],
-        [untitled.trLater, 'tr', 'TR', 0.8, '02:00:00'],
+      // Two outlets among the Turkish members too, so it is listed with languages=tr.
+      const members: [string, string, string, number | null, string, number][] = [
+        [untitled.en, 'en', 'US', 0.95, '03:00:00', 1],
+        [untitled.trLater, 'tr', 'TR', 0.8, '02:00:00', 1],
         // Ties with the one above on similarity; published earlier, so it is the tr pick.
-        [untitled.trBest, 'tr', 'TR', 0.8, '01:00:00'],
-        [untitled.trUnscored, 'tr', 'TR', null, '00:30:00'],
+        [untitled.trBest, 'tr', 'TR', 0.8, '01:00:00', 0],
+        [untitled.trUnscored, 'tr', 'TR', null, '00:30:00', 0],
       ];
-      for (const [title, language, country, similarity, published] of members) {
+      for (const [title, language, country, similarity, published, source] of members) {
         const [link] = await sql<{ article_id: string }[]>`
           with a as (
             insert into articles (source_id, url, title, language, country, published_at)
-            values (${inserted.sources[0]!},
+            values (${inserted.sources[source]!},
               ${`https://events-test.example/${run}/${crypto.randomUUID()}`},
               ${title}, ${language}, ${country}, ${at(published)}::timestamptz)
             returning id)

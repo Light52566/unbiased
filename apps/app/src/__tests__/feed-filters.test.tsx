@@ -538,6 +538,7 @@ describe('feed filters on screen', () => {
       id,
       title,
       articleCount,
+      sourceCount: 2,
       firstSeenAt: '2026-12-08T09:00:00+03:00',
       lastSeenAt: '2026-12-09T18:30:00+03:00',
     });

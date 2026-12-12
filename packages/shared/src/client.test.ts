@@ -200,6 +200,7 @@ describe('createApiClient().getEvents', () => {
         id: '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c',
         title: 'Merkez Bankası faiz kararı',
         articleCount: 3,
+        sourceCount: 2,
         firstSeenAt: '2026-12-07T09:00:00.000Z',
         lastSeenAt: '2026-12-08T09:00:00.000Z',
       },
