@@ -575,6 +575,20 @@ class PostgresMergeStore:
         return len(gone)
 
 
+class PostgresPruneStore:
+    """`worker.prune.PruneStore` on `events`."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def delete_events_last_seen_before(self, cutoff: datetime) -> int:
+        async with self.pool.connection() as conn:
+            # `event_articles` and `event_redirects` (to_event_id) cascade on delete;
+            # the articles themselves stay.
+            cur = await conn.execute("DELETE FROM events WHERE last_seen_at < %s", (cutoff,))
+            return max(cur.rowcount, 0)
+
+
 def _rating(entry: object) -> PriorRating | None:
     if not isinstance(entry, dict) or not entry.get("rater") or not entry.get("label"):
         return None

@@ -1,0 +1,168 @@
+"""Nightly event prune (#618): events last seen more than CLUSTER_WINDOW ago are deleted
+with their memberships and the redirects into them; their articles stay.
+
+Uses the real BGE-M3 vectors of tests/fixtures/embeddings/bge_m3.json (Turkish stories
+in the quiet and the live event). The Postgres tests are skipped without DATABASE_URL.
+"""
+
+import json
+import logging
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from psycopg_pool import AsyncConnectionPool
+
+from worker.cluster import CLUSTER_WINDOW, ClusterResult, cluster_pending
+from worker.config import Settings
+from worker.embed import MODEL_VERSION
+from worker.jobs import delete_quiet_events
+from worker.prune import EVENT_RETENTION, prune_quiet_events
+from worker.store import PostgresClusterStore, PostgresPruneStore, _vector
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures/embeddings/bge_m3.json").read_text())
+STORIES: dict[str, dict[str, Any]] = {s["key"]: s for s in FIXTURE["stories"]}
+NOW = datetime(2026, 12, 12, 3, 36, tzinfo=UTC)
+THRESHOLD = Settings().cluster_similarity_threshold
+
+
+def test_events_are_kept_as_long_as_they_take_articles() -> None:
+    assert CLUSTER_WINDOW == EVENT_RETENTION == timedelta(days=7)
+
+
+class RecordingStore:
+    def __init__(self) -> None:
+        self.cutoffs: list[datetime] = []
+
+    async def delete_events_last_seen_before(self, cutoff: datetime) -> int:
+        self.cutoffs.append(cutoff)
+        return 3
+
+
+async def test_prune_deletes_events_quiet_for_a_week(caplog: pytest.LogCaptureFixture) -> None:
+    store = RecordingStore()
+    with caplog.at_level(logging.INFO, logger="worker.prune"):
+        assert await prune_quiet_events(store, now=NOW) == 3
+    assert store.cutoffs == [NOW - timedelta(days=7)]
+    assert "deleted 3 events" in caplog.text
+
+
+# --- Postgres -----------------------------------------------------------------------
+
+
+class Db:
+    def __init__(self, pool: AsyncConnectionPool[Any], source: str) -> None:
+        self.pool, self.source = pool, source
+        self.ids: dict[str, str] = {}
+
+    async def add(self, key: str, published_at: datetime) -> str:
+        s = STORIES[key]
+        id_ = self.ids[key] = str(uuid.uuid4())
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "INSERT INTO articles (id, source_id, url, title, summary, language, country,"
+                " published_at, embedding, embedding_model)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector, %s)",
+                (id_, self.source, f"https://haber.example/{id_}", s["title"], s["summary"],
+                 s["language"], s["country"], published_at, _vector(s["vector"]),
+                 MODEL_VERSION),
+            )  # fmt: skip
+        return id_
+
+    async def cluster(self) -> ClusterResult:
+        return await cluster_pending(
+            PostgresClusterStore(self.pool),
+            model_version=MODEL_VERSION,
+            threshold=THRESHOLD,
+            limit=50,
+        )
+
+    async def one(self, query: str, *params: Any) -> Any:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(query, params)
+            row = await cur.fetchone()
+        return None if row is None else row[0]
+
+    async def event_of(self, key: str) -> str | None:
+        value = await self.one(
+            "SELECT event_id::text FROM event_articles WHERE article_id = %s", self.ids[key]
+        )
+        return None if value is None else str(value)
+
+    async def redirect(self, to_event: str) -> str:
+        from_event = str(uuid.uuid4())
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "INSERT INTO event_redirects (from_event_id, to_event_id) VALUES (%s, %s)",
+                (from_event, to_event),
+            )
+        return from_event
+
+
+@pytest.fixture
+async def db(pg_pool: AsyncConnectionPool[Any]) -> Db:
+    source = str(uuid.uuid4())
+    async with pg_pool.connection() as conn:
+        await conn.execute("TRUNCATE events CASCADE")
+        await conn.execute(
+            "INSERT INTO sources (id, name, url, country, language)"
+            " VALUES (%s, 'haber', 'https://haber.example/', 'TR', 'tr')",
+            (source,),
+        )
+    return Db(pg_pool, source)
+
+
+async def test_quiet_events_are_deleted_and_their_articles_stay(db: Db) -> None:
+    # Two Turkish stories: a rate hike last seen 6 days ago, a quake last seen 8 days ago.
+    await db.add("tr_rates", NOW - timedelta(days=6))
+    quake_article = await db.add("tr_quake", NOW - timedelta(days=8))
+    assert await db.cluster() == ClusterResult(opened=2)
+    rates, quake = await db.event_of("tr_rates"), await db.event_of("tr_quake")
+    assert rates and quake and rates != quake
+    into_rates, into_quake = await db.redirect(rates), await db.redirect(quake)
+    async with db.pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO bias_axes (id, name, description, negative_pole, positive_pole)"
+            " VALUES ('economic', '{}', '{}', '{}', '{}') ON CONFLICT DO NOTHING"
+        )
+        await conn.execute(
+            "INSERT INTO article_scores (article_id, axis_id, scorer_version, value,"
+            " confidence) VALUES (%s, 'economic', 'test@1', 0.1, 0.5)",
+            (quake_article,),
+        )
+
+    assert await prune_quiet_events(PostgresPruneStore(db.pool), now=NOW) == 1
+
+    # The quake event, its membership and the redirect into it are gone.
+    assert await db.one("SELECT count(*) FROM events WHERE id = %s", quake) == 0
+    assert await db.event_of("tr_quake") is None
+    assert await db.one("SELECT count(*) FROM event_redirects WHERE from_event_id = %s",
+                        into_quake) == 0  # fmt: skip
+    # Its article and score stay.
+    assert await db.one("SELECT count(*) FROM articles WHERE id = %s", quake_article) == 1
+    assert await db.one("SELECT count(*) FROM article_scores WHERE article_id = %s",
+                        quake_article) == 1  # fmt: skip
+    # The rate hike event, last seen 6 days ago, keeps its article and redirect.
+    assert await db.event_of("tr_rates") == rates
+    assert await db.one("SELECT to_event_id::text FROM event_redirects"
+                        " WHERE from_event_id = %s", into_rates) == rates  # fmt: skip
+
+    # A new story joins the 6-day-old event; the freed quake article joins a new event.
+    await db.add("en_rates", NOW)
+    assert await db.cluster() == ClusterResult(attached=1, opened=1)
+    assert await db.event_of("en_rates") == rates
+    assert await db.one("SELECT article_count FROM events WHERE id = %s", rates) == 2
+    new_quake = await db.event_of("tr_quake")
+    assert new_quake is not None and new_quake != quake
+
+
+async def test_job_returns_the_number_deleted(db: Db) -> None:
+    now = datetime.now(UTC)
+    await db.add("tr_quake", now - timedelta(days=8))
+    await db.add("en_derby", now - timedelta(days=6))
+    assert await db.cluster() == ClusterResult(opened=2)
+    assert await delete_quiet_events({"pool": db.pool}) == {"deleted": 1}
+    assert await db.event_of("tr_quake") is None
+    assert await db.event_of("en_derby") is not None
