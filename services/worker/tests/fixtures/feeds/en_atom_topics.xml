@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+  <title>Example News</title>
+  <link href="https://news.example.com/"/>
+  <id>urn:example:news</id>
+  <updated>2026-12-07T19:00:00Z</updated>
+  <entry>
+    <title>Late goal settles the cup final</title>
+    <link href="https://news.example.com/Sports/2026/12/07/cup-final"/>
+    <id>urn:example:news:sports-1</id>
+    <updated>2026-12-07T19:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>Pop star announces world tour</title>
+    <link href="https://news.example.com/2026/12/07/pop-star-tour"/>
+    <id>urn:example:news:celebrity-1</id>
+    <category term="Entertainment &gt; Celebrity"/>
+    <updated>2026-12-07T18:00:00Z</updated>
+  </entry>
+  <entry>
+    <title>Senate passes the budget bill</title>
+    <link href="https://news.example.com/politics/sportsmanship-in-the-senate"/>
+    <id>urn:example:news:politics-1</id>
+    <category term="Politics"/>
+    <updated>2026-12-07T17:00:00Z</updated>
+  </entry>
+</feed>

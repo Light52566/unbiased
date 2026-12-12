@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Örnek Haber</title>
+    <link>https://haber.example.com.tr/</link>
+    <description>Son dakika haberleri</description>
+    <language>tr</language>
+    <item>
+      <title>Derbide kazanan çıkmadı</title>
+      <link>https://haber.example.com.tr/spor/futbol/derbide-kazanan-cikmadi</link>
+      <guid>tr-spor-1</guid>
+      <pubDate>Mon, 07 Dec 2026 18:00:00 +0300</pubDate>
+    </item>
+    <item>
+      <title>Ünlü çiftten evlilik açıklaması</title>
+      <link>https://haber.example.com.tr/haber/unlu-ciftten-evlilik-aciklamasi</link>
+      <guid>tr-magazin-1</guid>
+      <category>Magazin</category>
+      <pubDate>Mon, 07 Dec 2026 17:00:00 +0300</pubDate>
+    </item>
+    <item>
+      <title>Haftalık burç yorumları</title>
+      <link>https://haber.example.com.tr/yasam/haftalik-burc-yorumlari</link>
+      <guid>tr-burc-1</guid>
+      <category>Yaşam</category>
+      <category>Burçlar</category>
+      <pubDate>Mon, 07 Dec 2026 16:00:00 +0300</pubDate>
+    </item>
+    <item>
+      <title>Eski milli sporcu milletvekili adayı oldu</title>
+      <link>https://haber.example.com.tr/siyaset/eski-milli-sporcu-milletvekili-adayi-oldu</link>
+      <guid>tr-siyaset-1</guid>
+      <category>Siyaset</category>
+      <pubDate>Mon, 07 Dec 2026 15:00:00 +0300</pubDate>
+    </item>
+  </channel>
+</rss>

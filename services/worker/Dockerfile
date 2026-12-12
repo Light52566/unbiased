@@ -25,7 +25,8 @@ COPY --from=build --chown=worker:worker /app/.venv /app/.venv
 # Read by worker.config.data_dir (#366): outside a source checkout the repo paths don't exist.
 COPY docs/rubrics /app/rubrics
 COPY data/anchors /app/anchors
-ENV RUBRICS_DIR=/app/rubrics ANCHORS_DIR=/app/anchors
+COPY data/topics /app/topics
+ENV RUBRICS_DIR=/app/rubrics ANCHORS_DIR=/app/anchors TOPICS_DIR=/app/topics
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER worker
 EXPOSE 8000

@@ -146,6 +146,8 @@ class RawItem:
     published_at: datetime
     #: Extract attempts that already failed transiently (see `FetchStore.defer_extract`).
     extract_attempts: int = 0
+    #: The feed's categories (RSS `<category>`, Atom `<category term>`), as given.
+    categories: tuple[str, ...] = ()
 
 
 class FetchStatus(StrEnum):
@@ -381,9 +383,16 @@ def parse_feed(body: bytes, source: Source, now: datetime) -> list[RawItem]:
                 language=entry.get("language") or feed_language,
                 country=source.country,
                 published_at=published or now,
+                categories=_categories(entry),
             )
         )
     return items
+
+
+def _categories(entry: Any) -> tuple[str, ...]:
+    """Category names of a feed entry, without blanks or repeats, in feed order."""
+    terms = ((tag.get("term") or "").strip() for tag in entry.get("tags") or ())
+    return tuple(dict.fromkeys(t for t in terms if t))
 
 
 def _plain_items(

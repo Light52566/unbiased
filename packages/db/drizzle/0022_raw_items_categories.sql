@@ -1,0 +1,1 @@
+ALTER TABLE "raw_items" ADD COLUMN "categories" text[] DEFAULT '{}'::text[] NOT NULL;

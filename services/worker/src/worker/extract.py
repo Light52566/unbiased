@@ -87,6 +87,8 @@ class Article:
 class ExtractStatus(StrEnum):
     NEW = "new"
     DUPLICATE = "duplicate"
+    #: Dropped by the off-topic filter (`worker.topics`); no article is stored.
+    OFF_TOPIC = "off_topic"
 
 
 @dataclass(frozen=True)

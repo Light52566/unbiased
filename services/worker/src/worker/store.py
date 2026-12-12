@@ -6,7 +6,8 @@
   `skipped_sitemaps` is a jsonb list of `{"url", "reason"}` objects.
 - `raw_items`: feed entries, unique on (source_id, guid), so refetches add nothing.
   `extracted_at` is set once the extract step has handled the item. A transient page
-  failure bumps `extract_attempts` and sets `next_extract_at` instead.
+  failure bumps `extract_attempts` and sets `next_extract_at` instead. `categories` keeps
+  the feed's categories for the off-topic filter (`worker.topics`).
 - `articles`: unique on canonical `url` and on `content_hash`, so duplicates collapse.
   Text-less articles hash source + title + summary, so only full text dedupes across
   sources (docs/decisions/0001-article-dedupe.md).
@@ -26,7 +27,9 @@
   original `similarity`) to the kept event and deletes the absorbed one.
 """
 
+import json
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from psycopg import AsyncConnection, errors
@@ -167,6 +170,9 @@ class PostgresFetchStore:
                         i.language,
                         i.country,
                         i.published_at,
+                        # unnest needs rectangular arrays, so each item's categories
+                        # travel as one JSON text and are unpacked per row.
+                        json.dumps(list(i.categories)),
                     )
                     for i in items
                 ),
@@ -178,10 +184,13 @@ class PostgresFetchStore:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 "INSERT INTO raw_items"
-                " (source_id, guid, url, title, summary, language, country, published_at)"
-                " SELECT * FROM unnest("
+                " (source_id, guid, url, title, summary, language, country, published_at,"
+                " categories)"
+                " SELECT s, g, u, t, m, l, c, p, ARRAY(SELECT jsonb_array_elements_text(k::jsonb))"
+                " FROM unnest("
                 "%s::uuid[], %s::text[], %s::text[], %s::text[], %s::text[],"
-                " %s::text[], %s::text[], %s::timestamptz[])"
+                " %s::text[], %s::text[], %s::timestamptz[], %s::text[])"
+                " AS r(s, g, u, t, m, l, c, p, k)"
                 " ON CONFLICT (source_id, guid) DO NOTHING",
                 [list(c) for c in columns],
             )
@@ -204,7 +213,7 @@ class PostgresFetchStore:
                 )
             cur = await conn.execute(
                 "SELECT r.guid, r.url, r.title, r.summary, r.language, r.country,"
-                f" r.published_at, r.extract_attempts, {_SOURCE_COLUMNS}"
+                f" r.published_at, r.extract_attempts, r.categories, {_SOURCE_COLUMNS}"
                 " FROM (SELECT *, row_number() OVER (PARTITION BY source_id"
                 "   ORDER BY published_at DESC, fetched_at DESC, id) AS turn"
                 "   FROM raw_items WHERE extracted_at IS NULL"
@@ -216,8 +225,8 @@ class PostgresFetchStore:
             rows = await cur.fetchall()
         pending = []
         for row in rows:
-            source = _source(row[8:])
-            item = RawItem(source.id, *row[:8])
+            source = _source(row[9:])
+            item = replace(RawItem(source.id, *row[:8]), categories=tuple(row[8]))
             pending.append((item, source))
         return pending
 

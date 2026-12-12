@@ -1,0 +1,18 @@
+# Off-topic stories the bias axes don't measure. The worker drops them at extraction,
+# before they cost page fetches, embeddings or LLM calls (#605). SKIP_TOPICS picks which
+# of the topics below are dropped (default: all three).
+#
+# Format: topic -> language (ISO 639-1) -> terms. A feed item is off-topic when a whole
+# segment of its URL path (`/spor/`, not `/sporcu-...`) or a whole feed category equals
+# a term. Terms of every language are matched, since outlets often use English slugs.
+# Matching ignores case and accents (Turkish ı/İ count as i), so `burclar` also matches
+# the category "Burçlar". Add a language by adding its terms under each topic.
+sports:
+  en: [sport, sports]
+  tr: [spor]
+magazine:
+  en: [celebrity, celebrities, showbiz, gossip]
+  tr: [magazin]
+horoscope:
+  en: [horoscope, horoscopes, astrology]
+  tr: [astroloji, burclar, burc-yorumlari]

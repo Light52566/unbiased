@@ -155,6 +155,13 @@
       "when": 1797030493732,
       "tag": "0021_sources_article_path",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797065962913,
+      "tag": "0022_raw_items_categories",
+      "breakpoints": true
     }
   ]
 }
