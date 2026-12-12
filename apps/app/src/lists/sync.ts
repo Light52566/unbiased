@@ -1,14 +1,7 @@
 import { ListDetailSchema, ListSchema, type ListDetail } from '@unbiased/shared';
 import { z } from 'zod';
 
-import {
-  DEFAULT_LIST_ID,
-  enqueue,
-  mergeRemote,
-  type ListsState,
-  type LocalList,
-  type Op,
-} from './model';
+import { DEFAULT_LIST_ID, enqueue, mergeRemote, type ListsState, type Op } from './model';
 
 export interface SyncDeps {
   baseUrl: string;
@@ -97,15 +90,10 @@ export async function pullLists(deps: SyncDeps): Promise<void> {
     );
     const fetched = details.filter((d): d is ListDetail => d !== null);
     const unfetched = new Set(lists.filter((_, i) => details[i] === null).map((l) => l.id));
-    // Kept device copies go in the server's order too; lists not yet sent stay last.
-    const order = new Map(lists.map((l, i) => [l.id, i]));
-    const rank = (l: LocalList) =>
-      l.id === DEFAULT_LIST_ID ? -1 : (order.get(l.serverId ?? '') ?? lists.length);
+    // Kept device copies go in the server's order too (see `mergeRemote`).
+    const serverOrder = lists.map((l) => l.id);
     // Merged against the state at this moment, so edits made during the fetch are kept.
-    deps.update((state) => {
-      const merged = mergeRemote(state, fetched, unfetched);
-      return { ...merged, lists: [...merged.lists].sort((a, b) => rank(a) - rank(b)) };
-    });
+    deps.update((state) => mergeRemote(state, fetched, unfetched, serverOrder));
   } catch {
     // Try again on the next start, sign-in, reconnect or foreground.
   }
