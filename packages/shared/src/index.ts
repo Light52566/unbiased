@@ -1,5 +1,6 @@
 export * from './admin.ts';
 export * from './article.ts';
+export * from './auth.ts';
 export * from './axis.ts';
 export * from './client.ts';
 export * from './common.ts';

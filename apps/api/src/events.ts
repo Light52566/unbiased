@@ -55,6 +55,22 @@ export const EventPageSchema = z
   })
   .openapi('EventPage');
 
+/**
+ * The event's stored title or, while none is set, a representative member's title: the one
+ * most similar to the event, then the earliest published. A member in `languages` wins first,
+ * so a reader filtering on Turkish sees a Turkish title when the event has one.
+ */
+function eventTitle(sql: Queryable, languages: string[] | undefined) {
+  const preferred = languages ? sql`(ta.language = any(${languages}::text[])) desc,` : sql``;
+  return sql`coalesce(e.title, (
+    select ta.title from event_articles tea
+    join articles ta on ta.id = tea.article_id
+    where tea.event_id = e.id
+    order by ${preferred} tea.similarity desc nulls last, ta.published_at asc nulls last, ta.id
+    limit 1
+  ))`;
+}
+
 interface EventRow {
   id: string;
   title: string | null;
@@ -77,7 +93,8 @@ export function makeListEvents(sql: Sql): ListEvents {
       );
     }
     const rows = await sql<EventRow[]>`
-      select e.id, e.title, count(*)::int as article_count, e.first_seen_at, e.last_seen_at,
+      select e.id, ${eventTitle(sql, languages)} as title, count(*)::int as article_count,
+        e.first_seen_at, e.last_seen_at,
         to_char(e.last_seen_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from events e
       join event_articles ea on ea.event_id = e.id
@@ -110,6 +127,8 @@ export type { EventDetail };
 export const EVENT_ARTICLES_DEFAULT_LIMIT = 50;
 
 export interface EventArticlesQuery {
+  /** Languages the reader prefers for the fallback title; members are not filtered. */
+  languages?: string[];
   limit: number;
   /** Position after the last article of a page, as on GET /feed. */
   cursor?: FeedCursor;
@@ -138,6 +157,11 @@ export const EventParamsSchema = z.object({
 
 /** Paging for the member articles: same limit/cursor params as GET /feed, larger default. */
 export const EventArticlesQuerySchema = FeedQuerySchema.pick({ limit: true, cursor: true }).extend({
+  languages: FeedQuerySchema.shape.languages.openapi({
+    description:
+      'BCP 47 languages the reader prefers for the title when the event has none of its own: ' +
+      'a member article in one of them gives it. Does not filter the articles. Comma-separated.',
+  }),
   limit: FeedQuerySchema.shape.limit.default(EVENT_ARTICLES_DEFAULT_LIMIT),
 });
 
@@ -178,10 +202,11 @@ export function makeGetEvent(sql: Sql): GetEvent {
 async function readEvent(
   sql: Queryable,
   id: string,
-  { limit, cursor }: EventArticlesQuery,
+  { languages, limit, cursor }: EventArticlesQuery,
 ): Promise<EventDetail | EventMoved | undefined> {
   const [event] = await sql<EventHeadRow[]>`
-      select id, title, first_seen_at, last_seen_at from events where id = ${id}::uuid
+      select e.id, ${eventTitle(sql, languages)} as title, e.first_seen_at, e.last_seen_at
+      from events e where e.id = ${id}::uuid
     `;
   if (!event) {
     // The worker collapses merge chains when it writes, so one hop reaches the final event.

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import { DEFAULT_LIST_NAME, type List, type ListDetail } from '@unbiased/shared';
+import { DEFAULT_LIST_NAME, NO_AUTH_METHODS, type List, type ListDetail } from '@unbiased/shared';
 
-import { NO_AUTH_METHODS, type AuthService, type AuthUser } from '../src/auth.js';
+import { type AuthService, type AuthUser } from '../src/auth.js';
 import { newShareToken, type ListStore } from '../src/lists/store.js';
 
 /** Auth whose session is the reader named by `Authorization: Bearer <id>`. */

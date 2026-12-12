@@ -76,6 +76,51 @@ describe.skipIf(!url)('settings on Postgres', () => {
     });
   });
 
+  it('refuses a stale PATCH and leaves the stored settings as they were', async () => {
+    const reader = `stale-${run}`;
+    await sql`insert into "user" (id, name, email) values (${reader}, ${reader}, ${`${reader}@example.org`})`;
+    try {
+      const seen = (await call(reader, 'PATCH', '/me/settings', { axes: turkishSettings.axes }))
+        .axes!.updatedAt;
+      // Back to back, so likely in the same millisecond: the version must still move on.
+      const won = await call(reader, 'PATCH', '/me/settings', {
+        axes: { version: 1, hidden: [] },
+        ifUpdatedAt: { axes: seen },
+      });
+      expect(won.axes!.updatedAt).not.toBe(seen);
+
+      const send = (body: unknown) =>
+        app.request('/me/settings', {
+          method: 'PATCH',
+          headers: as(reader),
+          body: JSON.stringify(body),
+        });
+      const stale = await send({
+        axes: { version: 1, hidden: ['social'] },
+        savedFeeds: turkishSettings.savedFeeds,
+        ifUpdatedAt: { axes: seen },
+      });
+      expect(stale.status).toBe(409);
+      const body = (await stale.json()) as { settings: unknown };
+      expect(UserSettingsSchema.parse(body.settings)).toEqual(won);
+      expect(await call(reader, 'GET', '/me/settings')).toEqual(won);
+
+      // Expecting no saved feeds while another device created them is refused too, and
+      // the other kind in the same request is rolled back.
+      await call(reader, 'PATCH', '/me/settings', { savedFeeds: turkishSettings.savedFeeds });
+      const now = await call(reader, 'GET', '/me/settings');
+      const late = await send({
+        axes: { version: 1, hidden: ['social'] },
+        savedFeeds: { version: 1, feeds: [] },
+        ifUpdatedAt: { axes: now.axes!.updatedAt, savedFeeds: null },
+      });
+      expect(late.status).toBe(409);
+      expect(await call(reader, 'GET', '/me/settings')).toEqual(now);
+    } finally {
+      await sql`delete from "user" where id = ${reader}`;
+    }
+  });
+
   it('drops a reader’s settings with their account', async () => {
     const gone = `gone-${run}`;
     await sql`insert into "user" (id, name, email) values (${gone}, ${gone}, ${`${gone}@example.org`})`;

@@ -82,3 +82,25 @@ export const UserSettingsInputSchema = z.strictObject({
   savedFeeds: SavedFeedSettingsSchema.optional(),
 });
 export type UserSettingsInput = z.infer<typeof UserSettingsInputSchema>;
+
+/**
+ * Optional precondition on `PATCH /me/settings`: for each kind named, the `updatedAt` the
+ * device last read, or null when it read none saved. If any kind named has changed since,
+ * nothing is written and the API answers 409 with the settings as they are now.
+ */
+export const SettingsPreconditionSchema = z.strictObject({
+  sources: TimestampSchema.nullable().optional(),
+  axes: TimestampSchema.nullable().optional(),
+  savedFeeds: TimestampSchema.nullable().optional(),
+});
+export type SettingsPrecondition = z.infer<typeof SettingsPreconditionSchema>;
+
+/**
+ * Body of `PATCH /me/settings`: the kinds to replace, and optionally `ifUpdatedAt` to
+ * refuse the write when another device changed them first. Without it the write always
+ * goes through.
+ */
+export const UserSettingsPatchSchema = UserSettingsInputSchema.extend({
+  ifUpdatedAt: SettingsPreconditionSchema.optional(),
+});
+export type UserSettingsPatch = z.infer<typeof UserSettingsPatchSchema>;
