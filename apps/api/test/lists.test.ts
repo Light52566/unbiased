@@ -92,6 +92,35 @@ describe('/lists', () => {
     expect((await call(app, 'ayse', 'GET', `/lists/${list.id}`)).status).toBe(404);
   });
 
+  it('gives back-to-back writes to a list different versions', async () => {
+    const app = listApp();
+    const list = (await (await call(app, 'ayse', 'POST', '/lists', { name: 'Sürüm' })).json()) as {
+      id: string;
+      version: number;
+    };
+    const item = `/lists/${list.id}/items/${ARTICLE}`;
+    const seen = [list.version];
+    for (const [method, path, body] of [
+      ['PUT', item, { note: 'bir' }],
+      ['PUT', item, { note: 'iki' }],
+      ['PATCH', `/lists/${list.id}`, { name: 'Sürüm 2' }],
+      ['DELETE', item, undefined],
+    ] as const) {
+      expect((await call(app, 'ayse', method, path, body)).status).toBeLessThan(300);
+      const read = await call(app, 'ayse', 'GET', `/lists/${list.id}`);
+      seen.push(((await read.json()) as { version: number }).version);
+    }
+    expect(seen).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('documents the list version in the OpenAPI document', async () => {
+    const doc = (await (await listApp().request('/openapi.json')).json()) as {
+      components: { schemas: Record<string, { required?: string[] }> };
+    };
+    expect(doc.components.schemas.List?.required).toContain('version');
+    expect(doc.components.schemas.ListDetail?.required).toContain('version');
+  });
+
   it('rejects blank or long names, unknown fields, bad ids and unknown articles', async () => {
     const app = listApp();
     expect((await call(app, 'ayse', 'POST', '/lists', { name: '   ' })).status).toBe(400);

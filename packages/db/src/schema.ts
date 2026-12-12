@@ -556,6 +556,11 @@ export const lists = pgTable(
     shareToken: text('share_token'),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Goes up by one on every write to the list or its items, so two writes always differ
+     * even within one millisecond (`updated_at` reaches readers in whole milliseconds).
+     */
+    version: integer('version').notNull().default(1),
   },
   (t) => [
     index('lists_user_id_idx').on(t.userId, t.createdAt),

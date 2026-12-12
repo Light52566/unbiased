@@ -53,6 +53,7 @@ interface ListRow {
   item_count: number;
   created_at: Date;
   updated_at: Date;
+  version: number;
 }
 
 interface ItemRow {
@@ -75,6 +76,7 @@ const toList = (r: ListRow): List => ({
   itemCount: r.item_count,
   createdAt: r.created_at.toISOString(),
   updatedAt: r.updated_at.toISOString(),
+  version: r.version,
 });
 
 const toItem = (r: ItemRow): ListItem => ({
@@ -94,7 +96,7 @@ const toItem = (r: ItemRow): ListItem => ({
 /** ListStore backed by the `lists` and `list_items` tables (packages/db/src/schema.ts). */
 export function createPgListStore(sql: Sql): ListStore {
   const listRows = (userId: string, listId: string | null) => sql<ListRow[]>`
-    select l.id, l.name, l.is_default, l.created_at, l.updated_at,
+    select l.id, l.name, l.is_default, l.created_at, l.updated_at, l.version,
       (select count(*)::int from list_items i where i.list_id = l.id) as item_count
     from lists l
     where l.user_id = ${userId} and (${listId}::uuid is null or l.id = ${listId}::uuid)
@@ -131,13 +133,13 @@ export function createPgListStore(sql: Sql): ListStore {
     async create(userId, name) {
       const [row] = await sql<ListRow[]>`
         insert into lists (user_id, name) values (${userId}, ${name})
-        returning id, name, is_default, created_at, updated_at, 0 as item_count`;
+        returning id, name, is_default, created_at, updated_at, version, 0 as item_count`;
       return toList(row!);
     },
 
     async rename(userId, listId, name) {
       const [row] = await sql<{ id: string }[]>`
-        update lists set name = ${name}, updated_at = now()
+        update lists set name = ${name}, updated_at = now(), version = version + 1
         where id = ${listId} and user_id = ${userId}
         returning id`;
       if (!row) return undefined;
@@ -168,7 +170,7 @@ export function createPgListStore(sql: Sql): ListStore {
           on conflict (list_id, article_id) do update
             set note = case when ${note === undefined}::boolean then list_items.note else excluded.note end
           returning (xmax = 0) as inserted`;
-        await tx`update lists set updated_at = now() where id = ${listId}`;
+        await tx`update lists set updated_at = now(), version = version + 1 where id = ${listId}`;
         return row!.inserted ? ('created' as const) : ('updated' as const);
       });
     },
@@ -180,7 +182,7 @@ export function createPgListStore(sql: Sql): ListStore {
           and i.article_id = ${articleId}
         returning i.article_id`;
       if (rows.length === 0) return false;
-      await sql`update lists set updated_at = now() where id = ${listId}`;
+      await sql`update lists set updated_at = now(), version = version + 1 where id = ${listId}`;
       return true;
     },
 

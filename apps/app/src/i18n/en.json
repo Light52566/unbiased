@@ -129,6 +129,19 @@
     "saveNote": "Save note",
     "remove": "Remove",
     "removeFrom": "Remove {{title}} from {{name}}",
+    "sharing": {
+      "share": "Share link",
+      "shareNamed": "Share a link to {{name}}",
+      "stop": "Stop sharing",
+      "stopNamed": "Stop sharing {{name}}",
+      "signedOut": "Sign in to share this list by link.",
+      "unsynced": "This list can be shared once it has synced to your account.",
+      "shared": "Anyone with this link can see the list: {{url}}",
+      "copied": "Link copied. Anyone with it can see the list: {{url}}",
+      "shown": "Copy this link to share the list: {{url}}",
+      "stopped": "Sharing stopped. The old link no longer works.",
+      "error": "Couldn't update the link. Check your connection and try again."
+    },
     "shared": {
       "heading": "A shared list on Unbiased",
       "updated": "Updated {{date}}",

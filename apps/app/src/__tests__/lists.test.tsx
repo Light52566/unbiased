@@ -146,6 +146,7 @@ function fakeApi(status: (method: string, path: string) => number = () => 200) {
             itemCount: 0,
             createdAt: NOW,
             updatedAt: NOW,
+            version: 1,
           }
         : {
             lists: [
@@ -156,6 +157,7 @@ function fakeApi(status: (method: string, path: string) => number = () => 200) {
                 itemCount: 0,
                 createdAt: NOW,
                 updatedAt: NOW,
+                version: 1,
               },
             ],
           };
@@ -323,6 +325,7 @@ describe('pulling lists made on other devices', () => {
     itemCount: items.length,
     createdAt: NOW,
     updatedAt: NOW,
+    version: 1,
     items,
   });
   // What the web app saved: a note on the Saved list and a new Turkish list.
@@ -339,14 +342,14 @@ describe('pulling lists made on other devices', () => {
         serverId: SERVER_DEFAULT,
         name: null, // still shown under its localized name
         items: [{ article: story, note: 'webden not', addedAt: NOW }],
-        pulledAt: NOW,
+        pulledVersion: 1,
       },
       {
         id: SERVER_WEB,
         serverId: SERVER_WEB,
         name: 'Seçimler',
         items: [{ article: other, note: null, addedAt: '2026-12-11T09:00:00Z' }],
-        pulledAt: NOW,
+        pulledVersion: 1,
       },
     ]);
     expect(s.outbox).toEqual([]);
@@ -480,7 +483,7 @@ describe('pulling lists made on other devices', () => {
         serverId: SERVER_DEFAULT,
         name: null,
         items: [{ article: story, note: 'webden not', addedAt: NOW }],
-        pulledAt: NOW,
+        pulledVersion: 1,
       },
       webHere, // not deleted or emptied: the next pull tries it again
     ]);
@@ -522,20 +525,21 @@ describe('pulling lists made on other devices', () => {
       expect(await pull(s)).toEqual(s);
       expect(calls).toEqual(['/lists']);
 
-      // The web app adds a Turkish story to Seçimler and renames it.
+      // The web app adds a Turkish story to Seçimler and renames it, in the same millisecond
+      // as the last pull: only `version` tells the change apart.
       server[1] = {
         ...remoteList(SERVER_WEB, 'Seçim 2027', [
           remoteItem(third, 'Ankara notu', LATER),
           remoteItem(other, null, '2026-12-11T09:00:00Z'),
         ]),
-        updatedAt: LATER,
+        version: 2,
       };
       calls.length = 0;
       s = await pull(s);
       expect(calls).toEqual(['/lists', `/lists/${SERVER_WEB}`]);
       const web = s.lists.find((l) => l.id === SERVER_WEB);
       expect(web?.name).toBe('Seçim 2027');
-      expect(web?.pulledAt).toBe(LATER);
+      expect(web?.pulledVersion).toBe(2);
       expect(web?.items.map((i) => [i.article.title, i.note])).toEqual([
         [third.title, 'Ankara notu'],
         [other.title, null],
@@ -561,7 +565,7 @@ describe('pulling lists made on other devices', () => {
         ...remoteList(SERVER_WEB, 'Seçim 2027', [
           remoteItem(other, 'webden not', '2026-12-11T09:00:00Z'),
         ]),
-        updatedAt: LATER,
+        version: 2,
       };
       const calls = serve(server);
       s = await pull(s);
@@ -584,7 +588,7 @@ describe('pulling lists made on other devices', () => {
       fakeApi((method) => (method === 'PUT' ? 404 : 200));
       s = await flush(s);
       expect(s.outbox).toEqual([]);
-      expect(s.lists.find((l) => l.id === SERVER_WEB)?.pulledAt).toBeUndefined();
+      expect(s.lists.find((l) => l.id === SERVER_WEB)?.pulledVersion).toBeUndefined();
 
       const calls = serve([...remote]);
       s = await pull(s);
