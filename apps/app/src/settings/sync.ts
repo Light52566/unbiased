@@ -1,16 +1,20 @@
 // Keeps the reader's sources, region, axes and saved feeds in step with their account
-// (`/me/settings`) while signed in. The device files stay as an offline cache; signed out,
-// nothing here runs and the choices stay on the device only.
+// (`/me/settings`) while signed in. The device files stay as an offline cache. Signing out
+// resets them to defaults, so the next reader on the device never inherits them; a reader who
+// never signs in keeps them on the device only.
 import type { UserSettings, UserSettingsInput } from '@unbiased/shared';
 
+import { DEFAULT_AXIS_PREFS } from '@/axes/prefs';
 import { getAxisPrefs, loadAxisPrefs, replaceAxisPrefs } from '@/axes/useAxisPrefs';
 import { getSavedFeeds, loadSavedFeeds, replaceSavedFeeds } from '@/savedFeeds/useSavedFeeds';
+import { DEFAULT_PREFS } from '@/sources/prefs';
 import { getSourcePrefs, loadSourcePrefs, replaceSourcePrefs } from '@/sources/useSourcePrefs';
 
 import { accountApi } from './api';
 import {
   clearDirty,
   dirtyKinds,
+  forgetDirty,
   loadDirtyKinds,
   markDirty,
   SETTINGS_KINDS,
@@ -25,9 +29,12 @@ import {
   sourcePrefsFrom,
 } from './documents';
 import { setSettingsPush } from './push';
+import { readStoredOwner, writeStoredOwner } from './storage';
 
 /** Bumped on every start and stop, so an answer for an earlier session is dropped. */
 let generation = 0;
+/** The account being synced; dirty flags are set and cleared for it only. */
+let userOfSync: string | null = null;
 /** True once the sign-in import is done and changes are written through. */
 let live = false;
 /** Changes sent since start; a refresh started before one of them is stale. */
@@ -45,7 +52,7 @@ const kindsOf = (input: UserSettingsInput) =>
  * this device that the account has not confirmed yet: those are newer and are being sent.
  */
 function adopt(settings: UserSettings) {
-  const pending = new Set(dirtyKinds());
+  const pending = new Set(dirtyKinds(userOfSync));
   if (settings.sources && !pending.has('sources')) {
     replaceSourcePrefs(sourcePrefsFrom(settings.sources.data));
   }
@@ -53,6 +60,15 @@ function adopt(settings: UserSettings) {
   if (settings.savedFeeds && !pending.has('savedFeeds')) {
     replaceSavedFeeds(savedFeedsFrom(settings.savedFeeds.data));
   }
+}
+
+const loadLocal = () => Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds()]);
+
+/** Back to the defaults a new install has, on the device too. Nothing is sent. */
+function resetLocal() {
+  replaceSourcePrefs(DEFAULT_PREFS);
+  replaceAxisPrefs(DEFAULT_AXIS_PREFS);
+  replaceSavedFeeds([]);
 }
 
 /** This device's choices as an upload. A v1 source list not yet converted is left out. */
@@ -68,6 +84,7 @@ export function localSettings(): UserSettingsInput {
 function write(input: UserSettingsInput) {
   sent += 1;
   const id = sent;
+  const userId = userOfSync;
   const kinds = kindsOf(input);
   // Pending until the account confirms it; a failure leaves the kind dirty, so the next
   // start (or the next change of that kind) sends the device copy again.
@@ -77,7 +94,13 @@ function write(input: UserSettingsInput) {
   writes = writes
     .then(() => accountApi.patchSettings(input))
     .then(
-      () => clearDirty(kinds.filter((kind) => lastWrite[kind] === id)),
+      () => {
+        if (userId !== null)
+          clearDirty(
+            userId,
+            kinds.filter((kind) => lastWrite[kind] === id),
+          );
+      },
       () => undefined,
     );
 }
@@ -95,11 +118,21 @@ function hold(input: UserSettingsInput) {
  * adopted. After this, each change is written through. Call once the device copy has loaded
  * and a v1 source list has been converted, so it is not left out of the upload.
  */
-export async function startSettingsSync(): Promise<void> {
+export async function startSettingsSync(userId: string): Promise<void> {
   const mine = ++generation;
   live = false;
+  userOfSync = userId;
   setSettingsPush(hold);
-  await Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds(), loadDirtyKinds()]);
+  // Only this account's flags load: another account's never get sent to this one.
+  const [owner] = await Promise.all([readStoredOwner(), loadLocal(), loadDirtyKinds(userId)]);
+  if (mine !== generation) return;
+  // Choices synced with another account (its sign-out was missed) are not this reader's,
+  // and neither are flags held for them meanwhile.
+  if (owner !== null && owner !== userId) {
+    resetLocal();
+    clearDirty(userId, SETTINGS_KINDS);
+  }
+  await writeStoredOwner(userId);
   if (mine !== generation) return;
   let settings: UserSettings;
   try {
@@ -109,7 +142,7 @@ export async function startSettingsSync(): Promise<void> {
     return;
   }
   if (mine !== generation) return;
-  const pending = dirtyKinds();
+  const pending = dirtyKinds(userId);
   if (pending.length > 0) {
     const local = localSettings();
     write(Object.fromEntries(pending.map((kind) => [kind, local[kind]])));
@@ -136,9 +169,24 @@ export async function refreshSettings(): Promise<void> {
   adopt(settings);
 }
 
-/** Signed out: back to device only. The local copy stays as it is. */
+/** Sync ends (signed out, or another reader signed in): back to device only. */
 export function stopSettingsSync() {
   generation += 1;
   live = false;
   setSettingsPush(null);
+}
+
+/**
+ * Signed out: if the device's choices were synced with an account, reset them to defaults
+ * so the next reader neither sees them nor uploads them to their own account. Choices made
+ * by a reader who never signed in are kept.
+ */
+export async function forgetAccountSettings(): Promise<void> {
+  const mine = generation;
+  const [owner] = await Promise.all([readStoredOwner(), loadLocal()]);
+  // A sign-in started meanwhile does its own check.
+  if (owner === null || mine !== generation) return;
+  resetLocal();
+  forgetDirty();
+  await writeStoredOwner(null);
 }

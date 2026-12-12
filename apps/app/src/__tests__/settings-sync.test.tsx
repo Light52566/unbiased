@@ -153,7 +153,8 @@ describe('settings sync', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await waitFor(() => expect(account.axes).not.toBeNull());
 
-    act(() => updateAxisPrefs(() => ({ hidden: ['social'] })));
+    // Async act: a sync one inside this async test leaves later renders in the file blank.
+    await act(async () => updateAxisPrefs(() => ({ hidden: ['social'] })));
     await waitFor(() =>
       expect(settingsCalls(calls).at(-1)).toMatchObject({
         method: 'PATCH',
@@ -174,11 +175,67 @@ describe('settings sync', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
     await Promise.all([loadSourcePrefs(), loadAxisPrefs(), loadSavedFeeds()]);
 
-    act(() => updateAxisPrefs(() => ({ hidden: ['social'] })));
+    await act(async () => updateAxisPrefs(() => ({ hidden: ['social'] })));
     await waitFor(() => expect(getAxisPrefs().hidden).toEqual(['social']));
     await act(() => refreshSettings());
     expect(settingsCalls(calls)).toEqual([]);
+    // Never signed in, so nothing is reset: the device keeps every choice.
     expect(getSavedFeeds()).toEqual([FEED]);
+    expect(getSourcePrefs().off).toEqual([A]);
+    expect(getSourcePrefs().region).toBe('TR');
+    expect(JSON.parse((await readStored())!).lists[0].off).toEqual([A]);
+  });
+
+  /** Reader A, with the seeded device choices, signs in to an empty account. */
+  async function signInReaderA() {
+    await seedDevice();
+    mockApi({ ...EMPTY });
+    fakeAuth.signIn('a@example.org', 'user-a');
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await waitFor(() => expect(getSourcePrefs().off).toEqual([A]));
+  }
+
+  /** B's account must hold nothing of A's: no source, axis, region or saved feed. */
+  function expectNothingOfA(call: Call | undefined, account: UserSettings) {
+    expect(call).toMatchObject({ method: 'POST', path: '/me/settings/import' });
+    expect(call!.body!.sources).toMatchObject({ lists: [{ id: 'main', off: [], on: [] }] });
+    expect(call!.body!.sources).not.toHaveProperty('region');
+    expect(call!.body!.axes).toEqual({ version: 1, hidden: [] });
+    expect(call!.body!.savedFeeds).toEqual({ version: 1, feeds: [] });
+    const stored = JSON.stringify(account);
+    expect(stored).not.toContain(A);
+    expect(stored).not.toContain('economic');
+    expect(stored).not.toContain(FEED.name);
+  }
+
+  it("resets the device on sign-out, so the next reader's account gets nothing", async () => {
+    await signInReaderA();
+
+    await act(async () => {
+      await fakeAuth.signOut();
+    });
+    await waitFor(() => expect(getSavedFeeds()).toEqual([]));
+    expect(getSourcePrefs().off).toEqual([]);
+    expect(getAxisPrefs().hidden).toEqual([]);
+    expect(JSON.parse((await readStored())!).lists[0].off).toEqual([]);
+
+    const account: UserSettings = { ...EMPTY };
+    const calls = mockApi(account);
+    await act(async () => fakeAuth.signIn('b@example.org', 'user-b'));
+    await waitFor(() => expect(account.savedFeeds).not.toBeNull());
+    expectNothingOfA(settingsCalls(calls)[0], account);
+  });
+
+  it('resets the device when another account signs in without a sign-out first', async () => {
+    await signInReaderA();
+
+    const account: UserSettings = { ...EMPTY };
+    const calls = mockApi(account);
+    await act(async () => fakeAuth.signIn('b@example.org', 'user-b'));
+    await waitFor(() => expect(account.savedFeeds).not.toBeNull());
+    expect(settingsCalls(calls)).toHaveLength(1);
+    expectNothingOfA(settingsCalls(calls)[0], account);
+    expect(getSourcePrefs().off).toEqual([]);
   });
 
   describe('a change made offline', () => {
@@ -202,8 +259,11 @@ describe('settings sync', () => {
       savedFeeds: { data: { version: 1, feeds: [FEED] }, updatedAt: AT },
     });
 
+    // fakeAuth.signIn's default user id.
+    const USER = 'u1';
+
     /** Quit and open the app again: memory is gone, the device files stay. */
-    async function restart() {
+    async function restart(userId = USER) {
       // Let the device files finish writing before the "quit".
       await dirtySaved();
       stopSettingsSync();
@@ -211,7 +271,7 @@ describe('settings sync', () => {
       resetAxisPrefsMemory();
       resetSavedFeedsMemory();
       resetDirtyMemory();
-      await startSettingsSync();
+      await startSettingsSync(userId);
       // Let the writes queued by the start finish.
       await refreshSettings();
     }
@@ -221,7 +281,7 @@ describe('settings sync', () => {
       const calls = mockApi(account);
       const online = global.fetch;
       fakeAuth.signIn('okur@example.org');
-      await startSettingsSync();
+      await startSettingsSync(USER);
       expect(getSavedFeeds()).toEqual([FEED]);
 
       global.fetch = offline;
@@ -258,7 +318,7 @@ describe('settings sync', () => {
       await writeStoredFeeds(JSON.stringify({ version: 1, feeds: [FEED] }));
 
       global.fetch = offline;
-      await startSettingsSync();
+      await startSettingsSync(USER);
       updateSavedFeeds((feeds) => [...feeds, OFFLINE_FEED]);
       updateAxisPrefs(() => ({ hidden: ['social'] }));
 
@@ -280,7 +340,7 @@ describe('settings sync', () => {
       mockApi(account);
       const online = global.fetch;
       fakeAuth.signIn('okur@example.org');
-      await startSettingsSync();
+      await startSettingsSync(USER);
 
       global.fetch = offline;
       updateSavedFeeds((feeds) => [...feeds, OFFLINE_FEED]);
@@ -289,6 +349,34 @@ describe('settings sync', () => {
       global.fetch = online;
       await refreshSettings();
       expect(getSavedFeeds()).toEqual([FEED, OFFLINE_FEED]);
+    });
+
+    it('is never sent to another account that signs in on the device', async () => {
+      mockApi(accountWith([B]));
+      fakeAuth.signIn('okur@example.org');
+      await startSettingsSync(USER);
+
+      global.fetch = offline;
+      updateSavedFeeds((feeds) => [...feeds, OFFLINE_FEED]);
+      updateAxisPrefs(() => ({ hidden: ['social'] }));
+      await refreshSettings();
+
+      // The sign-out was missed: the next start is for another account.
+      const other: UserSettings = { ...EMPTY };
+      const calls = mockApi(other);
+      fakeAuth.signIn('b@example.org', 'user-b');
+      await restart('user-b');
+
+      expect(settingsCalls(calls).filter((c) => c.method === 'PATCH')).toEqual([]);
+      const stored = JSON.stringify(other);
+      expect(stored).not.toContain(OFFLINE_FEED.name);
+      expect(stored).not.toContain('social');
+      expect(getSavedFeeds()).toEqual([]);
+
+      // Nor do the first account's flags come back for the second one later.
+      calls.length = 0;
+      await restart('user-b');
+      expect(settingsCalls(calls).map((c) => c.method)).toEqual(['POST', 'GET']);
     });
   });
 });

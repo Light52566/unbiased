@@ -48,14 +48,20 @@ jest.mock('@/savedFeeds/storage', () => {
 });
 
 jest.mock('@/settings/storage', () => {
-  let stored: string | null = null;
+  let dirty: string | null = null;
+  let owner: string | null = null;
   return {
-    readStoredDirty: jest.fn(async () => stored),
+    readStoredDirty: jest.fn(async () => dirty),
     writeStoredDirty: jest.fn(async (text: string) => {
-      stored = text;
+      dirty = text;
+    }),
+    readStoredOwner: jest.fn(async () => owner),
+    writeStoredOwner: jest.fn(async (userId: string | null) => {
+      owner = userId;
     }),
     clearStoredForTests: () => {
-      stored = null;
+      dirty = null;
+      owner = null;
     },
   };
 });
