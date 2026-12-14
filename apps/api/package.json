@@ -21,7 +21,7 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "nodemailer": "^7.0.13",
-    "postgres": "^4.2.0",
+    "postgres": "^4.3.0",
     "tldts": "^6.1.86",
     "zod": "^4.6.7"
   },
