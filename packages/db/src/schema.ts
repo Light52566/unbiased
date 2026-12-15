@@ -18,7 +18,7 @@ import {
   uuid,
   vector,
 } from 'drizzle-orm/pg-core';
-import type { AxisId, EvidenceSpan, LocalizedText } from '@unbiased/shared';
+import type { AxisId, EvidenceSpan, LocalizedText, ScoreBasis } from '@unbiased/shared';
 
 /** Dimension of article embeddings (BGE-M3 dense vectors). */
 export const EMBEDDING_DIMENSIONS = 1024;
@@ -228,6 +228,12 @@ export const articleScores = pgTable(
      * Above the blend threshold it has already lowered `confidence` (#30). Null otherwise.
      */
     disagreement: real('disagreement'),
+    /**
+     * Blended rows only: what the blend rests on besides the source prior (#694). `llm`
+     * when an LLM scored the axis, else `classifier` (a trained model stood in, e.g. when
+     * the LLM budget ran out), else `prior`. Null on component rows and older blends.
+     */
+    basis: text('basis').$type<ScoreBasis>(),
     createdAt: createdAt(),
   },
   (t) => [

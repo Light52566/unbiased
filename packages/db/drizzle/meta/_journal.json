@@ -169,6 +169,13 @@
       "when": 1797081586517,
       "tag": "0023_lists_version",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797363690124,
+      "tag": "0024_article_scores_basis",
+      "breakpoints": true
     }
   ]
 }
