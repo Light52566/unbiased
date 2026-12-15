@@ -14,7 +14,8 @@ import { parseCorsOrigins } from './cors.js';
 import { connect, makeDbCheck } from './db.js';
 import { makeGetEvent, makeListEvents } from './events.js';
 import { makeListFeed } from './feed.js';
-import { clientAddress, envInt } from './rate-limit.js';
+import { Redis } from 'ioredis';
+import { clientAddress, envInt, memoryStore, redisStore } from './rate-limit.js';
 import { createPgListStore } from './lists/store.js';
 import { createPgSettingsStore } from './settings/store.js';
 import { createPgSourceStore } from './sources/store.js';
@@ -29,6 +30,24 @@ const reportError = initMonitoring({
   environment: process.env.SENTRY_ENVIRONMENT,
 });
 const sql = connect();
+// Rate-limit windows live in Redis when REDIS_URL is set, shared by every API process. If
+// Redis is unreachable, each request is counted in this process instead (warned once a minute).
+const redisUrl = process.env.REDIS_URL?.trim();
+const redis = redisUrl
+  ? new Redis(redisUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false })
+  : undefined;
+redis?.on('error', () => {}); // Reported through onError below; ioredis reconnects itself.
+let lastRedisWarning = 0;
+const rateLimitStore = redis
+  ? redisStore(redis, {
+      fallback: memoryStore(),
+      onError: (err) => {
+        if (Date.now() - lastRedisWarning < 60_000) return;
+        lastRedisWarning = Date.now();
+        console.warn('rate limits: Redis unavailable, counting in memory', err);
+      },
+    })
+  : undefined;
 const adminStore = sql ? createPgAdminStore(sql) : undefined;
 const budgetEnv = process.env.LLM_DAILY_BUDGET_USD?.trim();
 const corsOrigins = parseCorsOrigins(process.env.CORS_ORIGINS);
@@ -54,6 +73,7 @@ const app = createApp({
   version,
   reportError,
   checkDb: makeDbCheck(sql),
+  rateLimitStore,
   listFeed: sql ? makeListFeed(sql) : undefined,
   listEvents: sql ? makeListEvents(sql) : undefined,
   getEvent: sql ? makeGetEvent(sql) : undefined,
@@ -70,12 +90,20 @@ const app = createApp({
     windowMs: envInt(process.env.SOURCES_RATE_WINDOW_SECONDS, 60) * 1000,
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
   },
+  sourcesUserRateLimit: {
+    limit: envInt(process.env.SOURCES_USER_RATE_LIMIT, 50),
+    windowMs: envInt(process.env.SOURCES_USER_RATE_WINDOW_SECONDS, 86_400) * 1000,
+  },
   corsOrigins,
   score: { workerUrl: process.env.WORKER_URL || undefined },
   scoreRateLimit: {
     limit: envInt(process.env.SCORE_RATE_LIMIT, 10),
     windowMs: envInt(process.env.SCORE_RATE_WINDOW_SECONDS, 60) * 1000,
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
+  },
+  scoreUserRateLimit: {
+    limit: envInt(process.env.SCORE_USER_RATE_LIMIT, 200),
+    windowMs: envInt(process.env.SCORE_USER_RATE_WINDOW_SECONDS, 86_400) * 1000,
   },
   // Reads the worker's settings from the shared .env, but only whether each key is set.
   admin: {
@@ -109,6 +137,7 @@ const server = serve({ fetch: app.fetch, port }, (info) => {
 function shutdown() {
   server.close();
   void sql?.end({ timeout: 5 });
+  void redis?.quit();
   void flushMonitoring();
 }
 process.on('SIGTERM', shutdown);

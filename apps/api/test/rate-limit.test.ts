@@ -3,7 +3,7 @@ import { createApp } from '../src/app.js';
 // After app.js: zod must be extended with .openapi() before shared loads.
 import { isSourceErrorCode } from '@unbiased/shared';
 import { Hono } from 'hono';
-import { clientAddress, envInt, rateLimit } from '../src/rate-limit.js';
+import { clientAddress, envInt, memoryStore, rateLimit } from '../src/rate-limit.js';
 import { FetchError, type PageFetcher } from '../src/sources/safe-fetch.js';
 
 const RSS = '<rss version="2.0"><channel><title>X</title><language>tr</language></channel></rss>';
@@ -107,15 +107,17 @@ describe('POST /sources rate limit', () => {
 describe('rateLimit key cap', () => {
   const make = (maxKeys: number) => {
     const t = 1_000;
-    const limiter = rateLimit({
-      limit: 1,
-      windowMs: 60_000,
-      clientKey: (c) => c.req.query('k') ?? 'anon',
-      now: () => t,
-      maxKeys,
-    });
+    const limiter = memoryStore({ now: () => t, maxKeys });
     const app = new Hono();
-    app.use('*', limiter);
+    app.use(
+      '*',
+      rateLimit({
+        limit: 1,
+        windowMs: 60_000,
+        clientKey: (c) => c.req.query('k') ?? 'anon',
+        store: limiter,
+      }),
+    );
     app.get('/', (c) => c.text('ok'));
     const hit = (client: string) => app.request(`/?k=${encodeURIComponent(client)}`);
     return { limiter, hit };

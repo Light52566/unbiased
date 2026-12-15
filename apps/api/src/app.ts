@@ -23,7 +23,13 @@ import {
 import { AUTH_MOUNT, sessionMiddleware, type AuthService } from './auth.js';
 import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
 import type { AdminStore } from './admin-store.js';
-import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
+import {
+  clientAddress,
+  rateLimit,
+  signedInUser,
+  type RateLimitOptions,
+  type RateLimitStore,
+} from './rate-limit.js';
 import type { ReportError } from './monitoring.js';
 import { registerListRoutes } from './lists/routes.js';
 import type { ListStore } from './lists/store.js';
@@ -68,14 +74,26 @@ export interface AppDeps {
   fetchPage?: PageFetcher;
   /** Deadline for one whole feed discovery in POST /sources. */
   discoveryDeadlineMs?: number;
+  /**
+   * Where rate-limit windows are counted: Redis (REDIS_URL) in production, so every API
+   * process shares them and restarts keep them. Default: each limiter in this process's memory.
+   */
+  rateLimitStore?: RateLimitStore;
   /** Per-client limit on POST /sources. Defaults to 10 per minute by socket address. */
   sourcesRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
   /** Browser origins allowed by CORS (exact match). Empty or omitted: no CORS headers. */
   corsOrigins?: readonly string[];
   /** Worker that POST /score forwards to. Omit `workerUrl` and POST /score answers 503. */
   score?: ScoreRouteDeps;
+  /** Per signed-in reader limit on POST /sources, on top of the per-client one. 50 a day. */
+  sourcesUserRateLimit?: Partial<Pick<RateLimitOptions, 'windowMs'>> & { limit?: number };
   /** Per-client limit on POST /score. Defaults to 10 per minute by socket address. */
   scoreRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
+  /**
+   * Per signed-in reader limit on POST /score, on top of the per-client one, so one account
+   * on many addresses can't run up LLM costs. Defaults to 200 a day.
+   */
+  scoreUserRateLimit?: Partial<Pick<RateLimitOptions, 'windowMs'>> & { limit?: number };
   /** Admin dashboard routes; omitted = they answer 404. */
   admin?: AdminDeps;
   /** Counts app installs that load the feed (active users). Omit to count nothing. */
@@ -103,6 +121,9 @@ export const DEFAULT_SOURCES_RATE_LIMIT = 10;
 export const DEFAULT_SOURCES_RATE_WINDOW_MS = 60_000;
 export const DEFAULT_SCORE_RATE_LIMIT = 10;
 export const DEFAULT_SCORE_RATE_WINDOW_MS = 60_000;
+export const DEFAULT_SOURCES_USER_RATE_LIMIT = 50;
+export const DEFAULT_SCORE_USER_RATE_LIMIT = 200;
+export const DEFAULT_USER_RATE_WINDOW_MS = 24 * 60 * 60_000;
 export const DEFAULT_MAGIC_LINK_RATE_LIMIT = 10;
 export const DEFAULT_MAGIC_LINK_EMAIL_RATE_LIMIT = 3;
 export const DEFAULT_MAGIC_LINK_RATE_WINDOW_MS = 15 * 60_000;
@@ -371,11 +392,15 @@ export function createApp(deps: AppDeps) {
   app.post(
     `${AUTH_MOUNT}/sign-in/magic-link`,
     rateLimit({
+      name: 'magic-link:ip',
+      store: deps.rateLimitStore,
       limit: deps.magicLinkRateLimit?.limit ?? DEFAULT_MAGIC_LINK_RATE_LIMIT,
       windowMs: magicLinkWindowMs,
       clientKey: authClientKey,
     }),
     rateLimit({
+      name: 'magic-link:email',
+      store: deps.rateLimitStore,
       limit: deps.magicLinkRateLimit?.emailLimit ?? DEFAULT_MAGIC_LINK_EMAIL_RATE_LIMIT,
       windowMs: magicLinkWindowMs,
       clientKey: magicLinkEmail,
@@ -390,7 +415,7 @@ export function createApp(deps: AppDeps) {
     // as a single value. Hand it the address we resolved (last proxy hop with TRUST_PROXY, else
     // the socket), so it sees the real client and a visitor cannot pick their own.
     const headers = new Headers(c.req.raw.headers);
-    headers.set('x-forwarded-for', await authClientKey(c));
+    headers.set('x-forwarded-for', (await authClientKey(c)) ?? 'unknown');
     return deps.auth.handler(new Request(c.req.raw, { headers }));
   });
   // Every other route sees the reader (or null); requireUser gates those that need one.
@@ -520,13 +545,26 @@ export function createApp(deps: AppDeps) {
     return c.json({ axes }, 200);
   });
 
-  // Each POST /sources can make several outbound fetches, so it is rate limited per client.
+  // Each POST /sources can make several outbound fetches, so it is rate limited per client
+  // address and, for a signed-in reader, per account.
   const limitSources = rateLimit({
+    name: 'sources:ip',
+    store: deps.rateLimitStore,
     limit: deps.sourcesRateLimit?.limit ?? DEFAULT_SOURCES_RATE_LIMIT,
     windowMs: deps.sourcesRateLimit?.windowMs ?? DEFAULT_SOURCES_RATE_WINDOW_MS,
     clientKey: deps.sourcesRateLimit?.clientKey ?? clientAddress(false),
   });
+  const limitSourcesPerUser = rateLimit({
+    name: 'sources:user',
+    store: deps.rateLimitStore,
+    limit: deps.sourcesUserRateLimit?.limit ?? DEFAULT_SOURCES_USER_RATE_LIMIT,
+    windowMs: deps.sourcesUserRateLimit?.windowMs ?? DEFAULT_USER_RATE_WINDOW_MS,
+    clientKey: signedInUser,
+  });
   app.use('/sources', (c, next) => (c.req.method === 'POST' ? limitSources(c, next) : next()));
+  app.use('/sources', (c, next) =>
+    c.req.method === 'POST' ? limitSourcesPerUser(c, next) : next(),
+  );
 
   registerSourceRoutes(app, {
     sources: deps.sources,
@@ -534,13 +572,24 @@ export function createApp(deps: AppDeps) {
     discoveryDeadlineMs: deps.discoveryDeadlineMs,
   });
 
-  // Each POST /score makes paid LLM calls in the worker, so it is rate limited per client.
+  // Each POST /score makes paid LLM calls in the worker, so it is rate limited per client
+  // address and, for a signed-in reader, per account.
   const limitScore = rateLimit({
+    name: 'score:ip',
+    store: deps.rateLimitStore,
     limit: deps.scoreRateLimit?.limit ?? DEFAULT_SCORE_RATE_LIMIT,
     windowMs: deps.scoreRateLimit?.windowMs ?? DEFAULT_SCORE_RATE_WINDOW_MS,
     clientKey: deps.scoreRateLimit?.clientKey ?? clientAddress(false),
   });
+  const limitScorePerUser = rateLimit({
+    name: 'score:user',
+    store: deps.rateLimitStore,
+    limit: deps.scoreUserRateLimit?.limit ?? DEFAULT_SCORE_USER_RATE_LIMIT,
+    windowMs: deps.scoreUserRateLimit?.windowMs ?? DEFAULT_USER_RATE_WINDOW_MS,
+    clientKey: signedInUser,
+  });
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScore(c, next) : next()));
+  app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScorePerUser(c, next) : next()));
   registerScoreRoute(app, deps.score ?? {});
   registerListRoutes(app, { lists: deps.lists });
   registerSettingsRoutes(app, { settings: deps.settings });

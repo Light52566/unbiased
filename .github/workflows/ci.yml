@@ -97,8 +97,16 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U unbiased" --health-interval 5s
           --health-timeout 5s --health-retries 10
+      # The API's rate-limit store tests (apps/api/test/rate-limit-store.test.ts).
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgres://unbiased:unbiased@localhost:5432/unbiased_test
+      REDIS_URL: redis://localhost:6379
       TURBO_TELEMETRY_DISABLED: 1
     steps:
       - uses: actions/checkout@v7
