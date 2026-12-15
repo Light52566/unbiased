@@ -8,7 +8,7 @@ import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
 import { updateAxisPrefs } from '@/axes/useAxisPrefs';
 import { anyScored, feedMeters } from '@/feed/meters';
-import { setLocale } from '@/i18n';
+import { resources, setLocale } from '@/i18n';
 import { makeArticle, mockFeedPages } from '@/test-utils/mockFeed';
 
 jest.mock('expo-localization', () => ({
@@ -124,5 +124,33 @@ describe('feed cards with bias meters', () => {
     expect(screen.getByText('Meclis bütçeyi kabul etti')).toBeTruthy();
     expect(screen.getAllByTestId('bias-meter')).toHaveLength(1);
     expect(screen.getByText('Kalibre edilmedi')).toBeTruthy();
+  });
+
+  it('says a Turkish card was scored by BERT while the LLM has not scored it', async () => {
+    await act(() => setLocale('tr'));
+    mockFeedPages({
+      items: [
+        makeArticle(3, {
+          title: 'Bakan yeni paketi açıkladı',
+          language: 'tr',
+          country: 'TR',
+          scores: [
+            unscored('economic'),
+            unscored('social'),
+            axisScore('government_alignment', { score: 0.3, basis: 'classifier' }),
+          ],
+        }),
+        makeArticle(4, { scores: [axisScore('economic', { basis: 'llm' })] }),
+        makeArticle(5, { scores: [axisScore('social')] }), // a blend from before #694
+      ],
+      nextCursor: null,
+    });
+    await renderRouter(routes, { initialUrl: '/' });
+
+    expect(await screen.findByText(resources.tr.feed.scoredBy.classifier)).toBeTruthy();
+    expect(screen.getAllByTestId('story-card-note').map((n) => n.props.children)).toEqual([
+      resources.tr.feed.scoredBy.classifier,
+      resources.tr.feed.scoredBy.llm,
+    ]);
   });
 });
