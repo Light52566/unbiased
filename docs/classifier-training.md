@@ -43,10 +43,19 @@ the baseline yet.
 
 The file holds publisher text, so the dataset **must be private**.
 
-1. kaggle.com › Datasets › New Dataset. Upload `train.jsonl` and
-   `services/worker/training/train_classifier.py`, name it `unbiased-train`, keep
-   visibility **Private**, Create.
-2. To refresh it later: open the dataset › New Version, upload the new `train.jsonl`.
+1. kaggle.com › Datasets › New Dataset. Upload, as they are:
+   - `train.jsonl` from step 1 (the beta database's LLM labels),
+   - `inthread-all.jsonl` from the project folder's `training/` (articles labelled in
+     Claude threads by the daily task, no API tokens; skip it if you don't have it),
+   - `services/worker/training/train_classifier.py`.
+
+   Name it `unbiased-train`, keep visibility **Private**, Create.
+2. To refresh it later: open the dataset › New Version and upload the new files with the
+   same names. The notebook cell below does not change.
+
+Every `.jsonl` file in the dataset is trained on together; an article id that appears in
+two files is read once. Both files name outlets by web host (`aa.com.tr`), so an outlet
+in both is held out as one.
 
 ## 3. Train in a notebook
 
@@ -58,22 +67,23 @@ The file holds publisher text, so the dataset **must be private**.
 
 ```python
 !pip install -q onnx onnxruntime
-import glob
+import glob, os
 
-# Kaggle's mount folder for a dataset varies, so find the files wherever they are.
+# Kaggle's mount folder for a dataset varies, so find it from the script.
 S = glob.glob("/kaggle/input/**/train_classifier.py", recursive=True)[0]
-T = glob.glob("/kaggle/input/**/train.jsonl", recursive=True)[0]
+D = os.path.dirname(S)  # every .jsonl in here is training data
+print(sorted(os.listdir(D)))
 
 # Turkish (#57)
-!python {S} --data {T} --languages tr \
+!python {S} --data {D} --languages tr \
     --base dbmdz/bert-base-turkish-cased --name berturk --out /kaggle/working/clf-berturk
 
 # English and EU languages (#58)
-!python {S} --data {T} --languages en de fr es it pl \
+!python {S} --data {D} --languages en de fr es it pl \
     --base xlm-roberta-base --name xlmr --out /kaggle/working/clf-xlmr
 ```
 
-An `IndexError` on `glob` means a file is missing from the dataset: check its file list.
+An `IndexError` on `glob` means `train_classifier.py` is missing from the dataset.
 Regional tags count as their language (`en-us` trains as `en`).
 
 Each run prints, for held-out outlets, MAE and Spearman per axis next to
