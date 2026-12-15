@@ -20,6 +20,7 @@ from worker.fetch import (
     Source,
     _error_summary,
     backoff,
+    clamp_published,
 )
 
 FEEDS = Path(__file__).parent / "fixtures" / "feeds"
@@ -116,6 +117,38 @@ async def test_new_items_from_turkish_atom() -> None:
     assert item.summary == "Genel Kurul'da görüşmeler gece yarısına kadar sürecek."
     assert (item.language, item.country) == ("tr", "TR")
     assert item.published_at == datetime(2026, 12, 7, 16, 0, tzinfo=UTC)
+
+
+async def test_future_dated_items_are_dated_at_the_fetch() -> None:
+    # Fetched at 16:00 Istanbul time (13:00 UTC): the feed's 19:00 item is in the future.
+    fetched = datetime(2026, 12, 7, 13, 0, tzinfo=UTC)
+    server, store = Server({TR.feed_url: feed("tr_atom.xml")}), MemoryFetchStore()
+    result = await make_fetcher(server, store, [fetched]).fetch_source(TR)
+
+    assert result.new_items == 2
+    future = store.items[("tr", "urn:example:haber:2001")]
+    assert future.title == "Meclis'te bütçe görüşmeleri başladı"
+    assert future.published_at == fetched
+    past = store.items[("tr", "urn:example:haber:2002")]
+    assert past.published_at == datetime(2026, 12, 7, 11, 0, tzinfo=UTC)
+
+
+def test_clamp_published_keeps_past_and_exact_dates() -> None:
+    def item(guid: str, published_at: datetime) -> RawItem:
+        return RawItem(
+            source_id="tr",
+            guid=guid,
+            url=f"https://haber.example.com.tr/{guid}",
+            title="Ekonomi gündemi",
+            summary=None,
+            language="tr",
+            country="TR",
+            published_at=published_at,
+        )
+
+    past, exact, future = NOW - timedelta(days=2), NOW, NOW + timedelta(hours=5)
+    items = [item("a", past), item("b", exact), item("c", future)]
+    assert [i.published_at for i in clamp_published(items, NOW)] == [past, NOW, NOW]
 
 
 @pytest.mark.parametrize(("source", "name"), [(EN, "en_rss.xml"), (TR, "tr_atom.xml")])
