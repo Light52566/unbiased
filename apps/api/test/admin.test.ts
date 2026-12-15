@@ -31,6 +31,7 @@ function fakeStore(snapshot: Partial<StatsSnapshot> = {}) {
           activeUsers: 12,
         },
         models: [],
+        modelCosts: [],
         buckets: [
           {
             start: '2026-12-09',

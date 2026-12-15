@@ -133,6 +133,7 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
           <Totals stats={stats.data} />
           <Charts stats={stats.data} />
           <Models stats={stats.data} />
+          <ModelCosts stats={stats.data} period={period} />
         </>
       )}
       <Sources token={token} />
@@ -335,6 +336,63 @@ function Models({ stats }: { stats: AdminStats }) {
           })}
         </Text>
       ))}
+    </Card>
+  );
+}
+
+/** Each model's cost in every period side by side; the selected period's column is bold. */
+function ModelCosts({ stats, period }: { stats: AdminStats; period: StatsPeriod }) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize } = useTheme();
+  if (stats.modelCosts.length === 0) return null;
+  const cell = (
+    text: string,
+    opts: { key?: string; first?: boolean; bold?: boolean; muted?: boolean } = {},
+  ) => (
+    <Text
+      key={opts.key}
+      style={{
+        width: opts.first ? 180 : 96,
+        textAlign: opts.first ? 'left' : 'right',
+        color: opts.muted ? colors.textMuted : colors.text,
+        fontSize: fontSize.sm,
+        fontWeight: opts.bold ? '700' : '400',
+        fontVariant: ['tabular-nums'],
+      }}
+    >
+      {text}
+    </Text>
+  );
+  return (
+    <Card title={t('admin.modelCosts.title')}>
+      <ScrollView horizontal>
+        <View accessibilityRole="list" style={{ gap: spacing.xs }}>
+          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+            {cell(t('admin.modelCosts.model'), { first: true, muted: true })}
+            {STATS_PERIODS.map((p) =>
+              cell(t(`admin.period.${p}`), { key: p, muted: true, bold: p === period }),
+            )}
+          </View>
+          {stats.modelCosts.map((m) => (
+            <View
+              key={m.model}
+              accessibilityLabel={t('admin.modelCosts.row', {
+                model: m.model,
+                costs: STATS_PERIODS.map(
+                  (p) => `${t(`admin.period.${p}`)} ${usd(m.costUsd[p])}`,
+                ).join(', '),
+              })}
+              style={{ flexDirection: 'row', gap: spacing.sm }}
+            >
+              {cell(m.model, { first: true })}
+              {STATS_PERIODS.map((p) => cell(usd(m.costUsd[p]), { key: p, bold: p === period }))}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+        {t('admin.modelCosts.note')}
+      </Text>
     </Card>
   );
 }

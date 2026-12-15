@@ -45,6 +45,19 @@ export const ModelUsageSchema = z.object({
 });
 export type ModelUsage = z.infer<typeof ModelUsageSchema>;
 
+/** One model's cost (USD) in every window of `STATS_PERIODS`, whatever period was asked. */
+export const ModelCostsSchema = z.object({
+  model: z.string(),
+  costUsd: z.object({
+    day: z.number(),
+    week: z.number(),
+    month: z.number(),
+    year: z.number(),
+    all: z.number(),
+  }),
+});
+export type ModelCosts = z.infer<typeof ModelCostsSchema>;
+
 export const StatsPointSchema = z.object({
   /** First day of the bucket (YYYY-MM-DD). */
   start: z.string(),
@@ -80,6 +93,8 @@ export const AdminStatsSchema = z.object({
     activeUsers: z.number().int(),
   }),
   models: z.array(ModelUsageSchema),
+  /** Cost per model for every period, most expensive (all time) first. */
+  modelCosts: z.array(ModelCostsSchema),
   series: z.array(StatsPointSchema),
 });
 export type AdminStats = z.infer<typeof AdminStatsSchema>;

@@ -126,6 +126,7 @@ export async function buildStats(
     },
     totals: snap.totals,
     models: snap.models,
+    modelCosts: snap.modelCosts,
     series,
   });
 }
