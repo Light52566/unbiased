@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
+import { modelLines } from '@/story/models';
 import { availableScales, hasScores, meterData, type Scale, selectedScores } from '@/story/scores';
 import { useTheme } from '@/theme/useTheme';
 
@@ -135,6 +136,7 @@ function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
               colors={meterColors}
             />
             {meter.relative ? muted(describe(axis, meter.relative)) : null}
+            <ScoredBy score={score} />
             <Evidence score={score} axisName={localize(axis.name, i18n.language)} />
           </View>
         );
@@ -143,6 +145,27 @@ function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
         ? muted(t('story.scores.uncalibratedNote'))
         : null}
     </>
+  );
+}
+
+/**
+ * Which kind of model the shown score rests on, and each model's own score (#696): the LLM's
+ * when it has scored the story, else a trained classifier's (BERT) standing in.
+ */
+function ScoredBy({ score }: { score: ArticleAxisScore }) {
+  const { t } = useTranslation();
+  const { colors, fontSize } = useTheme();
+  const basis = score.basis === 'llm' || score.basis === 'classifier' ? score.basis : null;
+  const lines = modelLines(score.models ?? [], (kind) => t(`story.scores.kinds.${kind}`));
+  if (!basis && lines.length === 0) return null;
+  const style = { color: colors.textMuted, fontSize: fontSize.sm };
+  return (
+    <View testID={`scored-by-${score.axis}`}>
+      {basis ? <Text style={style}>{t(`story.scores.scoredBy.${basis}`)}</Text> : null}
+      {lines.length > 0 ? (
+        <Text style={style}>{t('story.scores.models', { list: lines.join(' · ') })}</Text>
+      ) : null}
+    </View>
   );
 }
 

@@ -12,6 +12,7 @@ import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { anyScored, feedMeters } from '@/feed/meters';
 import { useFeed } from '@/feed/useFeed';
 import { filterFromParams, filterToParams, orderFromParams, orderToParams } from '@/feed/urlFilter';
+import { scoredBy } from '@/story/models';
 import { FeedFilters } from '@/components/FeedFilters';
 import { useRegionName } from '@/components/RegionPicker';
 import { SaveButton } from '@/components/SaveButton';
@@ -180,7 +181,9 @@ export default function FeedScreen() {
   const biasFor = (item: FeedItem): StoryCardBias | undefined => {
     if (!axisPrefs.loaded || !axes.data) return undefined;
     const meters = feedMeters(item.scores, axes.data);
-    return meters.length > 0 ? { meters, visibleAxes, colors: meterColors } : undefined;
+    const by = scoredBy(item.scores, visibleAxes);
+    const note = by ? t(`feed.scoredBy.${by}`) : undefined;
+    return meters.length > 0 ? { meters, visibleAxes, colors: meterColors, note } : undefined;
   };
 
   const renderItem = ({ item }: { item: FeedItem }) => (

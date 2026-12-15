@@ -1,4 +1,4 @@
-import type { AxisId, FeedAxisScore } from '@unbiased/shared';
+import type { AxisId, FeedAxisScore, ScoreBasis } from '@unbiased/shared';
 import type { PendingQuery, Row } from 'postgres';
 
 import { uncertaintyBand } from './band.js';
@@ -26,6 +26,8 @@ export interface BlendRow {
   value: number;
   confidence: number;
   calibrated: boolean;
+  /** What the blend rests on besides the prior; null on blends from before #694. */
+  basis: ScoreBasis | null;
 }
 
 /** The global score on `axis` from its blend row, or nulls when the axis has none. */
@@ -39,6 +41,7 @@ export function globalScore(axis: AxisId, blend: BlendRow | undefined): FeedAxis
       high: null,
       scorerVersion: null,
       calibrated: null,
+      basis: null,
     };
   }
   const { low, high } = uncertaintyBand(blend.value, blend.confidence);
@@ -50,5 +53,6 @@ export function globalScore(axis: AxisId, blend: BlendRow | undefined): FeedAxis
     high,
     scorerVersion: blend.scorer_version,
     calibrated: blend.calibrated,
+    basis: blend.basis,
   };
 }

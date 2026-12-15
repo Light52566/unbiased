@@ -195,6 +195,7 @@ describe.skipIf(!url)('GET /feed on Postgres', () => {
       confidence: 0.8,
       scorerVersion: 'blend@1.0.0+new',
       calibrated: false,
+      basis: null, // a blend written before #694
     });
     expect(gov!.low!).toBeLessThan(0.6);
     expect(gov!.high!).toBeGreaterThan(0.6);

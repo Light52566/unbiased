@@ -24,6 +24,8 @@ export interface StoryCardBias {
   /** Axes the reader chose to see; leave out to show every meter. */
   visibleAxes?: readonly AxisId[];
   colors: BiasMeterColors;
+  /** A note under the meters, already translated, e.g. which model scored the story. */
+  note?: string;
 }
 
 /** The meters for the axes the reader chose, in the order given. */
@@ -128,6 +130,11 @@ export function StoryCard({
               colors={bias.colors}
             />
           ))}
+          {bias.note ? (
+            <Text testID="story-card-note" style={[styles.meta, { color: colors.textMuted }]}>
+              {bias.note}
+            </Text>
+          ) : null}
         </View>
       ) : null}
     </Pressable>
