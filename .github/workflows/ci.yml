@@ -56,6 +56,8 @@ jobs:
         run: bash scripts/board.test.sh
       - name: Test the deployed-build recorder (infra/prod/set-deploy-env.sh)
         run: bash infra/prod/set-deploy-env.test.sh
+      - name: Test the database restore script (infra/prod/restore.sh)
+        run: bash infra/prod/restore.test.sh
       - name: Validate YAML/JSON config files
         run: |
           python3 - <<'PY'

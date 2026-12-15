@@ -136,7 +136,7 @@ jobs:
         run: |
           dir="${BETA_DIR/#\~/$HOME}"
           mkdir -p "$dir/backups"
-          cp infra/prod/compose.yml infra/prod/Caddyfile infra/prod/backup.sh "$dir/"
+          cp infra/prod/compose.yml infra/prod/Caddyfile infra/prod/backup.sh infra/prod/restore.sh "$dir/"
           [ -f "$dir/.env" ] || { echo "::error::$dir/.env is missing; copy infra/prod/.env.example there and fill it in"; exit 1; }
           echo "STACK_DIR=$dir" >> "$GITHUB_ENV"
       - name: Pull images and restart

@@ -181,7 +181,11 @@ rclone config             # create a remote, e.g. "gdrive"
 On WSL, cron runs as a systemd service (`sudo systemctl enable --now cron`), and the
 keep-alive task from step 1 keeps it running.
 
-Restore: `gunzip -c backups/unbiased-<date>.sql.gz | docker compose exec -T postgres psql -U unbiased unbiased`.
+Restore with `./restore.sh backups/unbiased-<date>.sql.gz` (also copied on every deploy).
+`./restore.sh --check <file>` is the no-downtime drill: it loads the backup into a scratch
+database, compares row counts with the live one and drops it. Run it once a month and after
+changing the backup setup; the steps and the drill log are in
+[docs/runbooks/database-restore.md](runbooks/database-restore.md).
 
 ## 7. Error tracking
 
