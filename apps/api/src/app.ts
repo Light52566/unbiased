@@ -35,6 +35,8 @@ import { registerListRoutes } from './lists/routes.js';
 import type { ListStore } from './lists/store.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
 import { registerSettingsRoutes } from './settings/routes.js';
+import { registerAccountRoutes } from './account/routes.js';
+import type { AccountStore } from './account/store.js';
 import type { SettingsStore } from './settings/store.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
@@ -113,6 +115,8 @@ export interface AppDeps {
   lists?: ListStore;
   /** Readers' synced settings; omit when there is no database (/me/settings then answers 503). */
   settings?: SettingsStore;
+  /** Readers' data export and erasure; omit when there is no database (then 503). */
+  account?: AccountStore;
   /** Reports unhandled errors (Sentry when SENTRY_DSN is set, see monitoring.ts). */
   reportError?: ReportError;
 }
@@ -593,6 +597,7 @@ export function createApp(deps: AppDeps) {
   registerScoreRoute(app, deps.score ?? {});
   registerListRoutes(app, { lists: deps.lists });
   registerSettingsRoutes(app, { settings: deps.settings });
+  registerAccountRoutes(app, { account: deps.account });
   registerAdminRoutes(
     app,
     deps.admin ?? {

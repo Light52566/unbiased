@@ -18,6 +18,7 @@ import { Redis } from 'ioredis';
 import { clientAddress, envInt, memoryStore, redisStore } from './rate-limit.js';
 import { createPgListStore } from './lists/store.js';
 import { createPgSettingsStore } from './settings/store.js';
+import { createPgAccountStore } from './account/store.js';
 import { createPgSourceStore } from './sources/store.js';
 import { flushMonitoring, initMonitoring } from './monitoring.js';
 import { resolveVersion } from './version.js';
@@ -127,6 +128,7 @@ const app = createApp({
   },
   lists: listStore,
   settings: sql ? createPgSettingsStore(sql) : undefined,
+  account: sql ? createPgAccountStore(sql) : undefined,
 });
 const port = Number(process.env.PORT ?? 3000);
 
