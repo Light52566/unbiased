@@ -19,7 +19,7 @@
     "@unbiased/shared": "workspace:*",
     "better-auth": "1.7.30",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23",
+    "hono": "^5.0.1",
     "nodemailer": "^7.0.13",
     "postgres": "^4.2.0",
     "tldts": "^6.1.86",
