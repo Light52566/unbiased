@@ -299,6 +299,8 @@
     "axesLoading": "Loading bias axes",
     "axesError": "Bias axes could not be loaded",
     "retry": "Try again",
+    "sourceCountry": "{{country}}: {{picked}} of {{count}} sources picked",
+    "sourceCountryCount": "{{picked}}/{{count}}",
     "unknownSource": "Unknown source",
     "range": "{{axis}}: {{min}} to {{max}}",
     "anyPosition": "Any",

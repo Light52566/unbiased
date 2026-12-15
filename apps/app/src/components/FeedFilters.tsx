@@ -76,6 +76,8 @@ export function FeedFilters({
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const [open, setOpen] = useState(false);
+  // Countries whose sources are shown in the sheet; all start collapsed.
+  const [expanded, setExpanded] = useState<string[]>([]);
   // Axes (GET /axes) label the range controls and axis chips; load them only when shown.
   const axesQuery = useAxes({ enabled: open || filter.axisRanges !== undefined });
   const axes = axesQuery.data ?? [];
@@ -175,7 +177,7 @@ export function FeedFilters({
   );
   const listSection = (
     title: string,
-    field: 'sourceIds' | 'countries' | 'languages',
+    field: 'countries' | 'languages',
     options: string[],
     label: (value: string) => string,
   ) =>
@@ -189,6 +191,59 @@ export function FeedFilters({
           ),
         )
       : null;
+
+  // Sources, one collapsed row per country (in the UI language's order); a tap shows its sources.
+  const toggleCountry = (country: string) =>
+    setExpanded((open) =>
+      open.includes(country) ? open.filter((c) => c !== country) : [...open, country],
+    );
+  const sourceCountries = unique(sources.map((s) => s.country)).sort((a, b) =>
+    countryName(a, locale).localeCompare(countryName(b, locale), locale),
+  );
+  const sourceGroup = (country: string) => {
+    const name = countryName(country, locale);
+    const options = sources.filter((s) => s.country === country);
+    const picked = options.filter((s) => filter.sourceIds?.includes(s.id)).length;
+    const isOpen = expanded.includes(country);
+    return (
+      <View key={country} style={{ gap: spacing.sm }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isOpen }}
+          aria-expanded={isOpen}
+          accessibilityLabel={t('filters.sourceCountry', {
+            country: name,
+            picked,
+            count: options.length,
+          })}
+          onPress={() => toggleCountry(country)}
+          style={[styles.country, { paddingVertical: spacing.xs, gap: spacing.sm }]}
+        >
+          <Text style={{ color: colors.text, fontSize: fontSize.sm }}>
+            {`${isOpen ? '▾' : '▸'} ${name}`}
+          </Text>
+          <Text
+            style={{ color: picked > 0 ? colors.primary : colors.textMuted, fontSize: fontSize.sm }}
+          >
+            {t('filters.sourceCountryCount', { picked, count: options.length })}
+          </Text>
+        </Pressable>
+        {isOpen ? (
+          <View style={[styles.row, { gap: spacing.sm }]}>
+            {options.map((s) =>
+              pill(
+                s.name,
+                filter.sourceIds?.includes(s.id) ?? false,
+                () => onChange(toggleValue(filter, 'sourceIds', s.id)),
+                s.name,
+                s.id,
+              ),
+            )}
+          </View>
+        ) : null}
+      </View>
+    );
+  };
 
   const from = filter.dateRange?.from;
   const daysBack = from ? Math.round((Date.now() - Date.parse(from)) / DAY) : undefined;
@@ -347,12 +402,14 @@ export function FeedFilters({
                   ),
                 ),
               ])}
-              {listSection(
-                t('filters.sources'),
-                'sourceIds',
-                sources.map((s) => s.id),
-                (id) => sources.find((s) => s.id === id)?.name ?? id,
-              )}
+              {sourceCountries.length > 0 ? (
+                <View style={{ gap: spacing.sm }}>
+                  <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>
+                    {t('filters.sources')}
+                  </Text>
+                  {sourceCountries.map(sourceGroup)}
+                </View>
+              ) : null}
               {listSection(
                 t('filters.countries'),
                 'countries',
@@ -424,6 +481,7 @@ export function FeedFilters({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   pill: { borderWidth: 1, paddingVertical: 6 },
+  country: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   disabled: { opacity: 0.5 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   bottom: { justifyContent: 'flex-end' },
