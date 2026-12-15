@@ -88,6 +88,10 @@ services:
       # HF_HOME in the worker image. BGE-M3 (~2 GB) downloads here once; the volume keeps
       # it across deploys and restarts. Clear it with `docker volume rm unbiased_hf-cache`.
       - hf-cache:/home/worker/.cache/huggingface
+      # Trained bias classifiers (docs/classifier-training.md), one folder each, switched on
+      # with CLASSIFIER_MODEL_DIRS=/models/clf-<name> in .env. Default: models/ next to
+      # this file (~/unbiased-beta/models).
+      - ${MODELS_DIR:-./models}:/models:ro
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }

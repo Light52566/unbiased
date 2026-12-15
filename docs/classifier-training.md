@@ -114,4 +114,33 @@ docker compose run --rm -v ~/unbiased-beta/models:/models -v "$PWD":/data worker
   python -m worker.eval --dataset /data/eval-tr.jsonl --classifier /models/clf-berturk
 ```
 
-Using it in the live scoring step is part of #57 and #58.
+## 5. Switch it on in live scoring
+
+The `jobs` service mounts `~/unbiased-beta/models` read-only at `/models` (set
+`MODELS_DIR` in `.env` to use another folder). List the models to use in `.env`,
+comma-separated, by adding a line such as `CLASSIFIER_MODEL_DIRS=/models/clf-berturk`
+to `~/unbiased-beta/.env` above the `# >>> deployed build` block. Then recreate the job
+runner:
+
+```bash
+cd ~/unbiased-beta
+docker compose up -d jobs
+docker compose logs jobs | grep classifier   # "classifier clf-berturk@… on government_alignment for tr"
+```
+
+What changes (#694):
+
+- The score step runs each model next to the LLM scorers, on the axes it offers, and
+  blends its score in by its confidence like any other component. The LLMs keep running.
+- An article in a language the model was not trained on gets no row from it, so its
+  blend is the same as before.
+- A classifier is not an LLM judge: the stored `disagreement` (and the confidence cut
+  when the LLMs disagree) stays between the LLM scores.
+- The axes it scores get a new blend version, so articles from the last two days are
+  blended again on those axes. The LLM answers for them come from the response cache
+  (kept three days), so that costs no tokens.
+- A folder that fails to load is logged and skipped; scoring carries on without it.
+- A retrained model is a new `scorer_version`: replace the folder's files and run
+  `docker compose up -d --force-recreate jobs`. Old scores are kept.
+
+Remove the line (or empty it) and recreate `jobs` to switch the model off.

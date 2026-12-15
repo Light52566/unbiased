@@ -10,6 +10,7 @@ import importlib.util
 import logging
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, ClassVar
 
 import httpcore
@@ -27,6 +28,7 @@ from worker.budget import (
     score_slots,
     secondary_budget,
 )
+from worker.classifier_scorer import ClassifierScorer
 from worker.cluster import cluster_pending
 from worker.config import Settings, get_settings
 from worker.embed import MODEL_VERSION, BgeM3Embedder, Embedder, EmbedResult, embed_pending
@@ -263,7 +265,29 @@ def build_scorers(
         registry.enable(build_gemini_scorer(settings, cache=cache, budget=gemini_budget))
     if not (settings.anthropic_api_key or settings.gemini_api_key):
         log.warning("no LLM API key set; scoring with the source prior only")
+    enable_classifiers(registry, settings.classifier_model_dirs)
     return registry
+
+
+def enable_classifiers(registry: ScorerRegistry, model_dirs: str) -> None:
+    """Enable a trained classifier per folder in `model_dirs` (CLASSIFIER_MODEL_DIRS) on
+    the axes it scores. One that fails to load is logged and skipped, so a bad model
+    folder never stops the LLM scorers."""
+    for raw in model_dirs.split(","):
+        if not raw.strip():
+            continue
+        path = Path(raw.strip())
+        try:
+            scorer = ClassifierScorer(path)
+            registry.enable(scorer)
+        except Exception:
+            log.exception("classifier in %s not loaded; scoring without it", path)
+            continue
+        if scorer.axes:
+            log.info("classifier %s on %s for %s", scorer.version, ", ".join(sorted(scorer.axes)),
+                     ", ".join(sorted(scorer.languages)))  # fmt: skip
+        else:
+            log.warning("classifier %s beat the baseline on no axis; not used", scorer.version)
 
 
 def guarded_client(

@@ -96,6 +96,15 @@ def check_score(result: ScoreResult, *, text: str, axis: AxisId, scorer_version:
             fail(f"span [{span.start}, {span.end}) quote does not match the text")
 
 
+#: scorer_version prefix of the trained classifiers (`worker.classifier_scorer`).
+CLASSIFIER_PREFIX = "clf-"
+
+
+def is_classifier(scorer_version: str) -> bool:
+    """A trained classifier's result: a blend component, but not an LLM judge."""
+    return scorer_version.startswith(CLASSIFIER_PREFIX)
+
+
 class ScorerRegistry:
     """Scorers enabled per axis, in the order they were enabled."""
 

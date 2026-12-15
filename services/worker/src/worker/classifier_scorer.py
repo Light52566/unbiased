@@ -14,8 +14,9 @@ axis in `model.json`'s `axes`), `tokenizer.json` and `model.json`.
   gives 0.7. The same for every article; the model gives no per-article uncertainty.
 - **No evidence spans:** a classifier has no quotes to show.
 
-One forward pass scores all axes; the last results are cached per text, so the score step
-asking axis by axis runs the model once per article.
+One forward pass scores all axes; the last results are cached per text, and requests for
+a text already being scored wait for that run, so the score step asking for every axis at
+once runs the model once per article.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ import numpy as np
 import onnxruntime as ort
 from tokenizers import Tokenizer
 
-from worker.scoring import AXIS_IDS, AxisId, ScoreResult
+from worker.scoring import AXIS_IDS, CLASSIFIER_PREFIX, AxisId, ScoreResult
 
 BASE_VERSION = "1.0.0"
 FILES = ("model.onnx", "tokenizer.json", "model.json")
@@ -38,6 +39,8 @@ MIN_CONFIDENCE = 0.05
 MAX_CONFIDENCE = 0.9
 #: Texts whose scores are kept, so each axis does not re-run the model.
 CACHE_SIZE = 256
+#: The model's output: [batch, len(axes)] scores in [-1, 1].
+OUTPUT = "scores"
 
 
 class ClassifierModelError(ValueError):
@@ -60,16 +63,16 @@ class ClassifierScorer:
         missing = [n for n in FILES if not (model_dir / n).is_file()]
         if missing:
             raise ClassifierModelError(f"{model_dir}: missing {', '.join(missing)}")
-        meta = json.loads((model_dir / "model.json").read_text(encoding="utf-8"))
         try:
+            meta = json.loads((model_dir / "model.json").read_text(encoding="utf-8"))
             self.name = str(meta["name"])
             self.columns: list[str] = list(meta["axes"])
             self.languages = frozenset(str(x).lower() for x in meta["languages"])
             max_length = int(meta["max_length"])
-            metrics = meta["test_metrics"]
-        except (KeyError, TypeError, ValueError) as e:
+            metrics = dict(meta["test_metrics"])
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
             raise ClassifierModelError(f"{model_dir}/model.json: {e!r}") from e
-        self.version = f"clf-{self.name}@{BASE_VERSION}+{model_digest(model_dir)}"
+        self.version = f"{CLASSIFIER_PREFIX}{self.name}@{BASE_VERSION}+{model_digest(model_dir)}"
         self.confidence: dict[AxisId, float] = {}
         for axis in AXIS_IDS:
             m = metrics.get(axis) or {}
@@ -85,25 +88,34 @@ class ClassifierScorer:
         self.session = ort.InferenceSession(
             str(model_dir / "model.onnx"), options, providers=["CPUExecutionProvider"]
         )
-        self._cache: OrderedDict[str, list[float]] = OrderedDict()
+        outputs = [o.name for o in self.session.get_outputs()]
+        if OUTPUT not in outputs:
+            raise ClassifierModelError(f"{model_dir}/model.onnx: no {OUTPUT!r} output in {outputs}")
+        self._cache: OrderedDict[str, asyncio.Future[list[float]]] = OrderedDict()
 
     def _predict(self, text: str) -> list[float]:
         enc = self.tokenizer.encode(text)
         ids = np.array([enc.ids], dtype=np.int64)
         mask = np.array([enc.attention_mask], dtype=np.int64)
-        (scores,) = self.session.run(["scores"], {"input_ids": ids, "attention_mask": mask})
+        (scores,) = self.session.run([OUTPUT], {"input_ids": ids, "attention_mask": mask})
         return [float(x) for x in scores[0]]
 
     async def _scores(self, text: str) -> list[float]:
         key = hashlib.sha256(text.encode()).hexdigest()
-        if key in self._cache:
+        cached = self._cache.get(key)
+        if cached is not None:
             self._cache.move_to_end(key)
-            return self._cache[key]
-        scores = await asyncio.to_thread(self._predict, text)
-        self._cache[key] = scores
+            return await asyncio.shield(cached)
+        run = asyncio.ensure_future(asyncio.to_thread(self._predict, text))
+        self._cache[key] = run
         if len(self._cache) > CACHE_SIZE:
             self._cache.popitem(last=False)
-        return scores
+        try:
+            return await asyncio.shield(run)
+        except Exception:
+            if self._cache.get(key) is run:
+                del self._cache[key]  # a failed run is not cached
+            raise
 
     async def score(self, text: str, *, language: str, country: str, axis: AxisId) -> ScoreResult:
         if axis not in self.axes:
