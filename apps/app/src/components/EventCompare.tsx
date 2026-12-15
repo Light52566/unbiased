@@ -2,13 +2,11 @@ import type { Axis, EventDetail } from '@unbiased/shared';
 import { localize } from '@unbiased/ui';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { placementsOn } from '@/events/compare';
+import { layoutDots, placementsOn } from '@/events/compare';
 import { useTheme } from '@/theme/useTheme';
-
-/** Left offset on the track, 0 to 100, for a value from -1 to 1. */
-const toPercent = (value: number) => ((Math.min(1, Math.max(-1, value)) + 1) / 2) * 100;
 
 /**
  * One axis of an event: every scored article as a dot on a track from the negative pole to
@@ -35,6 +33,17 @@ export function EventAxisCompare({
     signDisplay: 'exceptZero',
   });
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
+  // Dots are laid out in pixels so close scores stack instead of covering each other.
+  const [trackWidth, setTrackWidth] = useState<number | null>(null);
+  const slots =
+    trackWidth === null
+      ? []
+      : layoutDots(
+          placed.map((p) => p.value),
+          trackWidth,
+          DOT,
+        );
+  const lanes = slots.reduce((max, s) => Math.max(max, s.lane), 0);
 
   return (
     <View testID={`compare-${axis.id}`} style={{ gap: spacing.sm }}>
@@ -73,20 +82,31 @@ export function EventAxisCompare({
           <View
             style={[
               styles.track,
-              { backgroundColor: colors.surface, borderColor: colors.border, marginVertical: 6 },
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                marginTop: 6,
+                marginBottom: 6 + lanes * LANE,
+              },
             ]}
+            testID={`track-${axis.id}`}
+            onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
           >
             <View style={[styles.centre, { backgroundColor: colors.border }]} />
-            {placed.map((p) => (
-              <View
-                key={p.articleId}
-                style={[
-                  styles.dot,
-                  { left: `${toPercent(p.value)}%`, borderColor: colors.primary },
-                  p.calibrated ? { backgroundColor: colors.primary } : null,
-                ]}
-              />
-            ))}
+            {slots.map((slot, i) => {
+              const p = placed[i]!;
+              return (
+                <View
+                  key={p.articleId}
+                  testID={`dot-${p.articleId}`}
+                  style={[
+                    styles.dot,
+                    { left: slot.x, top: DOT_TOP + slot.lane * LANE, borderColor: colors.primary },
+                    p.calibrated ? { backgroundColor: colors.primary } : null,
+                  ]}
+                />
+              );
+            })}
           </View>
           <View style={styles.poles}>
             <Text style={muted}>{negative}</Text>
@@ -128,6 +148,10 @@ export function EventAxisCompare({
 }
 
 const DOT = 12;
+/** Vertical step between stacked lanes: a dot plus a 2px gap, so stacked dots never touch. */
+const LANE = DOT + 2;
+/** Top of a lane-0 dot, centred on the 8px track. */
+const DOT_TOP = (8 - DOT) / 2 - 1;
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
@@ -138,7 +162,6 @@ const styles = StyleSheet.create({
   centre: { position: 'absolute', left: '50%', top: -4, bottom: -4, width: 1 },
   dot: {
     position: 'absolute',
-    top: (8 - DOT) / 2 - 1,
     width: DOT,
     height: DOT,
     marginLeft: -DOT / 2,
