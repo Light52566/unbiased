@@ -40,6 +40,33 @@ export function placementsOn(
   return { placed, unscored };
 }
 
+/** Where one dot is drawn: `x` is its centre in pixels from the track's left edge. */
+export interface DotSlot {
+  x: number;
+  /** Lane, 0 on the track, then 1, 2… stacked below it. */
+  lane: number;
+}
+
+/**
+ * Lays dots for `values` (-1 to 1, any order) on a track `width` pixels wide so that no two
+ * dots in the same lane are closer than `size` pixels centre to centre: a dot that would
+ * overlap goes to the first lane below with room. Returns one slot per value, in input order.
+ */
+export function layoutDots(values: readonly number[], width: number, size: number): DotSlot[] {
+  const toX = (v: number) => ((Math.min(1, Math.max(-1, v)) + 1) / 2) * width;
+  const order = values.map((v, i) => ({ x: toX(v), i })).sort((a, b) => a.x - b.x || a.i - b.i);
+  // Right-most centre taken in each lane so far.
+  const lastX: number[] = [];
+  const slots: DotSlot[] = new Array<DotSlot>(values.length);
+  for (const { x, i } of order) {
+    let lane = lastX.findIndex((last) => x - last >= size);
+    if (lane === -1) lane = lastX.length;
+    lastX[lane] = x;
+    slots[i] = { x, lane };
+  }
+  return slots;
+}
+
 /** The distinct countries and languages an event's articles come from, sorted. */
 export function eventCoverage(articles: readonly Pick<FeedItem, 'country' | 'language'>[]) {
   const sorted = (values: string[]) => [...new Set(values)].sort();

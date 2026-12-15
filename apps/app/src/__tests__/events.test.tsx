@@ -1,5 +1,6 @@
 import type { EventDetail, EventPage, FeedAxisScore, FeedItem, Source } from '@unbiased/shared';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
 
 import { DEMO_AXES } from '@/api/demo';
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -7,7 +8,13 @@ import EventsScreen from '@/app/(tabs)/events';
 import RootLayout from '@/app/_layout';
 import EventScreen from '@/app/event/[id]';
 import { updateAxisPrefs } from '@/axes/useAxisPrefs';
-import { blindspotsOn, eventCoverage, eventScope, placementsOn } from '@/events/compare';
+import {
+  blindspotsOn,
+  eventCoverage,
+  eventScope,
+  layoutDots,
+  placementsOn,
+} from '@/events/compare';
 import { resources, setLocale } from '@/i18n';
 import { serializePrefs } from '@/sources/prefs';
 import { writeStored } from '@/sources/storage';
@@ -144,6 +151,34 @@ describe('event compare logic', () => {
     expect(placementsOn(ARTICLES, 'economic')).toEqual({ placed: [], unscored: 3 });
   });
 
+  it('stacks dots that would overlap so each outlet keeps a visible dot', () => {
+    const size = 12;
+    // Close and equal scores on a phone-width track, in no particular order.
+    const values = [0.05, -0.05, 0.05, -1, 0.9, 0.05, 1, -0.98];
+    const slots = layoutDots(values, 300, size);
+    expect(slots).toHaveLength(values.length);
+    for (let a = 0; a < slots.length; a += 1) {
+      for (let b = a + 1; b < slots.length; b += 1) {
+        const [p, q] = [slots[a]!, slots[b]!];
+        // Lanes sit a dot apart, so only dots in one lane can overlap, and those never do
+        // (the issue allows up to half a dot).
+        if (p.lane === q.lane) expect(Math.abs(p.x - q.x)).toBeGreaterThanOrEqual(size);
+      }
+    }
+    // Every dot stays at its score's position; only the lane changes.
+    expect(slots.map((s) => Math.round(s.x * 10) / 10)).toEqual([
+      157.5, 142.5, 157.5, 0, 285, 157.5, 300, 3,
+    ]);
+    // -0.05 and +0.05 are 15px apart, more than a dot, so they share the track.
+    expect(slots[0]!.lane).toBe(0);
+    expect(slots[1]!.lane).toBe(0);
+    // The two other +0.05 dots stack below it.
+    expect([slots[2]!.lane, slots[5]!.lane]).toEqual([1, 2]);
+    expect(slots[7]!.lane).toBe(1);
+    // A narrow track stacks the close pair instead.
+    expect(layoutDots([-0.05, 0.05], 100, size).map((s) => s.lane)).toEqual([0, 1]);
+  });
+
   it('lists the distinct countries and languages of the coverage', () => {
     expect(eventCoverage(ARTICLES)).toEqual({ countries: ['DE', 'TR'], languages: ['de', 'tr'] });
   });
@@ -213,6 +248,24 @@ describe('event compare screen', () => {
     ).toBeTruthy();
     expect(axis.getByLabelText(/^Deutsche Beispiel, DE, de: \+0\.10/)).toBeTruthy();
     expect(axis.getByText('1 story is not scored on this axis yet.')).toBeTruthy();
+  });
+
+  it('draws one dot per outlet and stacks outlets with the same score', async () => {
+    const same = outlet(3, 'Yeni Örnek', { language: 'tr', country: 'TR' }, 0.1);
+    mockApi({ detail: { ...DETAIL, articles: [ARTICLES[0]!, ARTICLES[1]!, same] } });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    // The track is a picture of the rows, hidden from screen readers.
+    const hidden = { includeHiddenElements: true };
+    const track = await screen.findByTestId('track-government_alignment', hidden);
+    await fireEvent(track, 'layout', { nativeEvent: { layout: { width: 300, height: 8 } } });
+    const top = (id: string) =>
+      StyleSheet.flatten(screen.getByTestId(`dot-${id}`, hidden).props.style).top as number;
+    const [a, b, c] = [ARTICLES[0]!.id, ARTICLES[1]!.id, same.id];
+    expect(screen.getAllByTestId(/^dot-/, hidden)).toHaveLength(3);
+    // The two +0.10 outlets share a position, so one sits a lane below the other.
+    expect(Math.abs(top(b) - top(c))).toBeGreaterThanOrEqual(12);
+    expect(top(a)).toBe(Math.min(top(b), top(c)));
   });
 
   it('hides the badge when the blindspot is on an axis the reader turned off', async () => {
