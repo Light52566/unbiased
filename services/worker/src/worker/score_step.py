@@ -30,6 +30,7 @@ from worker.prior import SourceContext, SourcePriorScorer
 from worker.scoring import (
     AXIS_IDS,
     AxisId,
+    Basis,
     ScoreResult,
     ScorerRegistry,
     check_score,
@@ -144,6 +145,20 @@ def blend_axis(
     )
 
 
+def blend_llm_first(axis: AxisId, results: Sequence[ScoreResult], version: str) -> ScoreResult:
+    """The blend of `results` (the prior first, then the text scorers) on `axis`: the prior
+    and the LLM components when any LLM answered; else the prior and the classifiers, which
+    stand in while the LLM budget is spent or a call failed; else the prior alone (#694).
+    The LLM components are the judges whose disagreement is stored."""
+    prior, components = results[0], results[1:]
+    llm = [r for r in components if not is_classifier(r.scorer_version)]
+    classifiers = [r for r in components if is_classifier(r.scorer_version)]
+    basis: Basis = "llm" if llm else "classifier" if classifiers else "prior"
+    used = llm or classifiers
+    blended = blend_axis(axis, [prior, *used], version, judges=llm)
+    return replace(blended, basis=basis)
+
+
 def blend_versions(prior: SourcePriorScorer, registry: ScorerRegistry) -> dict[AxisId, str]:
     return {
         axis: blend_version([prior.version, *(s.version for s in registry.enabled(axis))])
@@ -205,9 +220,7 @@ async def score_pending(
         version = versions[axis] if complete else blend_version([r.scorer_version for r in results])
         # A component is calibrated only where a labelled set exists for the article.
         results = [replace(r, calibrated=r.calibrated and calibrated) for r in results]
-        # The LLM components judge each other; the prior and classifiers are not judges.
-        judges = [r for r in results[1:] if not is_classifier(r.scorer_version)]
-        blended = blend_axis(axis, results, version, judges=judges)
+        blended = blend_llm_first(axis, results, version)
         return [*results, blended], complete
 
     jobs = [(a, axis) for a in articles for axis in a.axes]

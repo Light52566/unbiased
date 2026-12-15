@@ -131,11 +131,15 @@ docker compose logs jobs | grep classifier   # "classifier clf-berturk@… on go
 What changes (#694):
 
 - The score step runs each model next to the LLM scorers, on the axes it offers, and
-  blends its score in by its confidence like any other component. The LLMs keep running.
-- An article in a language the model was not trained on gets no row from it, so its
-  blend is the same as before.
-- A classifier is not an LLM judge: the stored `disagreement` (and the confidence cut
-  when the LLMs disagree) stays between the LLM scores.
+  stores its score as a component row. The LLMs keep running.
+- **LLM first.** When an LLM scores the axis, the shown (blended) score is the prior plus
+  the LLMs, as before, and the classifier's score is only stored beside it. When no LLM
+  answered (the daily budget is spent, or the call failed), the classifier stands in:
+  the blend is the prior plus the classifier. Each blend row says which in `basis`
+  (`llm`, `classifier` or `prior`). The article stays pending, so the LLM scores it when
+  the budget opens again (within the two-day scoring window) and that blend replaces it.
+- An article in a language the model was not trained on gets no row from it.
+- A classifier is not an LLM judge: the stored `disagreement` stays between LLM scores.
 - The axes it scores get a new blend version, so articles from the last two days are
   blended again on those axes. The LLM answers for them come from the response cache
   (kept three days), so that costs no tokens.

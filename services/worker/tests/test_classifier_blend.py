@@ -1,8 +1,10 @@
-"""Trained classifiers in the live score step (#694): settings, blending, disagreement,
-and the scorer's concurrency and model checks. Turkish text, a tiny generated model."""
+"""Trained classifiers in the live score step (#694): settings, the LLM-first blend with
+the classifier standing in, and the scorer's concurrency and model checks. Turkish text,
+a tiny generated model."""
 
 import asyncio
 import logging
+from datetime import timedelta
 from pathlib import Path
 
 import onnx
@@ -12,12 +14,13 @@ from test_classifier_scorer import TR, write_model
 from test_score_step import NOW, MemoryScoreStore, tr_article
 
 from worker.blend import blend
+from worker.budget import BudgetExhausted
 from worker.classifier_scorer import ClassifierModelError, ClassifierScorer
 from worker.config import Settings
 from worker.jobs import build_scorers
 from worker.prior import SourceContext, SourcePriorScorer
 from worker.score_step import PendingArticle, blend_versions, score_pending
-from worker.scoring import AXIS_IDS, ScorerRegistry, is_classifier
+from worker.scoring import AXIS_IDS, AxisId, ScoreResult, ScorerRegistry, is_classifier
 
 
 def registry_with(model: Path) -> tuple[ScorerRegistry, ClassifierScorer]:
@@ -48,22 +51,61 @@ def test_no_setting_means_no_classifier() -> None:
     assert all(registry.enabled(axis) == [] for axis in AXIS_IDS)
 
 
-async def test_turkish_article_blends_the_classifier_but_it_is_no_judge(tmp_path: Path) -> None:
+async def test_llm_score_is_used_when_the_llm_answers(tmp_path: Path) -> None:
     registry, clf = registry_with(write_model(tmp_path / "m"))
     store = MemoryScoreStore([tr_article()])
     result = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
     assert (result.scored, result.failed) == (3, 0)
 
     versions = blend_versions(SourcePriorScorer(), registry)
+    # The classifier's score is stored next to the LLM's, for the app to show both.
     g = store.rows[("tr-1", "government_alignment", clf.version)]
     assert (g.score, g.confidence) == pytest.approx((0.2449, 0.6), abs=1e-3)
     blended = store.rows[("tr-1", "government_alignment", versions["government_alignment"])]
     prior = store.rows[("tr-1", "government_alignment", SourcePriorScorer.version)]
-    expected = blend([(prior.score, prior.confidence), (-0.4, 0.7), (g.score, g.confidence)])
-    assert blended.score == pytest.approx(expected.score)
-    # One LLM judge: no disagreement, although the classifier says otherwise.
-    assert blended.disagreement is None
-    assert blended.confidence == pytest.approx(expected.confidence)
+    expected = blend([(prior.score, prior.confidence), (-0.4, 0.7)])
+    assert (blended.score, blended.confidence) == pytest.approx(
+        (expected.score, expected.confidence)
+    )
+    assert blended.basis == "llm"
+    assert blended.disagreement is None  # one LLM judge; the classifier is none
+    assert store.rows[("tr-1", "social", versions["social"])].basis == "llm"
+
+
+class OverBudget:
+    """An LLM scorer whose daily budget is spent."""
+
+    version = "llm-rubric@9.9.9"
+    axes = frozenset(AXIS_IDS)
+
+    async def score(self, text: str, *, language: str, country: str, axis: AxisId) -> ScoreResult:
+        raise BudgetExhausted
+
+
+async def test_classifier_stands_in_while_the_llm_budget_is_spent(tmp_path: Path) -> None:
+    registry = ScorerRegistry()
+    registry.enable(OverBudget())
+    clf = ClassifierScorer(write_model(tmp_path / "m"))
+    registry.enable(clf)
+    store = MemoryScoreStore([tr_article()])
+    result = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
+    assert (result.scored, result.over_budget) == (0, 3)
+
+    blends = [r for (_, _, v), r in store.rows.items() if v.startswith("blend@")]
+    # Only the axes the classifier scores get a stand-in blend; social waits for the LLM.
+    assert {r.axis for r in blends} == {"economic", "government_alignment"}
+    g = next(r for r in blends if r.axis == "government_alignment")
+    prior = store.rows[("tr-1", "government_alignment", SourcePriorScorer.version)]
+    expected = blend([(prior.score, prior.confidence), (0.2449, 0.6)])
+    assert g.score == pytest.approx(expected.score, abs=1e-3)
+    assert g.basis == "classifier"
+    # Still pending in full, so the LLM scores it once the budget opens again.
+    versions = blend_versions(SourcePriorScorer(), registry)
+    assert g.scorer_version != versions["government_alignment"]
+    pending = await store.pending_scores(
+        versions, fetched_after=NOW - timedelta(days=2), now=NOW, max_attempts=4, limit=10
+    )
+    assert [a.id for a in pending] == ["tr-1"]
 
 
 async def test_language_the_model_was_not_trained_on_stores_no_classifier_row(
@@ -80,6 +122,7 @@ async def test_language_the_model_was_not_trained_on_stores_no_classifier_row(
     versions = blend_versions(SourcePriorScorer(), registry)
     blended = store.rows[("de-1", "government_alignment", versions["government_alignment"])]
     assert blended.score == pytest.approx(-0.4)
+    assert blended.basis == "llm"
 
 
 async def test_concurrent_axes_share_one_model_run(tmp_path: Path) -> None:

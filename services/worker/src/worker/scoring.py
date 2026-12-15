@@ -36,6 +36,10 @@ class EvidenceSpan:
     quote: str
 
 
+#: What a blend rests on besides the source prior (`ScoreBasisSchema` in packages/shared).
+Basis = Literal["llm", "classifier", "prior"]
+
+
 @dataclass(frozen=True)
 class ScoreResult:
     """One scorer's score for one text on one axis."""
@@ -52,6 +56,9 @@ class ScoreResult:
     calibrated: bool
     #: Only on a blend of two or more LLM judges: the spread of their scores (#30).
     disagreement: float | None = None
+    #: Only on a blend: what it rests on besides the source prior, "llm", "classifier"
+    #: (a trained model stood in for the LLMs) or "prior" (#694).
+    basis: Basis | None = None
 
 
 class Scorer(Protocol):

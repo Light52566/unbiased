@@ -24,6 +24,14 @@ export const EvidenceSpanSchema = z
   });
 export type EvidenceSpan = z.infer<typeof EvidenceSpanSchema>;
 
+/**
+ * What an article's blended score on an axis rests on besides the source prior (#694):
+ * `llm` when an LLM scored it, `classifier` when only a trained model did (for example
+ * while the LLM budget is spent), `prior` when neither did.
+ */
+export const ScoreBasisSchema = z.enum(['llm', 'classifier', 'prior']);
+export type ScoreBasis = z.infer<typeof ScoreBasisSchema>;
+
 /** One scorer's score for one article on one axis. Scores are versioned and never overwritten. */
 export const ScoreSchema = z.object({
   articleId: z.uuid(),

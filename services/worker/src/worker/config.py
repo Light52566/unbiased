@@ -57,7 +57,8 @@ class Settings(BaseSettings):
     gemini_budget_share: float = Field(default=0.5, gt=0, le=1)
     #: Trained classifier model folders (`training/train_classifier.py`), comma-separated,
     #: e.g. "/models/clf-berturk". Each runs in the score step next to the LLM scorers on
-    #: the axes where it beat the baseline, for the languages it was trained on (#694).
+    #: the axes where it beat the baseline, for the languages it was trained on, and stands
+    #: in for them in the blend when no LLM answered (#694).
     #: Empty = none. A folder that fails to load is logged and skipped.
     classifier_model_dirs: str = ""
     #: Most USD spent on LLM calls (Claude and Gemini together) per UTC day, summed from
