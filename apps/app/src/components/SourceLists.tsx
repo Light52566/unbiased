@@ -161,6 +161,7 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
           accessibilityRole="radio"
           accessibilityLabel={name}
           accessibilityState={{ checked: selected, disabled: !enabled }}
+          aria-checked={selected}
           disabled={!enabled}
           onPress={() => {
             setConfirming(undefined);

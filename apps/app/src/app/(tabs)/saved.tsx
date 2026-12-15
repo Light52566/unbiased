@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AxisBalanceEditor } from '@/components/AxisBalanceEditor';
 import { FeedNameForm } from '@/components/FeedNameForm';
 import { SavedLists } from '@/components/SavedLists';
@@ -20,6 +21,7 @@ import { useTheme } from '@/theme/useTheme';
 /** The reader's lists of saved stories, then their saved feeds (open, rename, delete). */
 export default function SavedScreen() {
   const { t } = useTranslation();
+  useDocumentTitle(t('tabs.saved'));
   const { colors, spacing, fontSize, radius } = useTheme();
   const { loaded, feeds } = useSavedFeeds();
   const [renaming, setRenaming] = useState<string>();

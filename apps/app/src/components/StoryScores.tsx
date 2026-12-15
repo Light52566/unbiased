@@ -88,6 +88,7 @@ function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
                 key={option}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
+                aria-checked={selected}
                 onPress={() => setScale(option)}
                 style={[
                   styles.option,

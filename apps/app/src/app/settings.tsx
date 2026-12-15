@@ -2,6 +2,7 @@ import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AccountSettings } from '@/components/AccountSettings';
 import { AxisSettings } from '@/components/AxisSettings';
 import { RegionPicker } from '@/components/RegionPicker';
@@ -10,6 +11,7 @@ import { useTheme } from '@/theme/useTheme';
 
 export default function SettingsScreen() {
   const { t, i18n } = useTranslation();
+  useDocumentTitle(t('settings.title'));
   const { colors, spacing, fontSize, radius } = useTheme();
   const current = i18n.resolvedLanguage as Locale;
 
@@ -35,6 +37,7 @@ export default function SettingsScreen() {
               key={locale}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
+              aria-checked={selected}
               // Endonym, so each language is findable whatever the UI language.
               accessibilityLabel={resources[locale].language.name}
               onPress={() => void setLocale(locale)}

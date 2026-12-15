@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AdminError, adminApi, readAdminToken, writeAdminToken } from '@/admin/api';
 import { BarChart } from '@/admin/BarChart';
 import { useTheme } from '@/theme/useTheme';
@@ -21,6 +22,8 @@ import { useTheme } from '@/theme/useTheme';
  * app; every call needs the server's ADMIN_TOKEN, which the owner types in here.
  */
 export default function AdminScreen() {
+  const { t } = useTranslation();
+  useDocumentTitle(t('admin.title'));
   const [token, setToken] = useState(readAdminToken);
   const [error, setError] = useState<string>();
   const signOut = (reason?: string) => {
@@ -533,6 +536,7 @@ function Chip({
     <Pressable
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
+      aria-checked={selected}
       onPress={onPress}
       style={{
         paddingVertical: spacing.xs,

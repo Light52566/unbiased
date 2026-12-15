@@ -4,6 +4,7 @@ import type { GenerateMetadataFunction } from 'expo-router/server';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { SaveButton } from '@/components/SaveButton';
 import { StoryScores } from '@/components/StoryScores';
 import { isWebUrl, openStory } from '@/feed/openStory';
@@ -34,6 +35,8 @@ export default function StoryScreen() {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const article = useArticle(id);
+  // Matches the server-rendered title, and keeps it right after in-app navigation.
+  useDocumentTitle(article.data?.title);
 
   const header = <Stack.Screen options={{ title: article.data?.source.name ?? '' }} />;
 

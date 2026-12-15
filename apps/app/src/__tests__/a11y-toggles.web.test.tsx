@@ -1,0 +1,98 @@
+import { AxisPicker } from '@unbiased/ui';
+import { act, type ReactElement } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import { documentTitle } from '@/a11y/documentTitle';
+import { RegionPicker } from '@/components/RegionPicker';
+import { SaveButton } from '@/components/SaveButton';
+import '@/i18n';
+import { themes } from '@/theme/tokens';
+
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageCode: 'tr', languageTag: 'tr-TR', regionCode: 'TR' }],
+}));
+
+// Tell React this test drives updates through act().
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const article = {
+  id: '11111111-1111-4111-8111-111111111111',
+  url: 'https://example.com.tr/haber',
+  title: 'Seçim sonuçları açıklandı',
+  language: 'tr',
+  country: 'TR',
+  publishedAt: '2026-12-01T09:00:00+03:00',
+  sourceName: 'Örnek Gazete',
+};
+
+async function renderDom(element: ReactElement): Promise<HTMLElement> {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(element));
+  // Let stored lists and source choices load.
+  await act(async () => {});
+  return container;
+}
+
+/** Every checkbox and radio in the DOM, with its aria-checked value. */
+function toggles(container: HTMLElement): { role: string | null; checked: string | null }[] {
+  return [...container.querySelectorAll('[role="checkbox"], [role="radio"]')].map((el) => ({
+    role: el.getAttribute('role'),
+    checked: el.getAttribute('aria-checked'),
+  }));
+}
+
+// axe's aria-required-attr: role=checkbox and role=radio need aria-checked, including
+// when unchecked. React Native Web drops accessibilityState, so the DOM is what counts.
+describe('toggles on web carry aria-checked', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('the save toggle on a feed card', async () => {
+    const container = await renderDom(<SaveButton article={article} />);
+    expect(toggles(container)).toEqual([{ role: 'checkbox', checked: 'false' }]);
+  });
+
+  it('the region radios, checked and unchecked', async () => {
+    const container = await renderDom(<RegionPicker />);
+    const found = toggles(container);
+    expect(found.length).toBeGreaterThan(1);
+    expect(found.every((t) => t.role === 'radio')).toBe(true);
+    expect(found.filter((t) => t.checked === 'true')).toHaveLength(1);
+    expect(found.filter((t) => t.checked === 'false')).toHaveLength(found.length - 1);
+  });
+
+  it('the shared AxisPicker checkboxes', async () => {
+    const name = { en: 'Economic', tr: 'Ekonomik' };
+    const description = { en: 'Left / right', tr: 'Sol / sağ' };
+    const container = await renderDom(
+      <AxisPicker
+        axes={[
+          { id: 'economic', name, description },
+          { id: 'social', name, description },
+        ]}
+        selected={['economic']}
+        onChange={() => {}}
+        locale="tr"
+        colors={themes.light.colors}
+      />,
+    );
+    expect(toggles(container)).toEqual([
+      { role: 'checkbox', checked: 'true' },
+      { role: 'checkbox', checked: 'false' },
+    ]);
+  });
+});
+
+describe('document title', () => {
+  it('names the screen and the app', () => {
+    expect(documentTitle('Akış')).toBe('Akış · Unbiased');
+  });
+
+  it('is never empty', () => {
+    expect(documentTitle(undefined)).toBe('Unbiased');
+    expect(documentTitle('  ')).toBe('Unbiased');
+  });
+});

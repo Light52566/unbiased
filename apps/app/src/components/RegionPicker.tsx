@@ -31,6 +31,7 @@ export function RegionPicker() {
       key={label}
       accessibilityRole="radio"
       accessibilityState={{ checked }}
+      aria-checked={checked}
       accessibilityLabel={label}
       onPress={onPress}
       style={{

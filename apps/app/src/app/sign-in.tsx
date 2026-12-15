@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { authCallbackUrl, authClient } from '@/auth/client';
 import { hasAnyMethod, useAuthMethods } from '@/auth/methods';
 import { useTheme } from '@/theme/useTheme';
@@ -18,6 +19,7 @@ type EmailState =
 /** Email link, plus Apple and Google when the server has them on. Reading needs none of this. */
 export default function SignInScreen() {
   const { t } = useTranslation();
+  useDocumentTitle(t('auth.title'));
   const { colors, spacing, fontSize, radius } = useTheme();
   const methods = useAuthMethods();
   const session = authClient.useSession();

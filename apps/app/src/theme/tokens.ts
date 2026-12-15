@@ -38,7 +38,8 @@ export const themes: Record<ColorScheme, Theme> = {
       border: '#DDE1E6',
       primary: '#2457D6',
       tabActive: '#2457D6',
-      tabInactive: '#7A838F',
+      // Same as textMuted: the old #7A838F was 3.5:1 on the tab bar, under WCAG AA.
+      tabInactive: '#5B6470',
     },
     ...shared,
   },
@@ -52,7 +53,8 @@ export const themes: Record<ColorScheme, Theme> = {
       border: '#2A303A',
       primary: '#7FA2FF',
       tabActive: '#7FA2FF',
-      tabInactive: '#6F7885',
+      // Same as textMuted: the old #6F7885 was 3.8:1 on the tab bar, under WCAG AA.
+      tabInactive: '#A3ABB6',
     },
     ...shared,
   },

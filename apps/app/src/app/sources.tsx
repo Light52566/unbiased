@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { SourceLists } from '@/components/SourceLists';
 import {
   groupByCountry,
@@ -39,6 +40,7 @@ function addErrorKey(error: unknown) {
 
 export default function SourcesScreen() {
   const { t, i18n } = useTranslation();
+  useDocumentTitle(t('sources.title'));
   const { colors, spacing, fontSize, radius } = useTheme();
   const { loaded, prefs, sources, defaults, known } = useDefaultSources();
   const add = useAddSource();

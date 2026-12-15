@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { eventScope } from '@/events/compare';
 import { useEvents } from '@/feed/useEvents';
 import { feedFilterFor, pickerSources } from '@/sources/prefs';
@@ -14,6 +15,7 @@ import { useTheme } from '@/theme/useTheme';
 /** Recent events for the reader's countries and languages; each opens the compare screen. */
 export default function EventsScreen() {
   const { t, i18n } = useTranslation();
+  useDocumentTitle(t('tabs.events'));
   const { colors, spacing, fontSize, radius } = useTheme();
   const { ready, prefs, defaults, known, sources } = useDefaultSources();
   const sourceIds = feedFilterFor(prefs, defaults, known)?.sourceIds;
