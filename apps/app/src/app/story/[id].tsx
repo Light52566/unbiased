@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
+import { HomeBackButton, useHomeBackOptions } from '@/components/HomeBack';
 import { SaveButton } from '@/components/SaveButton';
 import { StoryScores } from '@/components/StoryScores';
 import { isWebUrl, openStory } from '@/feed/openStory';
@@ -35,14 +36,20 @@ export default function StoryScreen() {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const article = useArticle(id);
+  const backOptions = useHomeBackOptions('feed');
+  const notFound = id === undefined || (article.isError && isNotFound(article.error));
+  const unavailable = notFound ? t('story.unavailableTitle') : undefined;
   // Matches the server-rendered title, and keeps it right after in-app navigation.
-  useDocumentTitle(article.data?.title);
+  useDocumentTitle(article.data?.title ?? unavailable);
 
-  const header = <Stack.Screen options={{ title: article.data?.source.name ?? '' }} />;
+  const header = (
+    <Stack.Screen
+      options={{ ...backOptions, title: article.data?.source.name ?? unavailable ?? '' }}
+    />
+  );
 
   // No usable id: the query is skipped, so show not-found rather than a spinner.
   if (id === undefined || article.isError) {
-    const notFound = id === undefined || isNotFound(article.error);
     return (
       <View
         style={[
@@ -51,10 +58,20 @@ export default function StoryScreen() {
         ]}
       >
         {header}
+        {notFound ? (
+          <Text
+            accessibilityRole="header"
+            style={{ color: colors.text, fontSize: fontSize.lg, fontWeight: '700' }}
+          >
+            {unavailable}
+          </Text>
+        ) : null}
         <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center' }}>
           {notFound ? t('story.notFound') : t('story.error')}
         </Text>
-        {notFound ? null : (
+        {notFound ? (
+          <HomeBackButton tab="feed" inline />
+        ) : (
           <Pressable
             accessibilityRole="button"
             onPress={() => void article.refetch()}

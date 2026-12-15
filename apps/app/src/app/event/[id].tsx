@@ -6,6 +6,7 @@ import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { EventAxisCompare } from '@/components/EventCompare';
+import { HomeBackButton, useHomeBackOptions } from '@/components/HomeBack';
 import { blindspotsOn, eventCoverage } from '@/events/compare';
 import { useEvent } from '@/events/useEvent';
 import { firstParam, isStoryId } from '@/story/params';
@@ -26,14 +27,20 @@ export default function EventScreen() {
   const event = useEvent(id);
   const axes = useAxes();
   const axisPrefs = useAxisPrefs();
-  const title = event.data ? (event.data.title ?? t('events.untitled')) : '';
+  const backOptions = useHomeBackOptions('events');
+  const failed = id === undefined || (event.isError && !event.data);
+  const notFound = id === undefined || (failed && isNotFound(event.error));
+  const title = event.data
+    ? (event.data.title ?? t('events.untitled'))
+    : notFound
+      ? t('events.unavailableTitle')
+      : '';
   useDocumentTitle(title);
-  const header = <Stack.Screen options={{ title }} />;
+  const header = <Stack.Screen options={{ ...backOptions, title }} />;
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
 
   // A failed next page keeps the loaded articles; only a failed first page replaces the screen.
-  if (id === undefined || (event.isError && !event.data)) {
-    const notFound = id === undefined || isNotFound(event.error);
+  if (failed) {
     return (
       <View
         style={[
@@ -42,10 +49,20 @@ export default function EventScreen() {
         ]}
       >
         {header}
+        {notFound ? (
+          <Text
+            accessibilityRole="header"
+            style={{ color: colors.text, fontSize: fontSize.lg, fontWeight: '700' }}
+          >
+            {title}
+          </Text>
+        ) : null}
         <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center' }}>
           {notFound ? t('events.notFound') : t('events.error')}
         </Text>
-        {notFound ? null : (
+        {notFound ? (
+          <HomeBackButton tab="events" inline />
+        ) : (
           <Pressable
             accessibilityRole="button"
             onPress={() => void event.refetch()}

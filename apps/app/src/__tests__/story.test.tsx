@@ -137,6 +137,42 @@ describe('Story screen', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  describe('opened by link, with no history', () => {
+    it('offers a way back to the feed in the header', async () => {
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      mockArticle(makeDetail(1));
+      await renderRouter(routes, { initialUrl: storyUrl(1) });
+      await screen.findByText('Summary 1');
+
+      const back = screen.getByLabelText('Back to Feed');
+      await fireEvent.press(back);
+
+      expect(screen).toHavePathname('/');
+    });
+
+    it('titles the not-available state and links to the feed', async () => {
+      mockArticle(404);
+      await renderRouter(routes, { initialUrl: storyUrl(9) });
+
+      expect(await screen.findByText(en.notFound)).toBeTruthy();
+      expect(screen.getAllByText(en.unavailableTitle).length).toBeGreaterThan(0);
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      await fireEvent.press(screen.getByTestId('go-to-feed'));
+
+      expect(screen).toHavePathname('/');
+    });
+
+    it('keeps the stack back button when there is history', async () => {
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      await renderRouter(routes, { initialUrl: '/' });
+      mockArticle(makeDetail(1));
+      await fireEvent.press(await screen.findByText('Story 1'));
+      await screen.findByText('Summary 1');
+
+      expect(screen.queryByTestId('header-home-back')).toBeNull();
+    });
+  });
+
   it('shows the error state and refetches on retry', async () => {
     const fetchMock = mockArticle(
       new TypeError('fetch failed'),

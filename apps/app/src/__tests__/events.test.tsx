@@ -285,6 +285,27 @@ describe('event compare screen', () => {
     expect(await screen.findByText(en.notFound)).toBeTruthy();
     expect(urls.some((u) => u.includes('not-a-uuid'))).toBe(false);
   });
+
+  it('offers a way back to Events when opened by link with no history', async () => {
+    mockApi();
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+    await screen.findByTestId('blindspot-badge');
+
+    await fireEvent.press(screen.getByLabelText('Back to Events'));
+
+    expect(screen).toHavePathname('/events');
+  });
+
+  it('titles the not-available state and links to Events', async () => {
+    mockApi({ detail: null });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    expect(await screen.findByText(en.notFound)).toBeTruthy();
+    expect(screen.getAllByText(en.unavailableTitle).length).toBeGreaterThan(0);
+    await fireEvent.press(screen.getByTestId('go-to-events'));
+
+    expect(screen).toHavePathname('/events');
+  });
 });
 
 describe('event compare screen paging', () => {
