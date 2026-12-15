@@ -59,6 +59,8 @@ export interface FeedFiltersProps {
   orderUnavailable?: boolean;
   /** Sources the reader can pick from (curated plus their own). */
   sources: readonly Source[];
+  /** Controls on the same row as the Filters button, before the chips, e.g. "Save this feed". */
+  actions?: ReactNode;
 }
 
 /**
@@ -72,6 +74,7 @@ export function FeedFilters({
   onOrderChange = () => {},
   orderUnavailable = false,
   sources,
+  actions,
 }: FeedFiltersProps) {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
@@ -351,8 +354,9 @@ export function FeedFilters({
 
   const chips = filterChips(filter);
   return (
-    <View style={[styles.row, { gap: spacing.sm }]}>
+    <View testID="feed-filters" style={[styles.row, { gap: spacing.sm }]}>
       {pill(t('filters.open'), undefined, () => setOpen(true))}
+      {actions}
       {chips.map((chip) => {
         const label = chipLabel(chip);
         return pill(

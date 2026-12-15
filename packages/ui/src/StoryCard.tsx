@@ -1,4 +1,5 @@
 import type { Article, Axis, AxisId } from '@unbiased/shared';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BiasMeter, type BiasMeterColors } from './BiasMeter';
@@ -52,6 +53,11 @@ export interface StoryCardProps {
   accessibilityHint?: string;
   /** Bias scores; only the axes in `bias.visibleAxes` are shown. */
   bias?: StoryCardBias;
+  /**
+   * Actions at the bottom of the card, e.g. a Save button. They sit inside the card's
+   * border but outside its press area, so tapping them never opens the story.
+   */
+  footer?: ReactNode;
 }
 
 /** Formats an ISO timestamp for the reader's locale; falls back to the raw value. */
@@ -80,6 +86,7 @@ export function StoryCard({
   onPress,
   accessibilityHint,
   bias,
+  footer,
 }: StoryCardProps) {
   const meters = bias ? visibleMeters(bias.meters, bias.visibleAxes) : [];
   const meta = [
@@ -88,57 +95,64 @@ export function StoryCard({
     formatPublishedAt(article.publishedAt, locale),
   ].join(' · ');
   return (
-    <Pressable
-      accessibilityRole="link"
-      accessibilityHint={accessibilityHint}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.card,
-        { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.7 : 1 },
-      ]}
+    <View
+      testID="story-card"
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
     >
-      {sourceName ? (
-        <Text
-          testID="story-card-source"
-          numberOfLines={1}
-          style={[styles.source, { color: colors.textMuted }]}
-        >
-          {sourceName}
-        </Text>
-      ) : null}
-      <Text style={[styles.title, { color: colors.text }]}>{article.title}</Text>
-      {article.summary ? (
-        <Text
-          numberOfLines={SUMMARY_MAX_LINES}
-          style={[styles.summary, { color: colors.textMuted }]}
-        >
-          {article.summary}
-        </Text>
-      ) : null}
-      <View style={styles.metaRow}>
-        <Text style={[styles.meta, { color: colors.textMuted }]}>{meta}</Text>
-      </View>
-      {bias && meters.length > 0 ? (
-        <View style={styles.meters}>
-          {meters.map((meter) => (
-            <BiasMeter
-              key={meter.axis.id}
-              axis={meter.axis}
-              value={meter.value}
-              band={meter.band}
-              calibrated={meter.calibrated}
-              locale={locale}
-              colors={bias.colors}
-            />
-          ))}
-          {bias.note ? (
-            <Text testID="story-card-note" style={[styles.meta, { color: colors.textMuted }]}>
-              {bias.note}
-            </Text>
-          ) : null}
+      <Pressable
+        accessibilityRole="link"
+        accessibilityHint={accessibilityHint}
+        onPress={onPress}
+        style={({ pressed }) => [styles.body, { opacity: pressed ? 0.7 : 1 }]}
+      >
+        {sourceName ? (
+          <Text
+            testID="story-card-source"
+            numberOfLines={1}
+            style={[styles.source, { color: colors.textMuted }]}
+          >
+            {sourceName}
+          </Text>
+        ) : null}
+        <Text style={[styles.title, { color: colors.text }]}>{article.title}</Text>
+        {article.summary ? (
+          <Text
+            numberOfLines={SUMMARY_MAX_LINES}
+            style={[styles.summary, { color: colors.textMuted }]}
+          >
+            {article.summary}
+          </Text>
+        ) : null}
+        <View style={styles.metaRow}>
+          <Text style={[styles.meta, { color: colors.textMuted }]}>{meta}</Text>
+        </View>
+        {bias && meters.length > 0 ? (
+          <View style={styles.meters}>
+            {meters.map((meter) => (
+              <BiasMeter
+                key={meter.axis.id}
+                axis={meter.axis}
+                value={meter.value}
+                band={meter.band}
+                calibrated={meter.calibrated}
+                locale={locale}
+                colors={bias.colors}
+              />
+            ))}
+            {bias.note ? (
+              <Text testID="story-card-note" style={[styles.meta, { color: colors.textMuted }]}>
+                {bias.note}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
+      </Pressable>
+      {footer ? (
+        <View testID="story-card-footer" style={styles.footer}>
+          {footer}
         </View>
       ) : null}
-    </Pressable>
+    </View>
   );
 }
 
@@ -146,8 +160,18 @@ const styles = StyleSheet.create({
   card: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.md,
-    padding: spacing.md,
+    overflow: 'hidden',
+  },
+  body: { padding: spacing.md, gap: spacing.sm },
+  // Pulled up so the footer reads as the card's last row, not a block below it.
+  footer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
+    marginTop: -spacing.xs,
   },
   source: { fontSize: fontSize.sm, fontWeight: '600', marginBottom: -spacing.xs },
   title: { fontSize: fontSize.lg, fontWeight: '600', lineHeight: lineHeight.lg },

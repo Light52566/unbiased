@@ -46,19 +46,18 @@ export default function FeedScreen() {
   const filter = urlFilter.sourceIds
     ? { ...choice, ...urlFilter }
     : choice && { ...choice, ...urlFilter };
+  // Filters and "Save this feed" share one row, which wraps on narrow screens.
+  // Save this feed keeps the filter the feed requests, so a saved feed asks for the same stories later.
   const filterBar = (
-    <View style={{ gap: spacing.sm }}>
-      <FeedFilters
-        filter={urlFilter}
-        onChange={(next) => navigate(next, order)}
-        order={order}
-        onOrderChange={(next) => navigate(urlFilter, next)}
-        orderUnavailable={demoMode}
-        sources={pickerSources(sources.data ?? [], prefs)}
-      />
-      {/* Saves the filter the feed requests, so a saved feed asks for the same stories later. */}
-      {ready && filter ? <SaveFeed filter={filter} order={order} /> : null}
-    </View>
+    <FeedFilters
+      filter={urlFilter}
+      onChange={(next) => navigate(next, order)}
+      order={order}
+      onOrderChange={(next) => navigate(urlFilter, next)}
+      orderUnavailable={demoMode}
+      sources={pickerSources(sources.data ?? [], prefs)}
+      actions={ready && filter ? <SaveFeed filter={filter} order={order} /> : null}
+    />
   );
   const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null, order });
   const [refreshing, setRefreshing] = useState(false);
@@ -187,18 +186,16 @@ export default function FeedScreen() {
   };
 
   const renderItem = ({ item }: { item: FeedItem }) => (
-    <View style={{ gap: spacing.xs }}>
-      <StoryCard
-        article={item}
-        sourceName={item.source.name}
-        locale={i18n.language}
-        colors={colors}
-        accessibilityHint={t('feed.openHint')}
-        onPress={() => router.push({ pathname: '/story/[id]', params: { id: item.id } })}
-        bias={biasFor(item)}
-      />
-      <SaveButton article={toSavedArticle(item)} />
-    </View>
+    <StoryCard
+      article={item}
+      sourceName={item.source.name}
+      locale={i18n.language}
+      colors={colors}
+      accessibilityHint={t('feed.openHint')}
+      onPress={() => router.push({ pathname: '/story/[id]', params: { id: item.id } })}
+      bias={biasFor(item)}
+      footer={<SaveButton article={toSavedArticle(item)} />}
+    />
   );
 
   return (

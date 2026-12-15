@@ -186,6 +186,32 @@ describe('saved feeds on screen', () => {
       limit: FEED_PAGE_SIZE,
     })}`;
 
+  it('puts "Save this feed" on the Filters row and each Save button inside its card', async () => {
+    mockFeedPages({
+      items: [
+        makeArticle(1, { title: 'Meclis bütçeyi kabul etti', language: 'tr' }),
+        makeArticle(2, { title: 'Merkez Bankası faizi sabit tuttu', language: 'tr' }),
+      ],
+      nextCursor: null,
+    });
+    view = await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText('Meclis bütçeyi kabul etti');
+
+    const filterRow = screen.getByTestId('feed-filters');
+    expect(within(filterRow).getByLabelText(resources.tr.filters.open)).toBeTruthy();
+    expect(within(filterRow).getByLabelText(tr.saveCurrent)).toBeTruthy();
+
+    const lists = resources.tr.lists;
+    const saveLabel = named(lists.saveTo, lists.defaultName);
+    const cards = screen.getAllByTestId('story-card');
+    expect(cards).toHaveLength(2);
+    expect(within(cards[0]!).getByText('Meclis bütçeyi kabul etti')).toBeTruthy();
+    expect(within(cards[0]!).getByLabelText(saveLabel)).toBeTruthy();
+    expect(within(cards[1]!).getByText('Merkez Bankası faizi sabit tuttu')).toBeTruthy();
+    expect(within(cards[1]!).getByLabelText(saveLabel)).toBeTruthy();
+    expect(screen.getAllByLabelText(saveLabel)).toHaveLength(2);
+  });
+
   it('saves the filter, sort and balance of the query the feed is requesting', async () => {
     const fetchMock = mockFeedPages({
       items: [makeArticle(1, { title: 'Meclis bütçeyi kabul etti', language: 'tr' })],
