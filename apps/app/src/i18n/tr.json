@@ -8,6 +8,10 @@
     "score": "Puan",
     "saved": "Kaydedilenler"
   },
+  "nav": {
+    "backTo": "{{screen}} sayfasına dön",
+    "goTo": "{{screen}} sayfasına git"
+  },
   "feed": {
     "loading": "Haberler yükleniyor",
     "empty": "Henüz gösterilecek haber yok. Daha sonra tekrar bakın.",
@@ -64,6 +68,7 @@
     "cancelDeleteNamed": "{{name}} listesini koru"
   },
   "story": {
+    "unavailableTitle": "Haber bulunamadı",
     "loading": "Haber yükleniyor",
     "notFound": "Bu habere ulaşılamıyor. Kaldırılmış olabilir.",
     "error": "Haber yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
@@ -152,6 +157,7 @@
     }
   },
   "events": {
+    "unavailableTitle": "Olay bulunamadı",
     "loading": "Olaylar yükleniyor",
     "error": "Olaylar yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
     "retry": "Tekrar dene",

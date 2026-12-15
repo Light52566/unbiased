@@ -8,6 +8,10 @@
     "score": "Score",
     "saved": "Saved"
   },
+  "nav": {
+    "backTo": "Back to {{screen}}",
+    "goTo": "Go to {{screen}}"
+  },
   "feed": {
     "loading": "Loading stories",
     "empty": "No stories to show yet. Check back soon.",
@@ -64,6 +68,7 @@
     "cancelDeleteNamed": "Keep {{name}}"
   },
   "story": {
+    "unavailableTitle": "Story not available",
     "loading": "Loading story",
     "notFound": "This story isn't available. It may have been removed.",
     "error": "Couldn't load this story. Check your connection and try again.",
@@ -152,6 +157,7 @@
     }
   },
   "events": {
+    "unavailableTitle": "Event not available",
     "loading": "Loading events",
     "error": "Couldn't load events. Check your connection and try again.",
     "retry": "Try again",
