@@ -41,6 +41,7 @@ def score_row(article: str, axis: str, version: str, value: float, conf: float, 
         "language": "TR",
         "country": "tr",
         "source_id": "src-a",
+        "source_url": "https://www.aa.com.tr/tr",
     }
     base.update(kw)
     return ex.ScoreRow(
@@ -58,7 +59,7 @@ def test_aggregate_weights_judges_by_confidence_and_skips_missing_axes() -> None
     assert out["labels"] == {"economic": 0.45, "government_alignment": -0.4}
     assert out["weights"] == {"economic": 1.2, "government_alignment": 0.5}
     assert "social" not in out["labels"]  # never scored: no label, not a zero
-    assert (out["language"], out["country"], out["outlet"]) == ("tr", "TR", "src-a")
+    assert (out["language"], out["country"], out["outlet"]) == ("tr", "TR", "aa.com.tr")
 
 
 def test_aggregate_text_matches_what_scorers_read() -> None:
@@ -149,3 +150,25 @@ def test_regional_tags_merge_into_the_primary_language(tmp_path: Path) -> None:
     loaded = tc.load_rows(path, ["it"])
     assert [r["language"] for r in loaded] == ["it", "it"]
     assert ex.primary_language("pt_BR") == tc.primary_language("pt_BR") == "pt"
+
+
+def test_outlet_key_is_the_host_and_falls_back_to_the_source_id() -> None:
+    assert ex.outlet_key("https://www.Sozcu.com.tr/", "id-1") == "sozcu.com.tr"
+    assert ex.outlet_key("https://tvn24.pl/najnowsze.xml", "id-2") == "tvn24.pl"
+    assert ex.outlet_key(None, "id-3") == "id-3"
+
+
+def test_training_reads_a_directory_of_files_once_per_id(tmp_path: Path) -> None:
+    (tmp_path / "train.jsonl").write_text(
+        '{"id": "a", "language": "tr", "labels": {}}\n{"id": "b", "language": "en", "labels": {}}\n'
+    )
+    (tmp_path / "inthread-all.jsonl").write_text(
+        '{"id": "b", "language": "en", "labels": {}}\n{"id": "c", "language": "de", "labels": {}}\n'
+    )
+    (tmp_path / "train_classifier.py").write_text("# not data")
+    rows = tc.load_rows([tmp_path])
+    assert sorted(r["id"] for r in rows) == ["a", "b", "c"]
+    assert tc.file_digest([tmp_path]) == tc.file_digest(sorted(tmp_path.glob("*.jsonl")))
+    (tmp_path / "empty").mkdir()
+    with pytest.raises(SystemExit, match="no .jsonl files"):
+        tc.data_files([tmp_path / "empty"])

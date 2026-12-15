@@ -3,12 +3,17 @@
 Runs on a Kaggle GPU notebook (docs/classifier-training.md), standalone: it needs
 torch, transformers, onnx and onnxruntime, not the worker package.
 
-    python train_classifier.py --data /kaggle/input/unbiased-train/train.jsonl \\
+    python train_classifier.py --data /kaggle/input/unbiased-train \\
         --base xlm-roberta-base --name xlmr --languages en de fr es it pl \\
         --out /kaggle/working/clf-xlmr
 
-    python train_classifier.py --data .../train.jsonl --base dbmdz/bert-base-turkish-cased \\
-        --name berturk --languages tr --out /kaggle/working/clf-berturk
+    python train_classifier.py --data /kaggle/input/unbiased-train \\
+        --base dbmdz/bert-base-turkish-cased --name berturk --languages tr \\
+        --out /kaggle/working/clf-berturk
+
+`--data` takes files or directories: a directory means every *.jsonl in it, so the
+database export (`train.jsonl`) and the in-thread labels (`inthread-all.jsonl`) train
+together as uploaded. A row id seen twice is read once.
 
 The model is one encoder with one output per axis (economic, social,
 government_alignment), squashed to [-1, 1] by tanh. Articles rarely carry a label on
@@ -41,14 +46,35 @@ def primary_language(tag: str) -> str:
     return tag.strip().replace("_", "-").split("-")[0].lower()
 
 
-def load_rows(path: Path, languages: Sequence[str] | None = None) -> list[dict[str, Any]]:
-    """Rows whose language's primary subtag is in `languages` (all when None); each row's
-    `language` is replaced by its primary subtag, so "en-us" trains and reports as "en"."""
+def data_files(paths: Sequence[Path]) -> list[Path]:
+    """`paths` with each directory replaced by the *.jsonl files under it, sorted."""
+    files: list[Path] = []
+    for path in paths:
+        files.extend(sorted(path.rglob("*.jsonl")) if path.is_dir() else [path])
+    if not files:
+        raise SystemExit(f"no .jsonl files in {', '.join(map(str, paths))}")
+    return files
+
+
+def load_rows(
+    paths: Path | Sequence[Path], languages: Sequence[str] | None = None
+) -> list[dict[str, Any]]:
+    """Rows of every file (directories: every *.jsonl inside) whose language's primary
+    subtag is in `languages` (all when None). Each row's `language` becomes its primary
+    subtag, so "en-us" trains as "en". A row whose `id` was already read is skipped, so
+    overlapping files can be uploaded together."""
     keep = {primary_language(x) for x in languages} if languages else None
-    rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for path in data_files([paths] if isinstance(paths, Path) else paths):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
             row = json.loads(line)
+            rid = str(row.get("id", ""))
+            if rid and rid in seen:
+                continue
+            seen.add(rid)
             row["language"] = primary_language(str(row["language"]))
             if keep is None or row["language"] in keep:
                 rows.append(row)
@@ -136,8 +162,11 @@ def label_means(rows: Sequence[dict[str, Any]]) -> dict[str, float]:
     return means
 
 
-def file_digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+def file_digest(paths: Sequence[Path]) -> str:
+    h = hashlib.sha256()
+    for path in data_files(paths):
+        h.update(path.name.encode() + b"\0" + path.read_bytes())
+    return h.hexdigest()[:16]
 
 
 def train(args: argparse.Namespace) -> dict[str, Any]:  # pragma: no cover - needs a GPU
@@ -275,7 +304,13 @@ def export_onnx(model: Any, tokenizer: Any, out: Path, max_length: int) -> None:
 
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--data", type=Path, required=True)
+    p.add_argument(
+        "--data",
+        type=Path,
+        nargs="+",
+        required=True,
+        help="JSONL files or directories (every *.jsonl inside); duplicate ids are read once",
+    )
     p.add_argument("--base", required=True, help="Hugging Face model id")
     p.add_argument("--name", required=True, help="short name, e.g. xlmr or berturk")
     p.add_argument("--languages", nargs="*", help="train on these languages only")

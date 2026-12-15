@@ -10,10 +10,11 @@ training script uses as a per-axis sample weight.
     uv run python scripts/export_training_set.py --languages tr --out /tmp/train-tr.jsonl
 
 The text is exactly what the scorers read (`worker.score_step.score_text`). `outlet` is
-the source id, so the training script can hold out whole outlets. Rows whose id is in an
-`--exclude` file (eval-set JSONL, one object per line with `id`) are skipped so a human
-evaluation set never leaks into training. The output holds publisher text: upload it to
-Kaggle only as a **private** dataset (docs/classifier-training.md).
+the source's web host (`aa.com.tr`), so the training script can hold out whole outlets
+and rows labelled elsewhere (in-thread files) name the same outlet the same way. Rows
+whose id is in an `--exclude` file (eval-set JSONL, one object per line with `id`) are
+skipped so a human evaluation set never leaks into training. The output holds publisher
+text: upload it to Kaggle only as a **private** dataset (docs/classifier-training.md).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import psycopg
 
@@ -41,8 +43,9 @@ LLM_FAMILIES = tuple(base.split("@")[0] for base in (CLAUDE_BASE, GEMINI_BASE))
 
 QUERY = """
 SELECT a.id::text, a.title, a.summary, a.text, a.language, a.country, a.source_id::text,
-       s.axis_id, s.scorer_version, s.value, s.confidence
+       src.url, s.axis_id, s.scorer_version, s.value, s.confidence
 FROM article_scores s JOIN articles a ON a.id = s.article_id
+JOIN sources src ON src.id = a.source_id
 WHERE split_part(s.scorer_version, '@', 1) = ANY(%s) AND s.confidence > 0
 ORDER BY a.id, s.axis_id, s.scorer_version
 """
@@ -57,10 +60,19 @@ class ScoreRow:
     language: str
     country: str
     source_id: str
+    source_url: str | None
     axis: str
     scorer_version: str
     value: float
     confidence: float
+
+
+def outlet_key(url: str | None, fallback: str) -> str:
+    """The outlet's web host without "www.", e.g. "aa.com.tr": the same key the in-thread
+    labelled files use, so one outlet never lands on both sides of the held-out split."""
+    host = urlsplit(url or "").hostname or ""
+    host = host.lower().removeprefix("www.")
+    return host or fallback
 
 
 def primary_language(tag: str) -> str:
@@ -115,7 +127,7 @@ def aggregate(
             "text": article_text(first.title, first.summary, first.text),
             "language": language,
             "country": first.country.upper(),
-            "outlet": first.source_id,
+            "outlet": outlet_key(first.source_url, first.source_id),
             "labels": labels,
             "weights": weights,
         }
