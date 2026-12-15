@@ -14,7 +14,7 @@ exports[`BiasMeter renders a calibrated score with its band (snapshot, en) 1`] =
     accessible={true}
     style={
       {
-        "gap": 6,
+        "gap": 4,
       }
     }
     testID="bias-meter"
@@ -32,7 +32,7 @@ exports[`BiasMeter renders a calibrated score with its band (snapshot, en) 1`] =
         style={
           [
             {
-              "fontSize": 15,
+              "fontSize": 16,
               "fontWeight": "600",
             },
             {
@@ -171,7 +171,7 @@ exports[`BiasMeter renders a relative band that straddles the centre (snapshot, 
     accessible={true}
     style={
       {
-        "gap": 6,
+        "gap": 4,
       }
     }
     testID="bias-meter"
@@ -189,7 +189,7 @@ exports[`BiasMeter renders a relative band that straddles the centre (snapshot, 
         style={
           [
             {
-              "fontSize": 15,
+              "fontSize": 16,
               "fontWeight": "600",
             },
             {
@@ -356,7 +356,7 @@ exports[`BiasMeter renders a relative band that straddles the centre (snapshot, 
         [
           {
             "borderWidth": 0.5,
-            "paddingHorizontal": 10,
+            "paddingHorizontal": 8,
             "paddingVertical": 4,
           },
           {
@@ -416,7 +416,7 @@ exports[`BiasMeter renders a relative band that straddles the centre (snapshot, 
         [
           {
             "borderWidth": 0.5,
-            "paddingHorizontal": 10,
+            "paddingHorizontal": 8,
             "paddingVertical": 4,
           },
           {
@@ -461,7 +461,7 @@ exports[`BiasMeter renders an uncalibrated score in Turkish (snapshot, tr) 1`] =
     accessible={true}
     style={
       {
-        "gap": 6,
+        "gap": 4,
       }
     }
     testID="bias-meter"
@@ -479,7 +479,7 @@ exports[`BiasMeter renders an uncalibrated score in Turkish (snapshot, tr) 1`] =
         style={
           [
             {
-              "fontSize": 15,
+              "fontSize": 16,
               "fontWeight": "600",
             },
             {
@@ -497,8 +497,8 @@ exports[`BiasMeter renders an uncalibrated score in Turkish (snapshot, tr) 1`] =
               "borderRadius": 4,
               "borderWidth": 0.5,
               "fontSize": 12,
-              "paddingHorizontal": 6,
-              "paddingVertical": 1,
+              "paddingHorizontal": 4,
+              "paddingVertical": 2,
             },
             {
               "borderColor": "#ccc",

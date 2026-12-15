@@ -50,7 +50,14 @@ export function EventAxisCompare({
             testID={`blindspot-${axis.id}`}
             style={[
               styles.badge,
-              { borderColor: colors.primary, color: colors.primary, borderRadius: radius.sm },
+              {
+                borderColor: colors.primary,
+                color: colors.primary,
+                borderRadius: radius.sm,
+                fontSize: fontSize.xs,
+                paddingHorizontal: spacing.xs,
+                paddingVertical: spacing.xxs,
+              },
             ]}
           >
             {spread.blindspot === 'both'
@@ -126,7 +133,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   between: { justifyContent: 'space-between', flexWrap: 'nowrap' },
   grow: { flexShrink: 1 },
-  badge: { borderWidth: 1, fontSize: 12, paddingHorizontal: 6, paddingVertical: 2 },
+  badge: { borderWidth: 1 },
   track: { height: 8, borderRadius: 4, borderWidth: StyleSheet.hairlineWidth },
   centre: { position: 'absolute', left: '50%', top: -4, bottom: -4, width: 1 },
   dot: {

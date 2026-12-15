@@ -20,6 +20,7 @@
   "devDependencies": {
     "@testing-library/react-native": "^14.1.1",
     "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@unbiased/config": "workspace:*",
     "eslint": "^10.17.0",

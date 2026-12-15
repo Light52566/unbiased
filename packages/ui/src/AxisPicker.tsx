@@ -2,6 +2,7 @@ import type { Axis, AxisId } from '@unbiased/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { localize } from './BiasMeter';
+import { fontSize, lineHeight, radius, spacing } from './tokens';
 
 export interface AxisPickerColors {
   surface: string;
@@ -85,17 +86,17 @@ export function AxisPicker({ axes, selected, onChange, locale, colors }: AxisPic
 }
 
 const styles = StyleSheet.create({
-  list: { gap: 4 },
+  list: { gap: spacing.xs },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 16,
-    borderRadius: 8,
+    gap: spacing.md,
+    padding: spacing.md,
+    borderRadius: radius.md,
     borderWidth: 1,
   },
-  box: { width: 18, height: 18, borderRadius: 4, borderWidth: 2 },
-  text: { flex: 1, gap: 2 },
-  name: { fontSize: 16 },
-  description: { fontSize: 13 },
+  box: { width: 18, height: 18, borderRadius: radius.sm, borderWidth: 2 },
+  text: { flex: 1, gap: spacing.xxs },
+  name: { fontSize: fontSize.md, lineHeight: lineHeight.md },
+  description: { fontSize: fontSize.sm, lineHeight: lineHeight.sm },
 });
