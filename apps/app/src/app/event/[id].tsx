@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { EventAxisCompare } from '@/components/EventCompare';
@@ -26,6 +27,7 @@ export default function EventScreen() {
   const axes = useAxes();
   const axisPrefs = useAxisPrefs();
   const title = event.data ? (event.data.title ?? t('events.untitled')) : '';
+  useDocumentTitle(title);
   const header = <Stack.Screen options={{ title }} />;
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
 

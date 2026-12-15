@@ -145,6 +145,7 @@ export function FeedFilters({
       accessibilityState={
         checked === undefined ? (disabled ? { disabled } : undefined) : { checked, disabled }
       }
+      aria-checked={checked}
       accessibilityLabel={a11y}
       onPress={onPress}
       disabled={disabled}

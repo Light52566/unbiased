@@ -35,6 +35,7 @@ export function AxisBalanceEditor({ value, onChange }: Props) {
       key={a11y}
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
+      aria-checked={checked}
       accessibilityLabel={a11y}
       onPress={onPress}
       style={[

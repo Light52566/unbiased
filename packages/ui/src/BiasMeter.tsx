@@ -208,6 +208,7 @@ export function BiasMeter(props: BiasMeterProps) {
                 key={option}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
+                aria-checked={selected}
                 onPress={() => select(option)}
                 style={[
                   styles.option,

@@ -5,6 +5,7 @@ import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { demoMode } from '@/api/client';
 import { selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
@@ -24,6 +25,7 @@ import { useTheme } from '@/theme/useTheme';
 
 export default function FeedScreen() {
   const { t, i18n } = useTranslation();
+  useDocumentTitle(t('tabs.feed'));
   const theme = useTheme();
   const { colors, spacing, fontSize } = theme;
   const regionName = useRegionName();

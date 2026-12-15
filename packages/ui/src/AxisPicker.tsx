@@ -52,6 +52,7 @@ export function AxisPicker({ axes, selected, onChange, locale, colors }: AxisPic
             key={axis.id}
             accessibilityRole="checkbox"
             accessibilityState={{ checked }}
+            aria-checked={checked}
             accessibilityLabel={name}
             accessibilityHint={description}
             onPress={() => onChange(toggleAxis(axes, selected, axis.id))}

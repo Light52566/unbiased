@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { api } from '@/api/client';
 import { useAxes } from '@/axes/useAxisPrefs';
 import { highlightSegments } from '@/score/highlight';
@@ -21,6 +22,7 @@ import { useTheme } from '@/theme/useTheme';
 /** Paste a snippet, score it on every axis and see the quotes behind the scores. */
 export default function ScoreScreen() {
   const { t, i18n } = useTranslation();
+  useDocumentTitle(t('tabs.score'));
   /** Polite words for a failed `POST /score`, above all the rate limit and a missing scorer. */
   const errorMessage = (error: unknown) => {
     if (error instanceof ApiError) {

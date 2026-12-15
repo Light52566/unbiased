@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
+import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { storeSessionCookie } from '@/auth/client';
 import { useTheme } from '@/theme/useTheme';
 
@@ -13,6 +14,7 @@ import { useTheme } from '@/theme/useTheme';
  */
 export default function AuthCallbackScreen() {
   const { t } = useTranslation();
+  useDocumentTitle(t('auth.title'));
   const { colors, spacing, fontSize, radius } = useTheme();
   const { cookie, error } = useLocalSearchParams<{ cookie?: string; error?: string }>();
   const [failed, setFailed] = useState(Boolean(error));
