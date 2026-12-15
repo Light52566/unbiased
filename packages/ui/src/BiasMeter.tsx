@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { type BiasMeterStrings, getBiasMeterStrings, interpolate } from './biasMeterStrings';
+import { fontSize, radius, spacing } from './tokens';
 
 export type BiasMeterMode = 'global' | 'relative';
 
@@ -233,20 +234,20 @@ export function BiasMeter(props: BiasMeterProps) {
 const MARKER = 14;
 
 const styles = StyleSheet.create({
-  container: { gap: 8 },
-  meter: { gap: 6 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  axisName: { fontSize: 15, fontWeight: '600' },
+  container: { gap: spacing.sm },
+  meter: { gap: spacing.xs },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  axisName: { fontSize: fontSize.md, fontWeight: '600' },
   badge: {
-    fontSize: 12,
+    fontSize: fontSize.xs,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: spacing.xxs,
   },
-  track: { height: 8, borderRadius: 4, justifyContent: 'center' },
+  track: { height: 8, borderRadius: radius.sm, justifyContent: 'center' },
   centreLine: { position: 'absolute', left: '50%', width: 1, height: 12 },
-  band: { position: 'absolute', height: 8, borderRadius: 4 },
+  band: { position: 'absolute', height: 8, borderRadius: radius.sm },
   marker: {
     position: 'absolute',
     width: MARKER,
@@ -256,9 +257,13 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   poles: { flexDirection: 'row', justifyContent: 'space-between' },
-  pole: { fontSize: 12 },
+  pole: { fontSize: fontSize.xs },
   poleEnd: { textAlign: 'right' },
   toggle: { flexDirection: 'row', alignSelf: 'flex-start' },
-  option: { borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10, paddingVertical: 4 },
-  optionText: { fontSize: 13 },
+  option: {
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  optionText: { fontSize: fontSize.sm },
 });

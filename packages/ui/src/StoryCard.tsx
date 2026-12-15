@@ -2,6 +2,7 @@ import type { Article, Axis, AxisId } from '@unbiased/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BiasMeter, type BiasMeterColors } from './BiasMeter';
+import { fontSize, lineHeight, radius, spacing } from './tokens';
 
 export interface StoryCardColors {
   surface: string;
@@ -142,11 +143,16 @@ export function StoryCard({
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 16, gap: 8 },
-  source: { fontSize: 13, fontWeight: '600', marginBottom: -4 },
-  title: { fontSize: 17, fontWeight: '600', lineHeight: 22 },
-  summary: { fontSize: 15, lineHeight: 20 },
+  card: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  source: { fontSize: fontSize.sm, fontWeight: '600', marginBottom: -spacing.xs },
+  title: { fontSize: fontSize.lg, fontWeight: '600', lineHeight: lineHeight.lg },
+  summary: { fontSize: fontSize.md, lineHeight: lineHeight.md },
   metaRow: { flexDirection: 'row' },
-  meta: { fontSize: 13 },
-  meters: { gap: 12, paddingTop: 4 },
+  meta: { fontSize: fontSize.sm, lineHeight: lineHeight.sm },
+  meters: { gap: spacing.md, paddingTop: spacing.xs },
 });
