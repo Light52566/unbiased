@@ -360,6 +360,27 @@ def _timestamp(parsed: Any) -> datetime | None:
     return datetime.fromtimestamp(calendar.timegm(parsed), UTC) if parsed else None
 
 
+def clamp_published(items: Sequence[RawItem], fetched_at: datetime) -> list[RawItem]:
+    """Date items that claim a time after `fetched_at` at `fetched_at` instead.
+
+    Some feeds send wrong future dates; newest-first queues would otherwise always put those
+    items ahead of the source's real stories (#612). Past dates are kept as they are.
+    """
+    clamped = []
+    for item in items:
+        if item.published_at > fetched_at:
+            log.info(
+                "item %s of source %s dated %s, after its fetch at %s: dated at the fetch",
+                item.url,
+                item.source_id,
+                item.published_at.isoformat(),
+                fetched_at.isoformat(),
+            )
+            item = replace(item, published_at=fetched_at)
+        clamped.append(item)
+    return clamped
+
+
 def parse_feed(body: bytes, source: Source, now: datetime) -> list[RawItem]:
     """Turn an RSS or Atom document into raw items. Raises ValueError if it is not a feed."""
     parsed = feedparser.parse(body)
@@ -552,7 +573,7 @@ class FeedFetcher:
                         items, skipped = await self._parse(response, source, now)
                     else:
                         items, skipped = _plain_items(plain.close(), source, now), ()
-                    new_items = await self.store.add_items(items)
+                    new_items = await self.store.add_items(clamp_published(items, now))
                     state = replace(
                         state,
                         etag=response.headers.get("etag"),
