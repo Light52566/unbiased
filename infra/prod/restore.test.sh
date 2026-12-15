@@ -34,9 +34,13 @@ CREATE EXTENSION vector;
 CREATE TABLE sources (id int PRIMARY KEY, name text NOT NULL);
 CREATE TABLE articles (id int PRIMARY KEY, source_id int REFERENCES sources (id),
   title text NOT NULL, embedding vector(3));
+-- Names that sort differently with and without underscores (en_US vs C collation).
+CREATE TABLE article_scores (article_id int REFERENCES articles (id), score real);
+CREATE TABLE "articlesx" (id int);
 CREATE INDEX ON articles USING hnsw (embedding vector_cosine_ops);
 INSERT INTO sources VALUES (1, 'Anadolu Ajansı'), (2, 'Le Monde');
 INSERT INTO articles SELECT g, 1 + g % 2, 'Başlık ' || g, '[1,2,3]' FROM generate_series(1, 50) g;
+INSERT INTO article_scores SELECT g, 0.5 FROM generate_series(1, 7) g;
 SQL
 good="$tmp/backups/unbiased-2026-12-15.sql.gz"
 dump "$good"
@@ -44,6 +48,8 @@ dump "$good"
 out=$("$tmp/restore.sh" --check "$good")
 check "--check passes on a good backup" grep -q 'check passed' <<<"$out"
 check "--check shows backup and live counts" grep -Eq '^articles +50 +50$' <<<"$out"
+check "for every table, whatever the collation" grep -Eq '^article_scores +7 +7$' <<<"$out"
+check "with no missing live counts" bash -c '! grep -Eq " -$" <<<"$1"' _ "$out"
 check "--check leaves no scratch database" [ "$(sql -c "SELECT count(*) FROM pg_database WHERE datname = 'unbiased_restore'")" = 0 ]
 check "--check leaves the services alone" bash -c '! grep -q "^compose" <<<"$1"' _ "$out"
 

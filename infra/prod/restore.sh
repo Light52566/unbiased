@@ -8,7 +8,7 @@
 # broken or truncated file never touches the live database.
 #   --check  prints the row count of every table in the backup next to the live one, then
 #            drops the scratch database. The app keeps running. Record the result in
-#            docs/runbooks/restore-drills.md.
+#            the drill log in docs/runbooks/database-restore.md.
 #   (none)   stops the API, worker and job runner, keeps the live database as
 #            unbiased_before_<timestamp> (drop it once the restore looks right), puts the
 #            restored one in its place and starts the services again.
@@ -32,7 +32,7 @@ db=unbiased
 scratch=unbiased_restore
 q() { "${psql[@]}" -X -q -v ON_ERROR_STOP=1 "$@"; }
 
-# Row count of every table, as "table<TAB>rows" lines, sorted.
+# Row count of every table, as "table<TAB>rows" lines, sorted bytewise (what `join` needs).
 counts() {
   q -d "$1" -At -F $'\t' -c "
     SELECT table_name,
@@ -41,7 +41,7 @@ counts() {
               false, true, '')))[1]::text
     FROM information_schema.tables
     WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-    ORDER BY 1"
+    ORDER BY 1" | LC_ALL=C sort
 }
 
 echo "loading $file into a scratch database ($scratch)"
@@ -59,7 +59,7 @@ tables=$(counts "$scratch")
 if [ "$check" = 1 ]; then
   live=$(counts "$db" || true)
   printf '%-32s %12s %12s\n' table backup live
-  join -t $'\t' -a 1 -e - -o 0,1.2,2.2 <(echo "$tables") <(echo "$live") |
+  LC_ALL=C join -t $'\t' -a 1 -e - -o 0,1.2,2.2 <(echo "$tables") <(echo "$live") |
     while IFS=$'\t' read -r t b l; do printf '%-32s %12s %12s\n' "$t" "$b" "$l"; done
   echo "check passed: the backup restores cleanly (scratch database dropped, live data untouched)"
   exit 0

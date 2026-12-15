@@ -63,6 +63,10 @@ Use when the live data is lost or damaged (a bad migration, a mistaken delete, a
    `docker compose exec postgres dropdb -U unbiased unbiased_before_<timestamp>`.
    To undo instead, stop the three services and rename the databases back with
    `ALTER DATABASE ... RENAME TO ...` (`docker compose exec postgres psql -U unbiased -d postgres`).
+   If the script fails partway, nothing is lost: the old database is still there as
+   `unbiased_before_<timestamp>` (or still `unbiased`, if it failed before the rename).
+   Check with `docker compose exec postgres psql -U unbiased -d postgres -c '\l'`, rename as
+   needed, and run `docker compose start api worker jobs`, which may still be stopped.
 6. If the dump is older than the latest migration (you restored after a deploy), run
    `docker compose --profile migrate run --rm migrate`.
 7. Readers' sessions issued after the dump are gone; they sign in again.
