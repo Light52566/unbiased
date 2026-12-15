@@ -1,5 +1,6 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { cors } from 'hono/cors';
 import {
   ArticleDetailSchema,
@@ -23,6 +24,7 @@ import { AUTH_MOUNT, sessionMiddleware, type AuthService } from './auth.js';
 import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
 import type { AdminStore } from './admin-store.js';
 import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
+import type { ReportError } from './monitoring.js';
 import { registerListRoutes } from './lists/routes.js';
 import type { ListStore } from './lists/store.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
@@ -93,6 +95,8 @@ export interface AppDeps {
   lists?: ListStore;
   /** Readers' synced settings; omit when there is no database (/me/settings then answers 503). */
   settings?: SettingsStore;
+  /** Reports unhandled errors (Sentry when SENTRY_DSN is set, see monitoring.ts). */
+  reportError?: ReportError;
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
@@ -338,6 +342,14 @@ export function createApp(deps: AppDeps) {
         return c.json(invalidRequest('Invalid request', result.error.issues), 400);
       }
     },
+  });
+
+  // Unhandled errors: report them, then answer like Hono's default handler.
+  app.onError((err, c) => {
+    if (err instanceof HTTPException) return err.getResponse();
+    console.error(err);
+    deps.reportError?.(err, { method: c.req.method, path: c.req.path });
+    return c.text('Internal Server Error', 500);
   });
 
   // Only for local dev (Expo web on another port); production serves the app on the same origin.

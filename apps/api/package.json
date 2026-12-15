@@ -15,6 +15,7 @@
     "@better-auth/expo": "1.7.30",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-openapi": "^1.6.4",
+    "@sentry/node": "^11.27.0",
     "@unbiased/db": "workspace:*",
     "@unbiased/shared": "workspace:*",
     "better-auth": "1.7.30",

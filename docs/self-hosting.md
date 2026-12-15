@@ -183,7 +183,19 @@ keep-alive task from step 1 keeps it running.
 
 Restore: `gunzip -c backups/unbiased-<date>.sql.gz | docker compose exec -T postgres psql -U unbiased unbiased`.
 
-## 7. Operating it
+## 7. Error tracking
+
+The API and the worker report unhandled errors to [Sentry](https://sentry.io) when
+`SENTRY_DSN` is set in `.env` (create a Node.js or Python project there and copy its DSN; one
+project for both is fine, each event carries a `service` tag). Every event carries the
+release and a `commit` tag with the git sha of the image that threw it. No request bodies,
+headers, query strings, local variables or user info are sent. Check it once after setting
+the DSN: `docker compose exec worker python -c "import sentry_sdk; from worker.monitoring import init_monitoring; init_monitoring('check'); sentry_sdk.capture_message('setup check'); sentry_sdk.flush()"`
+and the message shows up in the project's Issues.
+
+LLM spend per day and model is on the admin dashboard (`/admin`).
+
+## 8. Operating it
 
 ```bash
 cd ~/unbiased-beta

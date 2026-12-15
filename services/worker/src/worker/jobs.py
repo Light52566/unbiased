@@ -35,6 +35,7 @@ from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.gemini_scorer import build_gemini_scorer
 from worker.llm_scorer import MemoryCache, ResponseCache, build_llm_scorer
 from worker.merge import merge_events
+from worker.monitoring import init_monitoring
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
 from worker.prune import prune_quiet_events
@@ -53,6 +54,9 @@ from worker.store import (
 from worker.topics import TopicFilter, load_topics, parse_skip_topics, topics_file
 
 log = logging.getLogger(__name__)
+
+# Error tracking for failed jobs (Sentry's arq integration). Off unless SENTRY_DSN is set.
+init_monitoring("worker-jobs")
 
 #: Sources are due every 15 minutes at the earliest, so checking every 5 is enough.
 FETCH_EVERY_MINUTES = 5
