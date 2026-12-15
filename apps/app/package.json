@@ -11,7 +11,8 @@
     "lint": "eslint . && prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "build": "expo export --platform web --output-dir dist"
+    "build": "expo export --platform web --output-dir dist",
+    "eas-build-post-install": "cd ../.. && TURBO_TELEMETRY_DISABLED=1 pnpm turbo run build --filter='app^...'"
   },
   "dependencies": {
     "@better-auth/expo": "1.7.30",
