@@ -28,6 +28,9 @@ COPY data/anchors /app/anchors
 COPY data/topics /app/topics
 ENV RUBRICS_DIR=/app/rubrics ANCHORS_DIR=/app/anchors TOPICS_DIR=/app/topics
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+# The git sha (deploy.yml passes it): the release and `commit` tag of error-tracking events.
+ARG APP_VERSION
+ENV APP_VERSION=${APP_VERSION}
 USER worker
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s \

@@ -18,8 +18,16 @@ import { clientAddress, envInt } from './rate-limit.js';
 import { createPgListStore } from './lists/store.js';
 import { createPgSettingsStore } from './settings/store.js';
 import { createPgSourceStore } from './sources/store.js';
+import { flushMonitoring, initMonitoring } from './monitoring.js';
 import { resolveVersion } from './version.js';
 
+const version = resolveVersion();
+// Error tracking (Sentry). Off unless SENTRY_DSN is set.
+const reportError = initMonitoring({
+  dsn: process.env.SENTRY_DSN,
+  release: version,
+  environment: process.env.SENTRY_ENVIRONMENT,
+});
 const sql = connect();
 const adminStore = sql ? createPgAdminStore(sql) : undefined;
 const budgetEnv = process.env.LLM_DAILY_BUDGET_USD?.trim();
@@ -43,7 +51,8 @@ const auth =
       }).service
     : undefined;
 const app = createApp({
-  version: resolveVersion(),
+  version,
+  reportError,
   checkDb: makeDbCheck(sql),
   listFeed: sql ? makeListFeed(sql) : undefined,
   listEvents: sql ? makeListEvents(sql) : undefined,
@@ -100,6 +109,7 @@ const server = serve({ fetch: app.fetch, port }, (info) => {
 function shutdown() {
   server.close();
   void sql?.end({ timeout: 5 });
+  void flushMonitoring();
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

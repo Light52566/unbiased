@@ -34,6 +34,7 @@ from worker.extract import detect_language
 from worker.flags import DummyFlagger, Flagger, FlagResult, FrameId, LLMFlagger, build_llm_flagger
 from worker.gemini_scorer import build_gemini_scorer
 from worker.llm_scorer import LLMScoreError, build_llm_scorer
+from worker.monitoring import init_monitoring
 from worker.score_step import blend_axis
 from worker.scoring import (
     AXIS_IDS,
@@ -46,6 +47,8 @@ from worker.scoring import (
     ScorerRegistry,
 )
 
+# Error tracking (Sentry's FastAPI integration), set up before the app; off without SENTRY_DSN.
+init_monitoring("worker-http")
 app = FastAPI(title="Unbiased worker", version=__version__)
 
 #: Longest snippet accepted (about 3,000 words); the target is 1,000 words in under 10 s.

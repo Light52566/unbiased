@@ -72,6 +72,8 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           push: true
+          # Reported by /health and tagged on every error-tracking event (release, commit).
+          build-args: APP_VERSION=${{ github.sha }}
           tags: |
             ghcr.io/${{ steps.owner.outputs.lc }}/unbiased-${{ matrix.name }}:${{ github.sha }}
             ghcr.io/${{ steps.owner.outputs.lc }}/unbiased-${{ matrix.name }}:main
