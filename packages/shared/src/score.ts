@@ -24,6 +24,14 @@ export const EvidenceSpanSchema = z
   });
 export type EvidenceSpan = z.infer<typeof EvidenceSpanSchema>;
 
+/**
+ * What an article's blended score on an axis rests on besides the source prior (#694):
+ * `llm` when an LLM scored it, `classifier` when only a trained model did (for example
+ * while the LLM budget is spent), `prior` when neither did.
+ */
+export const ScoreBasisSchema = z.enum(['llm', 'classifier', 'prior']);
+export type ScoreBasis = z.infer<typeof ScoreBasisSchema>;
+
 /** One scorer's score for one article on one axis. Scores are versioned and never overwritten. */
 export const ScoreSchema = z.object({
   articleId: z.uuid(),
@@ -134,6 +142,19 @@ export const RelativeScoreSchema = z.object({
 export type RelativeScore = z.infer<typeof RelativeScoreSchema>;
 
 /**
+ * One model's latest score for an article on one axis (#696): an LLM rubric scorer
+ * (Claude, Gemini) or a trained classifier (e.g. BERTurk), shown next to the blend.
+ */
+export const ModelScoreSchema = z.object({
+  kind: z.enum(['llm', 'classifier']),
+  /** Scorer version, e.g. "llm-rubric@1.3.0+…" or "clf-berturk@1.0.0+…". */
+  scorerVersion: z.string().min(1),
+  score: AxisValueSchema,
+  confidence: z.number().min(0).max(1),
+});
+export type ModelScore = z.infer<typeof ModelScoreSchema>;
+
+/**
  * One axis of an article's global (blended) score. Score fields are null when the article has
  * no blend score on this axis; each relative value is null when its peer set is empty.
  */
@@ -148,6 +169,12 @@ export const ArticleAxisScoreSchema = z.object({
   scorerVersion: z.string().min(1).nullable(),
   calibrated: z.boolean().nullable(),
   /**
+   * What the blend rests on besides the source prior: `llm`, or `classifier` while no LLM
+   * has scored it (#694). Null for blends from before it was recorded or no blend; absent
+   * from older API versions.
+   */
+  basis: ScoreBasisSchema.nullable().optional(),
+  /**
    * Spread of the LLM judges' scores behind the blend (max minus min, 0 to 2); null with one
    * judge or no blend. Above a threshold it has already widened the band (#30).
    */
@@ -158,6 +185,11 @@ export const ArticleAxisScoreSchema = z.object({
    * points (#425), so show `quote` rather than slicing the article text.
    */
   evidence: z.array(EvidenceSpanSchema),
+  /**
+   * Each model's latest score on this axis, LLMs first; the blend uses the LLMs when there
+   * are any. Absent from older API versions.
+   */
+  models: z.array(ModelScoreSchema).optional(),
   relative: z.object({
     /** Other articles in the same event. */
     event: RelativeScoreSchema.nullable(),
@@ -176,6 +208,7 @@ export type ArticleAxisScore = z.infer<typeof ArticleAxisScoreSchema>;
 export const FeedAxisScoreSchema = ArticleAxisScoreSchema.omit({
   relative: true,
   evidence: true,
+  models: true,
   disagreement: true,
 });
 export type FeedAxisScore = z.infer<typeof FeedAxisScoreSchema>;

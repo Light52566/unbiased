@@ -30,7 +30,7 @@ import {
   toggleValue,
   type FilterChip,
 } from '@/feed/urlFilter';
-import { useEvents } from '@/feed/useEvents';
+import { FILTER_EVENTS_PAGE_SIZE, useEvents } from '@/feed/useEvents';
 import { countryName } from '@/sources/region';
 import { useTheme } from '@/theme/useTheme';
 
@@ -87,7 +87,7 @@ export function FeedFilters({
       countries: filter.countries ?? unique(sources.map((s) => s.country)),
       languages: filter.languages ?? unique(sources.map((s) => s.language)),
     },
-    { enabled: open || filter.eventIds !== undefined },
+    { enabled: open || filter.eventIds !== undefined, pageSize: FILTER_EVENTS_PAGE_SIZE },
   );
   const eventList = events.data?.pages.flatMap((page) => page.items) ?? [];
   // Titles of picked events, kept so a chip keeps its title when the list moves on.
@@ -392,7 +392,16 @@ export function FeedFilters({
           >
             <Text style={{ color: colors.text, fontSize: fontSize.lg }}>{t('filters.title')}</Text>
             <ScrollView contentContainerStyle={{ gap: spacing.lg }}>
+              {/* Order first, events last: the event list is the longest section. */}
               {orderSections}
+              {section(t('filters.date'), [
+                pill(t('filters.anyTime'), !from, () => setFrom()),
+                ...DATE_PRESETS.map((days) =>
+                  pill(t('filters.lastDays', { count: days }), daysBack === days, () =>
+                    setFrom(days),
+                  ),
+                ),
+              ])}
               {sourceCountries.length > 0 ? (
                 <View style={{ gap: spacing.sm }}>
                   <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>
@@ -413,14 +422,21 @@ export function FeedFilters({
                 unique(sources.map((s) => s.language)),
                 (l) => languageName(l, locale),
               )}
-              {section(t('filters.date'), [
-                pill(t('filters.anyTime'), !from, () => setFrom()),
-                ...DATE_PRESETS.map((days) =>
-                  pill(t('filters.lastDays', { count: days }), daysBack === days, () =>
-                    setFrom(days),
-                  ),
-                ),
-              ])}
+              {axesQuery.data ? (
+                axes.map(axisSection)
+              ) : axesQuery.isError && !axesQuery.isFetching ? (
+                <View style={{ gap: spacing.sm, alignItems: 'flex-start' }}>
+                  <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+                    {t('filters.axesError')}
+                  </Text>
+                  {pill(t('filters.retry'), undefined, () => void axesQuery.refetch())}
+                </View>
+              ) : (
+                <ActivityIndicator
+                  accessibilityLabel={t('filters.axesLoading')}
+                  color={colors.primary}
+                />
+              )}
               {section(t('filters.events'), [
                 ...eventList.map((event) => {
                   const title = eventTitle(event);
@@ -450,21 +466,6 @@ export function FeedFilters({
                   </Text>
                 ) : null,
               ])}
-              {axesQuery.data ? (
-                axes.map(axisSection)
-              ) : axesQuery.isError && !axesQuery.isFetching ? (
-                <View style={{ gap: spacing.sm, alignItems: 'flex-start' }}>
-                  <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
-                    {t('filters.axesError')}
-                  </Text>
-                  {pill(t('filters.retry'), undefined, () => void axesQuery.refetch())}
-                </View>
-              ) : (
-                <ActivityIndicator
-                  accessibilityLabel={t('filters.axesLoading')}
-                  color={colors.primary}
-                />
-              )}
             </ScrollView>
             <View style={[styles.row, { gap: spacing.sm }]}>
               {pill(t('filters.clear'), undefined, () => onChange({}))}

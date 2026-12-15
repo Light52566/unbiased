@@ -21,7 +21,11 @@
     "demoBanner": "Örnek haberler: Bu sürüm bir sunucuya bağlı değil, bu başlıklar gerçek değil.",
     "noSources": "Tüm kaynakları kapattınız, bu yüzden gösterilecek haber yok.",
     "chooseSources": "Kaynak seç",
-    "defaultsFailed": "{{region}} için varsayılan kaynaklar yüklenemedi, bu yüzden tüm kaynaklardan haberler gösteriliyor."
+    "defaultsFailed": "{{region}} için varsayılan kaynaklar yüklenemedi, bu yüzden tüm kaynaklardan haberler gösteriliyor.",
+    "scoredBy": {
+      "llm": "LLM ile puanlandı",
+      "classifier": "BERT ile puanlandı (LLM puanı bekleniyor)"
+    }
   },
   "sources": {
     "title": "Haber kaynakları",
@@ -102,6 +106,15 @@
         "higher_other": "{{count}} başka habere göre biraz {{pole}} yönünde",
         "much_higher_one": "{{count}} başka habere göre belirgin şekilde {{pole}} yönünde",
         "much_higher_other": "{{count}} başka habere göre belirgin şekilde {{pole}} yönünde"
+      },
+      "scoredBy": {
+        "llm": "LLM ile puanlandı",
+        "classifier": "BERT ile puanlandı: LLM bunu henüz puanlamadı"
+      },
+      "models": "Model puanları: {{list}}",
+      "kinds": {
+        "llm": "LLM",
+        "classifier": "BERT"
       }
     }
   },

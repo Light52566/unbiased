@@ -256,7 +256,7 @@ interface FeedRow extends ArticleSourceRow {
 /** Latest blend row per (article, axis) for one page of articles, in a single query. */
 export function readPageBlends(sql: Queryable, ids: readonly string[]) {
   return sql<(BlendRow & { article_id: string })[]>`
-    select article_id, axis_id, scorer_version, value, confidence, calibrated
+    select article_id, axis_id, scorer_version, value, confidence, calibrated, basis
     from (${latestBlends(sql, sql`article_id = any(${ids}::uuid[])`)}) b
   `;
 }

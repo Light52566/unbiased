@@ -22,8 +22,10 @@ const noScore = (axis: ArticleAxisScore['axis']): ArticleAxisScore => ({
   high: null,
   scorerVersion: null,
   calibrated: null,
+  basis: null,
   disagreement: null,
   evidence: [],
+  models: [],
   relative: { event: null, feed: null, outlet: null },
 });
 
@@ -157,8 +159,10 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
       score: 0.25,
       scorerVersion: NEW,
       calibrated: false,
+      basis: null, // written before #694
       disagreement: 0.5,
       evidence: [ZAM],
+      models: [{ kind: 'llm', scorerVersion: 'llm-rubric@1.0.0', score: -0.9, confidence: 0.8 }],
     });
     expect(economic!.low).toBeCloseTo(-0.25, 6);
     expect(economic!.high).toBeCloseTo(0.75, 6);
@@ -196,6 +200,30 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
       evidence: [],
       relative: { event: null, feed: null, outlet: null },
     });
+  });
+
+  it('says what the blend rests on and lists the latest score of each model, LLMs first', async () => {
+    await article('k', 'tr', 'Bütçe görüşmeleri sürüyor', '2026-12-03T10:00:00+03:00');
+    const rows = [
+      ['clf-berturk@1.0.0+aaaaaaaaaaaa', 0.4, '2026-12-03T08:00:00Z', null],
+      ['clf-berturk@1.0.0+bbbbbbbbbbbb', 0.3, '2026-12-03T09:00:00Z', null], // retrained: newer
+      ['source-prior@1.0.0', -0.1, '2026-12-03T09:00:00Z', null],
+      ['gemini-rubric@1.0.0+cccccccccccc', -0.2, '2026-12-03T07:00:00Z', null],
+      [NEW, 0.2, '2026-12-03T09:00:00Z', 'classifier'],
+    ] as const;
+    for (const [version, value, at, basis] of rows) {
+      await sql`
+        insert into article_scores
+          (article_id, axis_id, scorer_version, value, confidence, basis, created_at)
+        values (${ids.k!}, 'government_alignment', ${version}, ${value}, 0.6, ${basis}, ${at})`;
+    }
+    const res = await app.request(`/articles/${ids.k}`);
+    const government = ArticleDetailSchema.parse(await res.json()).scores[2]!;
+    expect(government.basis).toBe('classifier');
+    expect(government.models).toEqual([
+      { kind: 'llm', scorerVersion: rows[3][0], score: -0.2, confidence: 0.6 },
+      { kind: 'classifier', scorerVersion: rows[1][0], score: 0.3, confidence: 0.6 },
+    ]);
   });
 
   it('compares with only the newest feedPeerLimit articles matching the filter', async () => {

@@ -27,7 +27,15 @@ from typing import Protocol
 from worker.blend import blend, blend_version, disagreement, widen
 from worker.budget import BudgetExhausted
 from worker.prior import SourceContext, SourcePriorScorer
-from worker.scoring import AXIS_IDS, AxisId, ScoreResult, ScorerRegistry, check_score
+from worker.scoring import (
+    AXIS_IDS,
+    AxisId,
+    Basis,
+    ScoreResult,
+    ScorerRegistry,
+    check_score,
+    is_classifier,
+)
 
 log = logging.getLogger(__name__)
 
@@ -137,6 +145,20 @@ def blend_axis(
     )
 
 
+def blend_llm_first(axis: AxisId, results: Sequence[ScoreResult], version: str) -> ScoreResult:
+    """The blend of `results` (the prior first, then the text scorers) on `axis`: the prior
+    and the LLM components when any LLM answered; else the prior and the classifiers, which
+    stand in while the LLM budget is spent or a call failed; else the prior alone (#694).
+    The LLM components are the judges whose disagreement is stored."""
+    prior, components = results[0], results[1:]
+    llm = [r for r in components if not is_classifier(r.scorer_version)]
+    classifiers = [r for r in components if is_classifier(r.scorer_version)]
+    basis: Basis = "llm" if llm else "classifier" if classifiers else "prior"
+    used = llm or classifiers
+    blended = blend_axis(axis, [prior, *used], version, judges=llm)
+    return replace(blended, basis=basis)
+
+
 def blend_versions(prior: SourcePriorScorer, registry: ScorerRegistry) -> dict[AxisId, str]:
     return {
         axis: blend_version([prior.version, *(s.version for s in registry.enabled(axis))])
@@ -190,13 +212,15 @@ async def score_pending(
                               scorer.version)  # fmt: skip
                 complete = False
                 continue
+            if is_classifier(r.scorer_version) and r.confidence == 0:
+                continue  # not covered (a language it was not trained on): no component
             results.append(r)
         if not complete and len(results) == 1:
             return None  # no text scorer answered
         version = versions[axis] if complete else blend_version([r.scorer_version for r in results])
         # A component is calibrated only where a labelled set exists for the article.
         results = [replace(r, calibrated=r.calibrated and calibrated) for r in results]
-        blended = blend_axis(axis, results, version, judges=results[1:])  # not the prior
+        blended = blend_llm_first(axis, results, version)
         return [*results, blended], complete
 
     jobs = [(a, axis) for a in articles for axis in a.axes]

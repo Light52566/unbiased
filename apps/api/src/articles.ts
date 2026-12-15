@@ -7,6 +7,7 @@ import {
   type ArticleDetail,
   type AxisId,
   type EvidenceSpan,
+  type ModelScore,
 } from '@unbiased/shared';
 
 import { globalScore, latestBlends, type BlendRow } from './blend.js';
@@ -88,9 +89,47 @@ export function evidenceSpans(stored: unknown): EvidenceSpan[] {
 /** Latest blend row per axis. */
 function readBlends(sql: Sql, id: string) {
   return sql<BlendEvidenceRow[]>`
-    select axis_id, scorer_version, value, confidence, calibrated, evidence, disagreement
+    select axis_id, scorer_version, value, confidence, calibrated, basis, evidence, disagreement
     from (${latestBlends(sql, sql`article_id = ${id}::uuid`)}) b
   `;
+}
+
+interface ModelRow {
+  axis_id: AxisId;
+  scorer_version: string;
+  value: number;
+  confidence: number;
+}
+
+/** scorer_version prefix of the trained classifiers (worker.scoring.CLASSIFIER_PREFIX). */
+const CLASSIFIER_PREFIX = 'clf-';
+
+/**
+ * Latest row per axis and model (the scorer version up to "@"), leaving out blends and the
+ * source prior. A classifier's "not covered" answer has confidence 0 and is never stored.
+ */
+function readModels(sql: Sql, id: string) {
+  return sql<ModelRow[]>`
+    select distinct on (axis_id, split_part(scorer_version, '@', 1))
+      axis_id, scorer_version, value, confidence
+    from article_scores
+    where article_id = ${id}::uuid
+      and scorer_version not like 'blend@%' and scorer_version not like 'source-prior@%'
+    order by axis_id, split_part(scorer_version, '@', 1), created_at desc, scorer_version desc
+  `;
+}
+
+/** Each model's score on `axis`, LLMs first. */
+export function modelScores(rows: readonly ModelRow[], axis: AxisId): ModelScore[] {
+  return rows
+    .filter((r) => r.axis_id === axis)
+    .map((r): ModelScore => ({
+      kind: r.scorer_version.startsWith(CLASSIFIER_PREFIX) ? 'classifier' : 'llm',
+      scorerVersion: r.scorer_version,
+      score: r.value,
+      confidence: r.confidence,
+    }))
+    .sort((a, b) => Number(a.kind === 'classifier') - Number(b.kind === 'classifier'));
 }
 
 /** Peer scores on the same axis and scorer version as `blends`, excluding the article itself. */
@@ -142,6 +181,7 @@ async function readScores(
 ): Promise<ArticleAxisScore[]> {
   const blends = await readBlends(sql, id);
   const peers = blends.length > 0 ? await readPeers(sql, id, blends, feed, feedPeerLimit) : [];
+  const models = blends.length > 0 ? await readModels(sql, id) : [];
   return AXIS_IDS.map((axis) => {
     const blend = blends.find((b) => b.axis_id === axis);
     const global = globalScore(axis, blend);
@@ -150,6 +190,7 @@ async function readScores(
         ...global,
         disagreement: null,
         evidence: [],
+        models: modelScores(models, axis),
         relative: { event: null, feed: null, outlet: null },
       };
     }
@@ -159,6 +200,7 @@ async function readScores(
       ...global,
       disagreement: blend.disagreement,
       evidence: evidenceSpans(blend.evidence),
+      models: modelScores(models, axis),
       relative: relativeScores(blend.value, {
         event: values('event'),
         feed: values('feed'),

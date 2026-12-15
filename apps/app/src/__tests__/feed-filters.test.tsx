@@ -3,7 +3,7 @@ import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testi
 import { Platform } from 'react-native';
 
 import { apiBaseUrl } from '@/api/client';
-import { DEMO_AXES } from '@/api/demo';
+import { DEMO_AXES, DEMO_SOURCES } from '@/api/demo';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
@@ -600,6 +600,45 @@ describe('feed filters on screen', () => {
       );
       expect(urlParams().get('eventIds')).toBe(ASGARI);
       expect(screen.getByLabelText('Deprem bölgesinde konut teslimi (12 haber)')).not.toBeChecked();
+    });
+
+    it('orders the sheet with events last and asks for 5 events before More events', async () => {
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      const calls = mockEvents();
+      // Sources to pick from, so the Sources, Countries and Languages sections show.
+      const apiFetch = global.fetch;
+      global.fetch = (async (url: string) =>
+        new URL(url, 'http://test.invalid').pathname.endsWith('/sources')
+          ? ({ ok: true, status: 200, json: async () => ({ sources: DEMO_SOURCES }) } as Response)
+          : apiFetch(url)) as typeof fetch;
+      view = await renderRouter(routes, { initialUrl: '/?sort=balanced' });
+      await screen.findByText('Story 1');
+      await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+      await screen.findByLabelText('Deprem bölgesinde konut teslimi (12 haber)');
+      await screen.findByLabelText('Ekonomik: her konum');
+
+      expect(calls[0]!.searchParams.get('limit')).toBe('5');
+      expect(screen.getByLabelText(tr.moreEvents)).toBeTruthy();
+
+      // Section titles, top to bottom, as rendered in the sheet. An axis name also titles a
+      // row of the per-axis balance editor under Order, so its range section is the last match.
+      const texts = screen
+        .getByTestId('filter-sheet')
+        .queryAll((node) => node.type === 'Text')
+        .map((node) => node.children.filter((child) => typeof child === 'string').join(''));
+      const axisRanges = DEMO_AXES.map((axis) => texts.lastIndexOf(axis.name.tr ?? ''));
+      const positions = [
+        texts.indexOf(tr.order),
+        texts.indexOf(tr.balanceTarget),
+        texts.indexOf(tr.date),
+        texts.indexOf(tr.sources),
+        texts.indexOf(tr.countries),
+        texts.indexOf(tr.languages),
+        ...axisRanges,
+        texts.indexOf(tr.events),
+      ];
+      expect(positions).not.toContain(-1);
+      expect(positions).toEqual([...positions].sort((a, b) => a - b));
     });
 
     it('titles the chips of a shared link without opening the sheet', async () => {

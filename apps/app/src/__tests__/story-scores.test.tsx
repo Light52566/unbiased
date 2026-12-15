@@ -364,4 +364,49 @@ describe('story screen scores', () => {
     expect(screen.getByText('Meclis bütçeyi kabul etti')).toBeTruthy();
     expect(screen.getByText('3 başka habere göre biraz Muhalif yönünde')).toBeTruthy();
   });
+
+  it('shows which model scored each axis and the score of every model, in Turkish', async () => {
+    await act(() => setLocale('tr'));
+    mockStory(
+      makeDetail(2, {
+        language: 'tr',
+        country: 'TR',
+        scores: [
+          axisScore('economic', {
+            basis: 'llm',
+            models: [
+              { kind: 'llm', scorerVersion: 'llm-rubric@1.3.0+abc', score: -0.4, confidence: 0.7 },
+              {
+                kind: 'classifier',
+                scorerVersion: 'clf-berturk@1.0.0+d',
+                score: 0.24,
+                confidence: 0.5,
+              },
+            ],
+          }),
+          axisScore('government_alignment', {
+            basis: 'classifier',
+            models: [
+              {
+                kind: 'classifier',
+                scorerVersion: 'clf-berturk@1.0.0+d',
+                score: 0.3,
+                confidence: 0.5,
+              },
+            ],
+          }),
+          axisScore('social'), // a blend from before #694: no note
+        ],
+      }),
+    );
+    await renderRouter(routes, { initialUrl: storyUrl(2) });
+
+    expect(await screen.findByText(tr.scoredBy.llm)).toBeTruthy();
+    expect(
+      screen.getByText('Model puanları: Claude (LLM) −0.40 · BERTurk (BERT) +0.24'),
+    ).toBeTruthy();
+    expect(screen.getByText(tr.scoredBy.classifier)).toBeTruthy();
+    expect(screen.getByText('Model puanları: BERTurk (BERT) +0.30')).toBeTruthy();
+    expect(screen.queryByTestId('scored-by-social')).toBeNull();
+  });
 });

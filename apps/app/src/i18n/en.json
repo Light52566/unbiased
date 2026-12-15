@@ -21,7 +21,11 @@
     "demoBanner": "Sample stories: this build isn't connected to a server, so these headlines are made up.",
     "noSources": "You've switched off every source, so there's nothing to show.",
     "chooseSources": "Choose sources",
-    "defaultsFailed": "Couldn't load the default sources for {{region}}, so you're seeing stories from every source."
+    "defaultsFailed": "Couldn't load the default sources for {{region}}, so you're seeing stories from every source.",
+    "scoredBy": {
+      "llm": "Scored by LLM",
+      "classifier": "Scored by BERT (LLM score pending)"
+    }
   },
   "sources": {
     "title": "News sources",
@@ -102,6 +106,15 @@
         "higher_other": "Somewhat toward {{pole}} compared with {{count}} other articles",
         "much_higher_one": "Well toward {{pole}} compared with {{count}} other article",
         "much_higher_other": "Well toward {{pole}} compared with {{count}} other articles"
+      },
+      "scoredBy": {
+        "llm": "Scored by LLM",
+        "classifier": "Scored by BERT: the LLM hasn't scored this yet"
+      },
+      "models": "Model scores: {{list}}",
+      "kinds": {
+        "llm": "LLM",
+        "classifier": "BERT"
       }
     }
   },

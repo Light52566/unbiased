@@ -4,16 +4,19 @@ import { eventsQueryKey, type EventPageRequest } from '@unbiased/shared';
 import { api } from '@/api/client';
 
 export const EVENTS_PAGE_SIZE = 20;
+/** Events the filter sheet shows before "More events". */
+export const FILTER_EVENTS_PAGE_SIZE = 5;
 
 /**
  * Recent events (GET /events) for the given countries and languages, most recently seen
- * first, as pages; `fetchNextPage` follows `nextCursor`. Nothing loads while `enabled` is false.
+ * first, as pages of `pageSize`; `fetchNextPage` follows `nextCursor`. Nothing loads while
+ * `enabled` is false.
  */
 export function useEvents(
   { countries, languages }: Pick<EventPageRequest, 'countries' | 'languages'>,
-  { enabled = true }: { enabled?: boolean } = {},
+  { enabled = true, pageSize = EVENTS_PAGE_SIZE }: { enabled?: boolean; pageSize?: number } = {},
 ) {
-  const request = { countries, languages, limit: EVENTS_PAGE_SIZE };
+  const request = { countries, languages, limit: pageSize };
   return useInfiniteQuery({
     queryKey: eventsQueryKey(JSON.parse(JSON.stringify(request)) as typeof request),
     queryFn: ({ pageParam, signal }) => api.getEvents({ ...request, cursor: pageParam, signal }),

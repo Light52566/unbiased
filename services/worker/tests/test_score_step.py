@@ -350,8 +350,9 @@ async def test_postgres_store_never_overwrites(pg_pool: AsyncConnectionPool[Any]
     assert await store.save_scores(article_id, [rescored]) == 0
     async with pg_pool.connection() as conn:
         cur = await conn.execute(
-            "SELECT scorer_version, value, confidence, evidence, calibrated FROM article_scores"
-            " WHERE article_id = %s AND axis_id = 'economic' ORDER BY scorer_version",
+            "SELECT scorer_version, value, confidence, evidence, calibrated, basis"
+            " FROM article_scores WHERE article_id = %s AND axis_id = 'economic'"
+            " ORDER BY scorer_version",
             (article_id,),
         )
         rows = await cur.fetchall()
@@ -361,6 +362,8 @@ async def test_postgres_store_never_overwrites(pg_pool: AsyncConnectionPool[Any]
     blended = by_version[blend_versions(prior, llm_registry())["economic"]]
     assert blended[2] == [{"start": 0, "end": len(FIRST_SENTENCE), "quote": FIRST_SENTENCE}]
     assert not any(r[4] for r in rows)
+    # Only the blend says what it rests on (#694).
+    assert blended[4] == "llm" and by_version[prior.version][4] is None
 
 
 async def test_postgres_pending_is_newest_first(pg_pool: AsyncConnectionPool[Any]) -> None:
