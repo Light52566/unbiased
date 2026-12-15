@@ -57,6 +57,43 @@ describe.skipIf(!url)('admin store on Postgres', () => {
     expect(point?.inputTokens).toBeGreaterThanOrEqual(3000);
   });
 
+  it("sums each model's cost for every period, whatever the window asked", async () => {
+    const daysAgo = (n: number) => {
+      const d = new Date(`${today}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() - n);
+      return d.toISOString().slice(0, 10);
+    };
+    const windowed = `test-model-${randomUUID()}`;
+    const costly = `test-model-${randomUUID()}`;
+    for (const [day, usd] of [
+      [today, 0.0012],
+      [daysAgo(10), 0.2],
+      [daysAgo(100), 0.5],
+      [daysAgo(400), 1],
+    ] as const) {
+      await sql`
+        insert into llm_usage (day, model, calls, input_tokens, output_tokens, usd)
+        values (${day}::date, ${windowed}, 1, 100, 10, ${usd})`;
+    }
+    await sql`
+      insert into llm_usage (day, model, calls, input_tokens, output_tokens, usd)
+      values (${today}::date, ${costly}, 1, 100, 10, 9)`;
+    try {
+      const { modelCosts } = await store.stats(query);
+      expect(modelCosts.find((m) => m.model === windowed)?.costUsd).toEqual({
+        day: 0.0012,
+        week: 0.0012,
+        month: 0.2012,
+        year: 0.7012,
+        all: 1.7012,
+      });
+      const order = modelCosts.map((m) => m.model);
+      expect(order.indexOf(costly)).toBeLessThan(order.indexOf(windowed));
+    } finally {
+      await sql`delete from llm_usage where model in (${windowed}, ${costly})`;
+    }
+  });
+
   it('keeps the LLM switch and budget, and puts the budget back to the env value', async () => {
     await sql`delete from llm_control`;
     expect((await store.stats(query)).control).toEqual({ enabled: true, dailyBudgetUsd: null });

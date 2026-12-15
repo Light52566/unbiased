@@ -53,6 +53,12 @@ function stats(enabled = true, budget: number | null = 1): AdminStats {
         costUsd: 3.5,
       },
     ],
+    modelCosts: [
+      {
+        model: 'claude-haiku-5-5',
+        costUsd: { day: 0.12, week: 3.25, month: 9.75, year: 40, all: 61.2 },
+      },
+    ],
     series: ['2026-12-10', '2026-12-11'].map((start, i) => ({
       start,
       costUsd: i + 1,
@@ -136,6 +142,22 @@ describe('Admin dashboard', () => {
     await fireEvent.press(screen.getByRole('radio', { name: en.period.year }));
     await screen.findByText('37');
     expect(fetchMock.mock.calls.some(([u]) => u.endsWith('/admin/stats?period=year'))).toBe(true);
+  });
+
+  it("shows each model's cost for every period, with the selected one in bold", async () => {
+    writeAdminToken(TOKEN);
+    mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText('37');
+
+    expect(screen.getByText(en.modelCosts.title)).toBeTruthy();
+    const row = screen.getByLabelText(/^claude-haiku-5-5: Today/);
+    expect(row.props.accessibilityLabel).toBe(
+      'claude-haiku-5-5: Today $0.1200, 7 days $3.2500, 30 days $9.7500, 12 months $40.00, All time $61.20',
+    );
+    const weight = (text: string) => screen.getByText(text).props.style.fontWeight;
+    expect(weight('$3.2500')).toBe('700');
+    expect(weight('$61.20')).toBe('400');
   });
 
   it('saves a new daily budget', async () => {

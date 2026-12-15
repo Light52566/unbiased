@@ -398,6 +398,12 @@
     },
     "models": "Usage by model",
     "modelRow": "{{model}}: {{calls}} calls, {{input}} in, {{output}} out, {{cost}}",
+    "modelCosts": {
+      "title": "Cost by model",
+      "model": "Model",
+      "row": "{{model}}: {{costs}}",
+      "note": "Days are UTC and end today. Counts only days with token tracking, so all time can be lower than the LLM cost total."
+    },
     "sources": {
       "title": "News sources",
       "intro": "The worker fetches only sources that are on. {{active}} of {{total}} are on. Turning one off keeps its old articles.",

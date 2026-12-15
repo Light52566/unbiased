@@ -398,6 +398,12 @@
     },
     "models": "Modele göre kullanım",
     "modelRow": "{{model}}: {{calls}} çağrı, {{input}} girdi, {{output}} çıktı, {{cost}}",
+    "modelCosts": {
+      "title": "Modele göre maliyet",
+      "model": "Model",
+      "row": "{{model}}: {{costs}}",
+      "note": "Günler UTC'dir ve bugünle biter. Yalnızca token takibinin olduğu günler sayılır, bu yüzden tüm zamanlar toplam LLM maliyetinden düşük olabilir."
+    },
     "sources": {
       "title": "Haber kaynakları",
       "intro": "Worker yalnızca açık kaynakları çeker. {{total}} kaynaktan {{active}} tanesi açık. Kapatılan kaynağın eski haberleri kalır.",

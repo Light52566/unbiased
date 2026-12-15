@@ -1,4 +1,4 @@
-import type { AdminSource, LlmControlUpdate, StatsPeriod } from '@unbiased/shared';
+import type { AdminSource, LlmControlUpdate, ModelCosts, StatsPeriod } from '@unbiased/shared';
 
 import type { Sql } from './db.js';
 
@@ -43,6 +43,8 @@ export interface StatsSnapshot {
   lastCallAt: string | null;
   totals: UsageTotals;
   models: ModelRow[];
+  /** Every model's cost today, over 7, 30 and 365 days and all time. */
+  modelCosts: ModelCosts[];
   /** Only buckets with data, oldest first. */
   buckets: BucketRow[];
 }
@@ -106,6 +108,7 @@ export function createPgAdminStore(sql: Sql): AdminStore {
         [today_],
         [last],
         models,
+        costs,
         [fetched],
         [scored],
         [users],
@@ -123,6 +126,14 @@ export function createPgAdminStore(sql: Sql): AdminStore {
             sum(output_tokens) as output_tokens, sum(usd) as usd
           from llm_usage where ${since}
           group by model order by sum(usd) desc, model`,
+        sql`
+          select model,
+            sum(usd) filter (where day >= ${periodStart('day', today)}::date) as c_day,
+            sum(usd) filter (where day >= ${periodStart('week', today)}::date) as c_week,
+            sum(usd) filter (where day >= ${periodStart('month', today)}::date) as c_month,
+            sum(usd) filter (where day >= ${periodStart('year', today)}::date) as c_year,
+            sum(usd) as c_all
+          from llm_usage group by model order by sum(usd) desc, model`,
         sql`select count(*) as n from articles where ${sinceTs('fetched_at')}`,
         sql`
           select
@@ -192,6 +203,16 @@ export function createPgAdminStore(sql: Sql): AdminStore {
           activeUsers: num(users?.n),
         },
         models: modelRows,
+        modelCosts: costs.map((r) => ({
+          model: String(r.model),
+          costUsd: {
+            day: num(r.c_day),
+            week: num(r.c_week),
+            month: num(r.c_month),
+            year: num(r.c_year),
+            all: num(r.c_all),
+          },
+        })),
         buckets: [...buckets.values()].sort((a, b) => a.start.localeCompare(b.start)),
       };
     },
