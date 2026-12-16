@@ -9,6 +9,8 @@ import prettier from 'eslint-config-prettier';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import requireToggleHelper from './eslint-rules/require-toggle-helper.js';
+
 /** @type {import('eslint').Linter.Config[]} */
 const config = [
   {
@@ -39,6 +41,12 @@ const config = [
       eqeqeq: ['error', 'smart'],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
     },
+  },
+  {
+    // Checkbox, radio and switch roles go through toggleA11y() so web gets aria-checked.
+    files: ['**/*.{jsx,tsx}'],
+    plugins: { 'unbiased-a11y': { rules: { 'require-toggle-helper': requireToggleHelper } } },
+    rules: { 'unbiased-a11y/require-toggle-helper': 'error' },
   },
   {
     files: ['**/*.test.{js,ts,tsx}', '**/*.spec.{js,ts,tsx}'],

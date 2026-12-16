@@ -1,3 +1,4 @@
+import { toggleA11y } from '@unbiased/ui';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -115,10 +116,7 @@ export function SaveToLists({ article, lists }: Props) {
                 return (
                   <Pressable
                     key={list.id}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: saved }}
-                    // React Native Web ignores accessibilityState; it needs aria-checked.
-                    aria-checked={saved}
+                    {...toggleA11y('checkbox', saved)}
                     accessibilityLabel={t('lists.saveTo', { name })}
                     onPress={() => updateLists((s) => toggleSaved(s, list.id, article))}
                     style={[styles.row, { gap: spacing.sm, paddingVertical: spacing.xs }]}

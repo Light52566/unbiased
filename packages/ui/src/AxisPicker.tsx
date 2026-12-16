@@ -2,6 +2,7 @@ import type { Axis, AxisId } from '@unbiased/shared';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { localize } from './BiasMeter';
+import { toggleA11y } from './toggleA11y';
 import { fontSize, lineHeight, radius, spacing } from './tokens';
 
 export interface AxisPickerColors {
@@ -51,9 +52,7 @@ export function AxisPicker({ axes, selected, onChange, locale, colors }: AxisPic
         return (
           <Pressable
             key={axis.id}
-            accessibilityRole="checkbox"
-            accessibilityState={{ checked }}
-            aria-checked={checked}
+            {...toggleA11y('checkbox', checked)}
             accessibilityLabel={name}
             accessibilityHint={description}
             onPress={() => onChange(toggleAxis(axes, selected, axis.id))}

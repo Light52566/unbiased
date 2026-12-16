@@ -13,6 +13,7 @@
   },
   "files": [
     "eslint.config.js",
+    "eslint-rules",
     "prettier.config.js",
     "tsconfig"
   ],

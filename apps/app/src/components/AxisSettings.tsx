@@ -1,4 +1,4 @@
-import { AxisPicker } from '@unbiased/ui';
+import { AxisPicker, toggleA11y } from '@unbiased/ui';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
@@ -39,9 +39,7 @@ export function AxisSettings() {
               return (
                 <Pressable
                   key={option}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected }}
-                  aria-checked={selected}
+                  {...toggleA11y('radio', selected)}
                   onPress={() => updateAxisPrefs((p) => withBiasDisplay(p, option))}
                   style={{
                     borderWidth: 1,

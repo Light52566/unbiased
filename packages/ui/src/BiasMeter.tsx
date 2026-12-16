@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { type BiasMeterStrings, getBiasMeterStrings, interpolate } from './biasMeterStrings';
+import { toggleA11y } from './toggleA11y';
 import { fontSize, radius, spacing } from './tokens';
 
 export type BiasMeterMode = 'global' | 'relative';
@@ -207,9 +208,7 @@ export function BiasMeter(props: BiasMeterProps) {
             return (
               <Pressable
                 key={option}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                aria-checked={selected}
+                {...toggleA11y('radio', selected)}
                 onPress={() => select(option)}
                 style={[
                   styles.option,

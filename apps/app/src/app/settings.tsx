@@ -1,3 +1,4 @@
+import { toggleA11y } from '@unbiased/ui';
 import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -37,9 +38,7 @@ export default function SettingsScreen() {
           return (
             <Pressable
               key={locale}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              aria-checked={selected}
+              {...toggleA11y('radio', selected)}
               // Endonym, so each language is findable whatever the UI language.
               accessibilityLabel={resources[locale].language.name}
               onPress={() => void setLocale(locale)}

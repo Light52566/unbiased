@@ -7,6 +7,7 @@ import {
   type StatsPeriod,
   type StatsPoint,
 } from '@unbiased/shared';
+import { toggleA11y } from '@unbiased/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
@@ -544,9 +545,7 @@ function Chip({
   const { colors, spacing, fontSize, radius } = useTheme();
   return (
     <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: selected }}
-      aria-checked={selected}
+      {...toggleA11y('radio', selected)}
       onPress={onPress}
       style={{
         paddingVertical: spacing.xs,
