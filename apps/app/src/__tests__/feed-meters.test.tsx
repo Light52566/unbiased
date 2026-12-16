@@ -126,6 +126,38 @@ describe('feed cards with bias meters', () => {
     expect(screen.getByText('Kalibre edilmedi')).toBeTruthy();
   });
 
+  it('shows Turkish tags instead of meters when the reader picked tags', async () => {
+    await act(() => setLocale('tr'));
+    mockFeedPages({
+      items: [
+        makeArticle(6, {
+          title: 'Merkez Bankası faizi sabit tuttu',
+          language: 'tr',
+          country: 'TR',
+          scores: [
+            axisScore('economic', { score: -0.7 }),
+            axisScore('social', { score: 0.1 }),
+            axisScore('government_alignment', { score: 0.3, calibrated: false }),
+          ],
+        }),
+        makeArticle(7, { scores: [unscored('economic')] }),
+      ],
+      nextCursor: null,
+    });
+    await act(() => updateAxisPrefs(() => ({ hidden: [], display: 'tags' })));
+    await renderRouter(routes, { initialUrl: '/' });
+
+    const tags = resources.tr.axes.tags;
+    expect(await screen.findByText(tags.economic.farNegative)).toBeTruthy();
+    expect(screen.getByText(tags.social.centre)).toBeTruthy();
+    expect(
+      screen.getByLabelText('Hükümete yakınlık: Hükümet yanlısı. Kalibre edilmedi'),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('bias-meter')).toBeNull();
+    // The unscored story shows no tags, as it shows no meters.
+    expect(screen.getAllByTestId('bias-tags')).toHaveLength(1);
+  });
+
   it('says a Turkish card was scored by BERT while the LLM has not scored it', async () => {
     await act(() => setLocale('tr'));
     mockFeedPages({

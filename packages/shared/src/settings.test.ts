@@ -27,6 +27,13 @@ describe('UserSettingsInput', () => {
     assert.deepEqual(UserSettingsInputSchema.parse({}), {});
   });
 
+  it('takes how feed cards show bias, meters or tags', () => {
+    const axes = { version: 1, hidden: [], display: 'tags' };
+    assert.deepEqual(UserSettingsInputSchema.parse({ axes }).axes, axes);
+    const bad = { ...axes, display: 'stars' };
+    assert.equal(UserSettingsInputSchema.safeParse({ axes: bad }).success, false);
+  });
+
   it('rejects unknown kinds, old formats and bad regions', () => {
     assert.equal(UserSettingsInputSchema.safeParse({ theme: 'dark' }).success, false);
     // The first source format (an allow list) is converted on the device before upload.

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BiasMeter, type BiasMeterColors } from './BiasMeter';
+import { type BiasBucket, BiasTags } from './BiasTags';
 import { fontSize, lineHeight, radius, spacing } from './tokens';
 
 export interface StoryCardColors {
@@ -28,6 +29,11 @@ export interface StoryCardBias {
   colors: BiasMeterColors;
   /** A note under the meters, already translated, e.g. which model scored the story. */
   note?: string;
+  /**
+   * Show one line of tags instead of the meters. Gives each tag's text, already
+   * translated, e.g. "Far left" for `economic` / `farNegative`.
+   */
+  tags?: (axis: AxisId, bucket: BiasBucket) => string;
 }
 
 /** The meters for the axes the reader chose, in the order given. */
@@ -128,17 +134,21 @@ export function StoryCard({
         </View>
         {bias && meters.length > 0 ? (
           <View style={styles.meters}>
-            {meters.map((meter) => (
-              <BiasMeter
-                key={meter.axis.id}
-                axis={meter.axis}
-                value={meter.value}
-                band={meter.band}
-                calibrated={meter.calibrated}
-                locale={locale}
-                colors={bias.colors}
-              />
-            ))}
+            {bias.tags ? (
+              <BiasTags meters={meters} label={bias.tags} locale={locale} colors={bias.colors} />
+            ) : (
+              meters.map((meter) => (
+                <BiasMeter
+                  key={meter.axis.id}
+                  axis={meter.axis}
+                  value={meter.value}
+                  band={meter.band}
+                  calibrated={meter.calibrated}
+                  locale={locale}
+                  colors={bias.colors}
+                />
+              ))
+            )}
             {bias.note ? (
               <Text testID="story-card-note" style={[styles.meta, { color: colors.textMuted }]}>
                 {bias.note}

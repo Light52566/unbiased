@@ -48,6 +48,8 @@ export type SourceSettings = z.infer<typeof SourceSettingsSchema>;
 export const AxisSettingsSchema = z.strictObject({
   version: z.literal(1),
   hidden: z.array(LocalIdSchema).max(SETTINGS_LISTS_MAX),
+  /** How feed cards show bias: a meter per axis, or one line of tags. Absent means meters. */
+  display: z.enum(['meters', 'tags']).optional(),
 });
 export type AxisSettings = z.infer<typeof AxisSettingsSchema>;
 

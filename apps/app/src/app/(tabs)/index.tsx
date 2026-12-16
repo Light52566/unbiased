@@ -7,7 +7,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from '
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { demoMode } from '@/api/client';
-import { selectedAxes } from '@/axes/prefs';
+import { biasDisplay, selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { anyScored, feedMeters } from '@/feed/meters';
 import { useFeed } from '@/feed/useFeed';
@@ -177,12 +177,16 @@ export default function FeedScreen() {
     border: colors.border,
   };
   const visibleAxes = selectedAxes(axisPrefs.prefs);
+  const tags: StoryCardBias['tags'] =
+    biasDisplay(axisPrefs.prefs) === 'tags'
+      ? (axis, bucket) => t(`axes.tags.${axis}.${bucket}`)
+      : undefined;
   const biasFor = (item: FeedItem): StoryCardBias | undefined => {
     if (!axisPrefs.loaded || !axes.data) return undefined;
     const meters = feedMeters(item.scores, axes.data);
     const by = scoredBy(item.scores, visibleAxes);
     const note = by ? t(`feed.scoredBy.${by}`) : undefined;
-    return meters.length > 0 ? { meters, visibleAxes, colors: meterColors, note } : undefined;
+    return meters.length > 0 ? { meters, visibleAxes, colors: meterColors, note, tags } : undefined;
   };
 
   const renderItem = ({ item }: { item: FeedItem }) => (

@@ -263,7 +263,35 @@
     "intro": "Haber kartlarında hangi yanlılık eksenlerinin görüneceğini seçin.",
     "loading": "Yanlılık eksenleri yükleniyor",
     "error": "Yanlılık eksenleri yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
-    "retry": "Tekrar dene"
+    "retry": "Tekrar dene",
+    "display": {
+      "title": "Yanlılık gösterimi",
+      "meters": "Ölçer",
+      "tags": "Etiket"
+    },
+    "tags": {
+      "economic": {
+        "farNegative": "Aşırı sol",
+        "negative": "Sol",
+        "centre": "Merkez",
+        "positive": "Sağ",
+        "farPositive": "Aşırı sağ"
+      },
+      "social": {
+        "farNegative": "Aşırı özgürlükçü",
+        "negative": "Özgürlükçü",
+        "centre": "Merkez",
+        "positive": "Otoriter",
+        "farPositive": "Aşırı otoriter"
+      },
+      "government_alignment": {
+        "farNegative": "Güçlü muhalif",
+        "negative": "Muhalif",
+        "centre": "Tarafsız",
+        "positive": "Hükümet yanlısı",
+        "farPositive": "Güçlü hükümet yanlısı"
+      }
+    }
   },
   "region": {
     "title": "Bölge",

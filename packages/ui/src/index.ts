@@ -7,6 +7,14 @@ export {
   localize,
 } from './BiasMeter';
 export { biasMeterStrings, type BiasMeterStrings, getBiasMeterStrings } from './biasMeterStrings';
+export {
+  BIAS_BUCKET_CUTS,
+  BIAS_BUCKETS,
+  type BiasBucket,
+  biasBucket,
+  BiasTags,
+  type BiasTagsProps,
+} from './BiasTags';
 export { AxisPicker, type AxisPickerColors, type AxisPickerProps, toggleAxis } from './AxisPicker';
 export {
   type ColorScheme,
