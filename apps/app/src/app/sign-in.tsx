@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -187,6 +187,13 @@ export default function SignInScreen() {
       {apple && button(t('auth.apple'), () => void social('apple'))}
       {google && button(t('auth.google'), () => void social('google'))}
       {providerError && alert(t('auth.providerError'))}
+      <Link
+        href="/privacy"
+        accessibilityRole="link"
+        style={{ color: colors.primary, fontSize: fontSize.sm, marginTop: spacing.md }}
+      >
+        {t('privacy.link')}
+      </Link>
     </>,
   );
 }

@@ -3,30 +3,73 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
+import { deleteAccount, exportAccount, exportFileName } from '@/account/api';
+import { saveJsonFile } from '@/account/save';
 import { authClient } from '@/auth/client';
 import { useTheme } from '@/theme/useTheme';
 
-/** Settings section: who is signed in and a sign-out button, or a way to sign in. */
+type Busy = 'signOut' | 'export' | 'delete' | null;
+type Notice = 'signOutError' | 'exported' | 'exportError' | 'deleteError' | 'deleted' | null;
+
+/**
+ * Settings section: who is signed in, sign out, download my data and delete my account
+ * (with a confirmation step), or a way to sign in. Links to the privacy policy either way.
+ */
 export function AccountSettings() {
   const { t } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const session = authClient.useSession();
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const user = session.data?.user;
 
-  const signOut = async () => {
-    setSigningOut(true);
-    setSignOutFailed(false);
+  const run = async (kind: Exclude<Busy, null>, action: () => Promise<Notice>) => {
+    setBusy(kind);
+    setNotice(null);
     try {
-      const { error } = await authClient.signOut();
-      if (error) setSignOutFailed(true);
-    } catch {
-      setSignOutFailed(true);
+      setNotice(await action());
     } finally {
-      setSigningOut(false);
+      setBusy(null);
     }
   };
+
+  const signOut = () =>
+    run('signOut', async () => {
+      try {
+        const { error } = await authClient.signOut();
+        return error ? 'signOutError' : null;
+      } catch {
+        return 'signOutError';
+      }
+    });
+
+  const download = () =>
+    run('export', async () => {
+      try {
+        const saved = await saveJsonFile(exportFileName(), await exportAccount());
+        return saved ? 'exported' : null;
+      } catch {
+        return 'exportError';
+      }
+    });
+
+  const erase = () =>
+    run('delete', async () => {
+      try {
+        await deleteAccount();
+      } catch {
+        return 'deleteError';
+      }
+      setConfirmingDelete(false);
+      // The API already ended every session; this clears the one kept on this device.
+      try {
+        await authClient.signOut();
+      } catch {
+        // Nothing left to sign out of on the server.
+      }
+      return 'deleted';
+    });
 
   const box = {
     marginTop: spacing.sm,
@@ -36,6 +79,29 @@ export function AccountSettings() {
     borderColor: colors.border,
     backgroundColor: colors.surface,
   };
+  const muted = { color: colors.textMuted, fontSize: fontSize.sm, marginTop: spacing.xs };
+
+  const button = (label: string, onPress: () => void, disabled = busy !== null) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{ ...box, opacity: disabled ? 0.6 : 1 }}
+    >
+      <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{label}</Text>
+    </Pressable>
+  );
+
+  const message = notice && (
+    <Text
+      accessibilityRole={notice.endsWith('Error') ? 'alert' : undefined}
+      accessibilityLiveRegion="polite"
+      style={{ color: colors.text, fontSize: fontSize.sm, marginTop: spacing.xs }}
+    >
+      {t(`auth.${notice}`)}
+    </Text>
+  );
 
   return (
     <View>
@@ -47,31 +113,36 @@ export function AccountSettings() {
       </Text>
       {user ? (
         <>
-          <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, marginTop: spacing.xs }}>
-            {t('auth.signedInAs', { email: user.email })}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: signingOut }}
-            disabled={signingOut}
-            onPress={() => void signOut()}
-            style={box}
-          >
-            <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
-              {t('auth.signOut')}
-            </Text>
-          </Pressable>
-          {signOutFailed && (
-            <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.sm }}>
-              {t('auth.signOutError')}
-            </Text>
+          <Text style={muted}>{t('auth.signedInAs', { email: user.email })}</Text>
+          {button(t('auth.signOut'), () => void signOut())}
+          {button(
+            busy === 'export' ? t('auth.exporting') : t('auth.export'),
+            () => void download(),
           )}
+          <Text style={muted}>{t('auth.exportHint')}</Text>
+          {confirmingDelete ? (
+            <View accessibilityLiveRegion="polite" style={box}>
+              <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+                {t('auth.deleteConfirm')}
+              </Text>
+              {button(
+                busy === 'delete' ? t('auth.deleting') : t('auth.deleteForGood'),
+                () => void erase(),
+              )}
+              {button(t('auth.cancel'), () => setConfirmingDelete(false))}
+            </View>
+          ) : (
+            button(t('auth.delete'), () => {
+              setNotice(null);
+              setConfirmingDelete(true);
+            })
+          )}
+          {message}
         </>
       ) : (
         <>
-          <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, marginTop: spacing.xs }}>
-            {t('auth.anonymous')}
-          </Text>
+          <Text style={muted}>{t('auth.anonymous')}</Text>
+          {message}
           <Link
             href="/sign-in"
             accessibilityRole="button"
@@ -81,6 +152,13 @@ export function AccountSettings() {
           </Link>
         </>
       )}
+      <Link
+        href="/privacy"
+        accessibilityRole="link"
+        style={{ color: colors.primary, fontSize: fontSize.sm, marginTop: spacing.md }}
+      >
+        {t('privacy.link')}
+      </Link>
     </View>
   );
 }

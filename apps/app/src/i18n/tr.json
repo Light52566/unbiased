@@ -263,7 +263,81 @@
     "finishing": "Giriş tamamlanıyor",
     "callbackError": "Bu giriş bağlantısı çalışmadı. Süresi dolmuş ya da daha önce kullanılmış olabilir.",
     "backToSignIn": "Girişe dön",
-    "continue": "Devam et"
+    "continue": "Devam et",
+    "export": "Verilerimi indir",
+    "exporting": "Verileriniz hazırlanıyor",
+    "exportHint": "Hesabınız, giriş yöntemleriniz, giriş yapılmış cihazlarınız, listeleriniz ve ayarlarınızı içeren bir JSON dosyası.",
+    "exported": "Verileriniz kaydedildi.",
+    "exportError": "Verileriniz indirilemedi. Tekrar deneyin.",
+    "delete": "Hesabımı sil",
+    "deleteConfirm": "Hesabınız kalıcı olarak silinsin mi? Listeleriniz, yer imleriniz, notlarınız ve eşitlenen ayarlarınız silinir ve tüm cihazlarda oturumunuz kapanır. Bu işlem geri alınamaz. Bir kopya istiyorsanız önce verilerinizi indirin.",
+    "deleteForGood": "Evet, hesabımı sil",
+    "deleting": "Siliniyor",
+    "cancel": "Vazgeç",
+    "deleteError": "Hesabınız silinemedi. Tekrar deneyin.",
+    "deleted": "Hesabınız silindi ve oturumunuz kapatıldı."
+  },
+  "privacy": {
+    "link": "Gizlilik politikası",
+    "title": "Gizlilik politikası",
+    "kvkkLink": "KVKK aydınlatma metni",
+    "kvkkTitle": "KVKK aydınlatma metni",
+    "draft": "Hukuki inceleme bekleyen taslak. [Köşeli parantez] içindeki bilgiler henüz doldurulmadı.",
+    "updated": "Son güncelleme: [tarih]",
+    "countDevice": "Bu cihazı kullanım sayılarına dahil et",
+    "countDeviceHint": "Unbiased'ı her gün kaç cihazın kullandığını sayabilmemiz için size ya da hesabınıza bağlı olmayan rastgele bir kimlik gönderir. Kapatırsanız bu kimlik silinir.",
+    "policy": [
+      {
+        "title": "Sorumlu kim",
+        "body": "Veri sorumlusu [veri sorumlusunun adı ve adresi]. Verilerinizle ilgili olarak [gizlilik iletişim e-postası] adresinden bize ulaşabilirsiniz."
+      },
+      {
+        "title": "Neleri ve neden saklıyoruz",
+        "body": "Okumak için hesap gerekmez ve okurken sizi tanımlayan hiçbir şey saklamayız.\n\nHesap açarsanız: e-posta adresiniz ve adınız, nasıl giriş yaptığınız (e-posta bağlantısı, Apple veya Google), yer imleri ve notlarıyla listeleriniz ve eşitlenen ayarlarınız (kaynaklar, yanlılık eksenleri, kayıtlı akışlar). Bunları istediğiniz hesabı sunmak için saklarız (GDPR md. 6(1)(b)).\n\nGiriş yapılan her cihaz için: oturumun IP adresi ve tarayıcı ya da uygulama kullanıcı aracısı (user agent); oturumunuzu açık tutmak ve hesapları kötüye kullanıma karşı korumak için (md. 6(1)(f), meşru menfaat).\n\nKullanım sayısı: uygulama ilk açılışta rastgele bir kimlik oluşturur ve akış isteklerinde gönderir. Yalnızca SHA-256 özetini ve günü saklarız; hesabınız, IP adresiniz ya da cihaz bilgilerinizle asla birlikte saklanmaz. Amaç etkin cihazları saymaktır (md. 6(1)(f)). Ayarlar'dan kapatabilirsiniz.\n\nYapıştırılan metinler: Puan sekmesine yapıştırdığınız metin, puanladığınızda algılanan diliyle birlikte saklanır [amaç teyit edilecek]. Size ya da hesabınıza bağlanmaz; bu yüzden kişisel veri yapıştırmayın."
+      },
+      {
+        "title": "Ne kadar süre saklıyoruz",
+        "body": "Hesap verileri: hesabınızı silene kadar. Oturumlar: süresi dolana ya da çıkış yapana kadar. Giriş bağlantıları: kullanılana ya da süresi dolana kadar. Kullanım sayıları: [saklama süresi]. Yapıştırılan metinler: [saklama süresi]. Veritabanı yedekleri 14 gün saklanır; silinen veriler 14 gün içinde yedeklerden de kalkar."
+      },
+      {
+        "title": "Verileri bizim için kim işliyor",
+        "body": "Anthropic ve Google, haber metinlerini ve yapıştırılan metinleri dil modelleriyle puanlar; metni alırlar, hesabınızı değil. E-posta sağlayıcımız giriş bağlantılarını adresinize gönderir. Apple ve Google, onları seçtiğinizde girişinizi yapar. Hata izleme açıksa Sentry, sunucularımızdan isteğin IP adresini içerebilen teknik hata raporları alır. Bu şirketlerin bazıları AB ve Türkiye dışındadır; aktarımlar standart sözleşmelere dayanır [işleyici bazında teyit edilecek]."
+      },
+      {
+        "title": "Haklarınız",
+        "body": "Verilerinize erişebilir, düzeltebilir, sildirebilir ve bir kopyasını alabilir; işlenmesine itiraz edebilir ya da kısıtlanmasını isteyebilir ve verdiğiniz onayı istediğiniz zaman geri alabilirsiniz. Ayarlar'daki Verilerimi indir ve Hesabımı sil, ilk ve en sık kullanılanları hemen yapar. Diğer talepler için [gizlilik iletişim e-postası] adresine yazın; 30 gün içinde yanıt veririz. Veri koruma otoritenize de şikâyette bulunabilirsiniz; Türkiye'de bu Kişisel Verileri Koruma Kurumu'dur (KVKK)."
+      },
+      {
+        "title": "Çocuklar",
+        "body": "Unbiased 16 yaşından küçük çocuklara yönelik değildir ve bilerek onlar için hesap açmayız."
+      },
+      {
+        "title": "Değişiklikler",
+        "body": "Bu politika önemli bir şekilde değiştiğinde uygulamada bildiririz."
+      }
+    ],
+    "kvkk": [
+      {
+        "title": "Veri sorumlusu",
+        "body": "6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) uyarınca veri sorumlusu [veri sorumlusunun adı ve adresi]."
+      },
+      {
+        "title": "İşlenen kişisel veriler ve amaçları",
+        "body": "Kimlik ve iletişim verileriniz (ad, e-posta adresi), müşteri işlem verileriniz (listeler, yer imleri, notlar, ayarlar) ve işlem güvenliği verileriniz (oturum IP adresi ve kullanıcı aracısı, giriş yöntemi), hesabınızı oluşturmak ve yürütmek, oturumunuzu açık tutmak ve hizmetin güvenliğini sağlamak amacıyla işlenir."
+      },
+      {
+        "title": "Hukuki sebepler ve toplama yöntemi",
+        "body": "Veriler, hesap oluşturup kullandığınızda uygulama ve web sitesi üzerinden elektronik ortamda; KVKK md. 5/2-c (sözleşmenin ifası için gerekli olması) ve md. 5/2-f (veri sorumlusunun meşru menfaati) hukuki sebeplerine dayanılarak toplanır."
+      },
+      {
+        "title": "Aktarım",
+        "body": "Kişisel veriler, KVKK md. 9 kapsamında Kurul'a bildirilen standart sözleşmelere dayanılarak yurt dışındaki hizmet sağlayıcılarımıza (e-posta sağlayıcısı, Apple veya Google ile giriş ve hata izleme açıksa Sentry) aktarılır [teyit edilecek]. Puanlama için Anthropic ve Google'a gönderilen haber metinleri ve yapıştırılan metinler hesabınızla ilişkilendirilmez."
+      },
+      {
+        "title": "KVKK md. 11 kapsamındaki haklarınız",
+        "body": "Kişisel verilerinizin işlenip işlenmediğini öğrenme, işlenmişse bilgi talep etme; işlenme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenme; yurt içinde veya yurt dışında aktarıldığı üçüncü kişileri bilme; eksik veya yanlış işlenmişse düzeltilmesini, silinmesini veya yok edilmesini ve bunların aktarılan üçüncü kişilere bildirilmesini isteme; münhasıran otomatik sistemlerle analiz edilmesi sonucu aleyhinize bir sonucun ortaya çıkmasına itiraz etme ve kanuna aykırı işleme nedeniyle zarara uğramanız hâlinde zararın giderilmesini talep etme haklarına sahipsiniz. Taleplerinizi [gizlilik iletişim e-postası] adresine iletebilirsiniz; en geç 30 gün içinde yanıtlanır. Ayarlar'daki Verilerimi indir ve Hesabımı sil hemen çalışır."
+      }
+    ]
   },
   "axes": {
     "title": "Yanlılık eksenleri",

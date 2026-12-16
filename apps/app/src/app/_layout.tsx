@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { makeQueryClient } from '@/api/queryClient';
+import { WebFooter } from '@/components/WebFooter';
 import { useDeviceLocale } from '@/i18n';
 import { useListSyncOnSignIn } from '@/lists/useLists';
 import { SettingsSync } from '@/settings/SettingsSync';
@@ -68,6 +69,22 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="privacy"
+            options={{
+              headerShown: true,
+              title: t('privacy.title'),
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+          <Stack.Screen
+            name="kvkk"
+            options={{
+              headerShown: true,
+              title: t('privacy.kvkkTitle'),
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+          <Stack.Screen
             name="story/[id]"
             options={{ headerShown: true, title: '', headerBackButtonDisplayMode: 'minimal' }}
           />
@@ -76,6 +93,7 @@ export default function RootLayout() {
             options={{ headerShown: true, title: '', headerBackButtonDisplayMode: 'minimal' }}
           />
         </Stack>
+        <WebFooter />
         <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
       </ThemeProvider>
     </QueryClientProvider>
