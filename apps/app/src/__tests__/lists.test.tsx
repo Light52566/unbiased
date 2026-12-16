@@ -1,10 +1,12 @@
 import { onlineManager } from '@tanstack/react-query';
 import type { ListDetail, ListItem } from '@unbiased/shared';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import type { TFunction } from 'i18next';
 
 import { apiBaseUrl } from '@/api/client';
 import SavedScreen from '@/app/(tabs)/saved';
 import { SaveButton } from '@/components/SaveButton';
+import { savedLabel } from '@/components/SaveToLists';
 import { resources } from '@/i18n';
 import {
   createList,
@@ -616,6 +618,92 @@ describe('save button and Saved tab', () => {
     expect((await stored()).lists[0]?.items[0]?.article).toEqual(story);
     await act(async () => fireEvent.press(button));
     expect(screen.getByText(tr.save)).toBeTruthy();
+  });
+
+  describe('on a feed card with several lists', () => {
+    const press = (el: Parameters<typeof fireEvent.press>[0]) =>
+      act(async () => fireEvent.press(el));
+    const saveTo = (name: string) => tr.saveTo.replace('{{name}}', name);
+    const opener = (status: string) =>
+      screen.getByLabelText(tr.chooseLists.replace('{{status}}', status));
+
+    beforeEach(async () => {
+      await loadLists();
+      updateLists((s) => createList(s, 'Seçimler', 'local-1'));
+      updateLists((s) => createList(s, 'Ekonomi', 'local-2'));
+    });
+
+    it('saves to and removes from any list through the pop-up', async () => {
+      await act(async () => render(<SaveButton article={story} />));
+      expect(screen.queryByTestId('save-to-lists')).toBeNull();
+      await press(opener(tr.save));
+
+      const dialog = screen.getByTestId('save-to-lists');
+      const box = (name: string) => within(dialog).getByLabelText(saveTo(name));
+      expect(box(tr.defaultName).props.accessibilityState).toMatchObject({ checked: false });
+      expect(box('Seçimler').props.accessibilityState).toMatchObject({ checked: false });
+
+      await press(box('Seçimler'));
+      expect(box('Seçimler').props.accessibilityState).toMatchObject({ checked: true });
+      expect(screen.getByText(tr.inList.replace('{{name}}', 'Seçimler'))).toBeTruthy();
+
+      await press(box(tr.defaultName));
+      expect(screen.getByText(tr.inLists_other.replace('{{count}}', '2'))).toBeTruthy();
+
+      await press(box('Seçimler'));
+      expect(screen.getByText(tr.saved)).toBeTruthy();
+      await press(within(dialog).getByLabelText(tr.done));
+      expect(screen.queryByTestId('save-to-lists')).toBeNull();
+
+      // Same edits, same outbox as the story screen's toggles: offline first, synced later.
+      const device = await stored();
+      expect(device.lists.map((l) => l.items.map((i) => i.article.id))).toEqual([
+        [story.id],
+        [],
+        [],
+      ]);
+      expect(
+        device.outbox.flatMap((o) =>
+          o.kind === 'putItem' || o.kind === 'removeItem' ? [`${o.kind}:${o.listId}`] : [],
+        ),
+      ).toEqual([`putItem:${DEFAULT_LIST_ID}`, 'removeItem:local-1']);
+    });
+
+    it('makes a new list from the pop-up with the story in it', async () => {
+      await act(async () => render(<SaveButton article={story} />));
+      await press(opener(tr.save));
+      await press(screen.getByLabelText(tr.new));
+      await act(async () =>
+        fireEvent.changeText(screen.getByLabelText(tr.nameLabel), 'Okunacaklar'),
+      );
+      await press(screen.getByLabelText(tr.create));
+
+      const dialog = screen.getByTestId('save-to-lists');
+      expect(
+        within(dialog).getByLabelText(saveTo('Okunacaklar')).props.accessibilityState,
+      ).toMatchObject({ checked: true });
+      const device = await stored();
+      const made = device.lists.find((l) => l.name === 'Okunacaklar');
+      expect(made?.items.map((i) => i.article)).toEqual([story]);
+      expect(device.outbox.slice(-2).map((o) => o.kind)).toEqual(['createList', 'putItem']);
+    });
+  });
+
+  it('labels a card by where its story is saved', () => {
+    const t = ((key: string, opts?: { name?: string; count?: number }) =>
+      `${key}:${opts?.name ?? opts?.count ?? ''}`) as unknown as TFunction;
+    let s = createList(emptyLists(), 'Seçimler', 'local-1');
+    expect(savedLabel(s.lists, story.id, t)).toBe('lists.save:');
+    s = toggleSaved(s, DEFAULT_LIST_ID, story, NOW);
+    expect(savedLabel(s.lists, story.id, t)).toBe('lists.saved:');
+    s = toggleSaved(s, 'local-1', story, NOW);
+    expect(savedLabel(s.lists, story.id, t)).toBe('lists.inLists:2');
+    s = toggleSaved(s, DEFAULT_LIST_ID, story, NOW);
+    expect(savedLabel(s.lists, story.id, t)).toBe('lists.inList:Seçimler');
+    // A renamed default list is named, not just "Saved".
+    s = renameList(toggleSaved(s, 'local-1', story, NOW), DEFAULT_LIST_ID, 'Okunacaklar');
+    s = toggleSaved(s, DEFAULT_LIST_ID, story, NOW);
+    expect(savedLabel(s.lists, story.id, t)).toBe('lists.inList:Okunacaklar');
   });
 
   it('creates and renames lists, and adds a note to a saved story', async () => {
