@@ -27,6 +27,7 @@ import {
 import { countryName } from '@/sources/region';
 import { useAddSource, useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
+import { switchColors } from '@/theme/switchColors';
 import { useTheme } from '@/theme/useTheme';
 
 function addErrorKey(error: unknown) {
@@ -41,7 +42,8 @@ function addErrorKey(error: unknown) {
 export default function SourcesScreen() {
   const { t, i18n } = useTranslation();
   useDocumentTitle(t('sources.title'));
-  const { colors, spacing, fontSize, radius } = useTheme();
+  const theme = useTheme();
+  const { colors, spacing, fontSize, radius } = theme;
   const { loaded, prefs, sources, defaults, known } = useDefaultSources();
   const add = useAddSource();
 
@@ -203,6 +205,7 @@ export default function SourcesScreen() {
         </Text>
       </View>
       <Switch
+        {...switchColors(theme)}
         accessibilityLabel={item.name}
         value={isSelected(prefs, item.id, defaults)}
         disabled={!canToggle}

@@ -14,6 +14,7 @@ import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-nati
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AdminError, adminApi, readAdminToken, writeAdminToken } from '@/admin/api';
 import { BarChart } from '@/admin/BarChart';
+import { switchColors } from '@/theme/switchColors';
 import { useTheme } from '@/theme/useTheme';
 
 /**
@@ -162,7 +163,8 @@ function LlmCard({
   onChange: (change: LlmControlUpdate) => void;
 }) {
   const { t } = useTranslation();
-  const { colors, spacing, fontSize, radius } = useTheme();
+  const theme = useTheme();
+  const { colors, spacing, fontSize, radius } = theme;
   const { llm } = stats;
   const [draft, setDraft] = useState<string | null>(null);
   const budgetText = draft ?? (llm.dailyBudgetUsd === null ? '' : String(llm.dailyBudgetUsd));
@@ -178,6 +180,7 @@ function LlmCard({
           {t('admin.llm.scoring')}: {t(`admin.llm.state.${llm.state}`)}
         </Text>
         <Switch
+          {...switchColors(theme)}
           accessibilityLabel={t('admin.llm.switch')}
           value={llm.enabled}
           disabled={saving}
@@ -402,7 +405,8 @@ function ModelCosts({ stats, period }: { stats: AdminStats; period: StatsPeriod 
 
 function Sources({ token }: { token: string }) {
   const { t } = useTranslation();
-  const { colors, spacing, fontSize, radius } = useTheme();
+  const theme = useTheme();
+  const { colors, spacing, fontSize, radius } = theme;
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const sources = useQuery({
@@ -490,6 +494,7 @@ function Sources({ token }: { token: string }) {
               </Text>
             </View>
             <Switch
+              {...switchColors(theme)}
               accessibilityLabel={t('admin.sources.switch', { name: s.name })}
               value={s.active}
               onValueChange={(active) => toggle.mutate({ ids: [s.id], active })}
