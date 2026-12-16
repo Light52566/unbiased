@@ -11,6 +11,12 @@ describe('EAS config', () => {
     );
   });
 
+  it('uses store IDs that reverse the unbiasednews.app domain we own', () => {
+    // Store IDs are permanent after the first upload, so they must match a domain we control.
+    expect(expo.ios.bundleIdentifier).toBe('app.unbiasednews');
+    expect(expo.android.package).toBe('app.unbiasednews');
+  });
+
   it('points updates at the linked project', () => {
     expect(expo.updates.url).toBe(`https://u.expo.dev/${expo.extra.eas.projectId}`);
   });
