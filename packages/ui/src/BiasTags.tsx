@@ -1,9 +1,8 @@
 import type { AxisId } from '@unbiased/shared';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { localize, type BiasMeterColors } from './BiasMeter';
+import { localize, type BiasMeterColors, type StoryCardMeter } from './BiasMeter';
 import { getBiasMeterStrings } from './biasMeterStrings';
-import type { StoryCardMeter } from './StoryCard';
 import { fontSize, radius, spacing } from './tokens';
 
 /**
