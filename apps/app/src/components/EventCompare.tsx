@@ -12,13 +12,26 @@ import { useTheme } from '@/theme/useTheme';
  * One axis of an event: every scored article as a dot on a track from the negative pole to
  * the positive one, then a row per article naming its outlet, country and language. The
  * track is a picture of the rows, so screen readers skip it and read the rows.
+ *
+ * Each outlet's dot and its row swatch share the outlet's colour (`colorOf`, the same on
+ * every axis). Hovering, focusing or pressing a row, or tapping a dot, highlights that
+ * outlet: its dots grow and the others fade, and its rows are marked, so the link does
+ * not rest on colour alone.
  */
 export function EventAxisCompare({
   axis,
   event,
+  colorOf,
+  highlighted,
+  onHighlight,
 }: {
   axis: Axis;
   event: Pick<EventDetail, 'articles' | 'spread'>;
+  /** The outlet colour for a source id. */
+  colorOf: (sourceId: string) => string;
+  /** Source id of the highlighted outlet, if any. */
+  highlighted: string | null;
+  onHighlight: (sourceId: string | null) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
@@ -95,14 +108,23 @@ export function EventAxisCompare({
             <View style={[styles.centre, { backgroundColor: colors.border }]} />
             {slots.map((slot, i) => {
               const p = placed[i]!;
+              const color = colorOf(p.sourceId);
+              const on = highlighted === p.sourceId;
               return (
-                <View
+                <Pressable
                   key={p.articleId}
                   testID={`dot-${p.articleId}`}
+                  // The rows are the accessible path; the dots are a picture of them.
+                  focusable={false}
+                  onPress={() => onHighlight(on ? null : p.sourceId)}
+                  onHoverIn={() => onHighlight(p.sourceId)}
+                  onHoverOut={() => onHighlight(null)}
+                  hitSlop={4}
                   style={[
                     styles.dot,
-                    { left: slot.x, top: DOT_TOP + slot.lane * LANE, borderColor: colors.primary },
-                    p.calibrated ? { backgroundColor: colors.primary } : null,
+                    { left: slot.x, top: DOT_TOP + slot.lane * LANE, borderColor: color },
+                    p.calibrated ? { backgroundColor: color } : null,
+                    on ? styles.dotOn : highlighted !== null ? styles.dotOff : null,
                   ]}
                 />
               );
@@ -114,32 +136,70 @@ export function EventAxisCompare({
           </View>
         </View>
       ) : null}
-      {placed.map((p) => (
-        <Pressable
-          key={p.articleId}
-          accessibilityRole="link"
-          accessibilityLabel={t('events.compare.placement', {
-            source: p.sourceName,
-            country: p.country,
-            language: p.language,
-            value: number.format(p.value),
-            negative,
-            positive,
-          })}
-          onPress={() => router.push({ pathname: '/story/[id]', params: { id: p.articleId } })}
-          style={[styles.row, styles.between, { gap: spacing.sm }]}
-        >
-          <Text style={[styles.grow, { color: colors.text, fontSize: fontSize.sm }]}>
-            {p.sourceName}
-            <Text style={muted}>{`  ${p.country} · ${p.language}`}</Text>
-          </Text>
-          <Text
-            style={{ color: colors.text, fontSize: fontSize.sm, fontVariant: ['tabular-nums'] }}
+      {placed.map((p) => {
+        const color = colorOf(p.sourceId);
+        const on = highlighted === p.sourceId;
+        return (
+          <Pressable
+            key={p.articleId}
+            testID={`row-${p.articleId}`}
+            accessibilityRole="link"
+            accessibilityLabel={t('events.compare.placement', {
+              source: p.sourceName,
+              country: p.country,
+              language: p.language,
+              value: number.format(p.value),
+              negative,
+              positive,
+            })}
+            onPress={() => router.push({ pathname: '/story/[id]', params: { id: p.articleId } })}
+            onPressIn={() => onHighlight(p.sourceId)}
+            onHoverIn={() => onHighlight(p.sourceId)}
+            onHoverOut={() => onHighlight(null)}
+            onFocus={() => onHighlight(p.sourceId)}
+            onBlur={() => onHighlight(null)}
+            style={[
+              styles.row,
+              styles.between,
+              {
+                gap: spacing.sm,
+                paddingHorizontal: spacing.xs,
+                paddingVertical: spacing.xxs,
+                borderRadius: radius.sm,
+              },
+              on ? { backgroundColor: colors.surface } : null,
+            ]}
           >
-            {number.format(p.value)}
-          </Text>
-        </Pressable>
-      ))}
+            <View style={[styles.row, styles.grow, { flexWrap: 'nowrap', gap: spacing.sm }]}>
+              <View
+                testID={`swatch-${p.articleId}`}
+                style={[
+                  styles.swatch,
+                  { borderColor: color },
+                  p.calibrated ? { backgroundColor: color } : null,
+                ]}
+              />
+              <Text
+                style={[
+                  styles.grow,
+                  { color: colors.text, fontSize: fontSize.sm },
+                  on ? { fontWeight: '700' } : null,
+                ]}
+              >
+                {p.sourceName}
+                <Text style={[muted, { fontWeight: 'normal' }]}>
+                  {`  ${p.country} · ${p.language}`}
+                </Text>
+              </Text>
+            </View>
+            <Text
+              style={{ color: colors.text, fontSize: fontSize.sm, fontVariant: ['tabular-nums'] }}
+            >
+              {number.format(p.value)}
+            </Text>
+          </Pressable>
+        );
+      })}
       {unscored > 0 ? (
         <Text style={muted}>{t('events.compare.unscored', { count: unscored })}</Text>
       ) : null}
@@ -169,5 +229,9 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     opacity: 0.85,
   },
+  // The highlighted outlet's dots grow and come to the front; the others fade.
+  dotOn: { opacity: 1, transform: [{ scale: 1.5 }], zIndex: 1 },
+  dotOff: { opacity: 0.3 },
+  swatch: { width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
   poles: { flexDirection: 'row', justifyContent: 'space-between' },
 });

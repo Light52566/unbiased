@@ -3,6 +3,7 @@ import type { AxisId, EventAxisSpread, EventPageRequest, FeedItem, Source } from
 /** One article of an event, placed on one axis by its global score. */
 export interface Placement {
   articleId: string;
+  sourceId: string;
   sourceName: string;
   language: string;
   country: string;
@@ -29,6 +30,7 @@ export function placementsOn(
     }
     placed.push({
       articleId: article.id,
+      sourceId: article.source.id,
       sourceName: article.source.name,
       language: article.language,
       country: article.country,
@@ -38,6 +40,24 @@ export function placementsOn(
   }
   placed.sort((a, b) => a.value - b.value || a.sourceName.localeCompare(b.sourceName));
   return { placed, unscored };
+}
+
+/**
+ * Which outlet colour each outlet of an event gets: an index into the theme's `outlets`
+ * palette, keyed by source id. Outlets are numbered in the order their first article comes,
+ * so an outlet has the same colour on every axis, and loading more articles only adds
+ * outlets without recolouring the ones already shown. With more outlets than colours the
+ * palette repeats; the highlight and the row order still tell those outlets apart.
+ */
+export function outletColorIndex(
+  articles: readonly Pick<FeedItem, 'source'>[],
+  paletteSize: number,
+): Map<string, number> {
+  const index = new Map<string, number>();
+  for (const { source } of articles) {
+    if (!index.has(source.id)) index.set(source.id, index.size % paletteSize);
+  }
+  return index;
 }
 
 /** Where one dot is drawn: `x` is its centre in pixels from the track's left edge. */

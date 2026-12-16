@@ -15,14 +15,9 @@ function contrast(a: string, b: string): number {
 }
 
 // Text colours and the backgrounds they sit on. Tab labels sit on the surface.
-const foregrounds: (keyof ThemeColors)[] = [
-  'text',
-  'textMuted',
-  'primary',
-  'tabActive',
-  'tabInactive',
-];
-const backgrounds: (keyof ThemeColors)[] = ['background', 'surface'];
+type SingleColor = Exclude<keyof ThemeColors, 'outlets'>;
+const foregrounds: SingleColor[] = ['text', 'textMuted', 'primary', 'tabActive', 'tabInactive'];
+const backgrounds: SingleColor[] = ['background', 'surface'];
 
 describe('theme contrast', () => {
   it('matches the reference ratios', () => {
@@ -39,5 +34,24 @@ describe('theme contrast', () => {
         });
       }
     }
+
+    // Outlet colours mark dots and swatches, not text: WCAG asks 3:1 for graphics.
+    it(`${scheme}: every outlet colour meets 3:1 on the background and surface`, () => {
+      expect(colors.outlets.length).toBeGreaterThanOrEqual(8);
+      const failing = colors.outlets.flatMap((color) =>
+        backgrounds
+          .map((bg) => ({ color, bg, ratio: contrast(color, colors[bg]) }))
+          .filter(({ ratio }) => ratio < 3),
+      );
+      expect(failing).toEqual([]);
+    });
+
+    it(`${scheme}: outlet colours are all different`, () => {
+      expect(new Set(colors.outlets).size).toBe(colors.outlets.length);
+    });
   }
+
+  it('gives each scheme the same number of outlet colours, so an outlet keeps its hue', () => {
+    expect(themes.light.colors.outlets).toHaveLength(themes.dark.colors.outlets.length);
+  });
 });
