@@ -65,11 +65,4 @@ export function defaultSourceIds(
   return [...new Set([...local, ...custom].map((s) => s.id))];
 }
 
-/** "Türkiye" for `TR` in the UI language; the code itself if the runtime can't name it. */
-export function countryName(code: string, locale: string): string {
-  try {
-    return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
+export { countryName } from '@/i18n/names';
