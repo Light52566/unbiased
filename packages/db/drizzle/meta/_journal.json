@@ -183,6 +183,13 @@
       "when": 1797418932830,
       "tag": "0025_account_erasures",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797429754134,
+      "tag": "0026_fetch_outcomes",
+      "breakpoints": true
     }
   ]
 }

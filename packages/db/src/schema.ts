@@ -107,6 +107,24 @@ export const sourceFetchState = pgTable(
   (t) => [index('source_fetch_state_next_fetch_idx').on(t.nextFetchAt)],
 );
 
+/**
+ * Feed fetches per UTC day, source and outcome, for the admin dashboard's daily success
+ * rate. Counted by the worker with every source_fetch_state save; kept 90 days.
+ */
+export const fetchOutcomes = pgTable(
+  'fetch_outcomes',
+  {
+    day: date('day').notNull(),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => sources.id, { onDelete: 'cascade' }),
+    /** ok, not_modified, http_error, timeout, … (worker.fetch.FetchStatus). */
+    status: text('status').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ name: 'fetch_outcomes_pkey', columns: [t.day, t.sourceId, t.status] })],
+);
+
 /** Feed entries as fetched, before extraction. One row per source and feed guid. */
 export const rawItems = pgTable(
   'raw_items',

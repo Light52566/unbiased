@@ -70,8 +70,9 @@ Event prune (`worker.prune`): the `delete_quiet_events` cron job runs nightly at
 after the merge. It deletes events last seen more than `CLUSTER_WINDOW` (7 days) ago, with
 their `event_articles` rows and the redirects of events merged into them (so GET /events/{id}
 answers 404). Articles and scores stay; a freed article is older than the window, so it is not clustered
-again. The job summary
-is `{"deleted": n}`.
+again. The same job deletes `fetch_outcomes` rows (fetches per UTC day, source and status,
+counted with every fetch-state save) older than 90 days. The job summary
+is `{"deleted": n, "fetch_outcomes_deleted": m}`.
 
 Clustering quality: `uv run python -m worker.event_eval` prints the adjusted mutual information
 (AMI) of the cluster step, and of the cluster step plus the merge, on the labelled sample
