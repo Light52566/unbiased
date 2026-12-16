@@ -1,8 +1,8 @@
-import type { Article, Axis, AxisId } from '@unbiased/shared';
+import type { Article, AxisId } from '@unbiased/shared';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { BiasMeter, type BiasMeterColors } from './BiasMeter';
+import { BiasMeter, type BiasMeterColors, type StoryCardMeter } from './BiasMeter';
 import { type BiasBucket, BiasTags } from './BiasTags';
 import { fontSize, lineHeight, radius, spacing } from './tokens';
 
@@ -13,14 +13,7 @@ export interface StoryCardColors {
   border: string;
 }
 
-/** One axis score to show on a card. */
-export interface StoryCardMeter {
-  axis: Pick<Axis, 'id' | 'name' | 'negativePole' | 'positivePole'>;
-  /** Position on the axis, -1 to 1. */
-  value: number;
-  band?: { low: number; high: number };
-  calibrated: boolean;
-}
+export type { StoryCardMeter };
 
 export interface StoryCardBias {
   meters: readonly StoryCardMeter[];

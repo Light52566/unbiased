@@ -17,6 +17,15 @@ export interface BiasMeterColors {
   border: string;
 }
 
+/** One axis score to show on a card. */
+export interface StoryCardMeter {
+  axis: Pick<Axis, 'id' | 'name' | 'negativePole' | 'positivePole'>;
+  /** Position on the axis, -1 to 1. */
+  value: number;
+  band?: { low: number; high: number };
+  calibrated: boolean;
+}
+
 export interface BiasMeterProps {
   /** Axis name and pole labels, localized per language. */
   axis: Pick<Axis, 'name' | 'negativePole' | 'positivePole'>;
