@@ -9,7 +9,11 @@ so an event that has gone quiet is never extended by later coverage; the nightly
 running mean of the member vectors; only vectors from the same embedding model are compared.
 
 Articles are handled one at a time, oldest first, so an event opened earlier in a batch
-can take later articles of the same batch. An article belongs to at most one event (a
+can take later articles of the same batch. Articles published more than `CLUSTER_WINDOW`
+before now are never clustered (#620): an event they opened would be quiet already and
+the next prune would delete it, so the articles a prune frees would cycle through
+short-lived events every night and fill each batch ahead of new articles. An article
+belongs to at most one event (a
 unique index on `event_articles.article_id`), so re-running the step never attaches an
 article twice.
 """
@@ -41,8 +45,11 @@ class EventMatch:
 
 
 class ClusterStore(Protocol):
-    async def pending_clusters(self, model_version: str, limit: int) -> list[ClusterItem]:
-        """Articles embedded by `model_version` that are in no event, oldest first."""
+    async def pending_clusters(
+        self, model_version: str, limit: int, *, published_since: datetime | None = None
+    ) -> list[ClusterItem]:
+        """Articles embedded by `model_version` that are in no event, oldest first; only
+        those published at or after `published_since` when it is given."""
         ...
 
     async def nearest_event(
@@ -89,10 +96,16 @@ async def cluster_pending(
     threshold: float,
     limit: int,
     window: timedelta = CLUSTER_WINDOW,
+    now: datetime | None = None,
 ) -> ClusterResult:
-    """Put up to `limit` embedded articles that are in no event into one."""
+    """Put up to `limit` embedded articles that are in no event into one.
+
+    With `now`, articles published more than `window` before it are left out. Without
+    it (offline evaluation of a fixed sample) every pending article is clustered.
+    """
     attached = opened = skipped = 0
-    for item in await store.pending_clusters(model_version, limit):
+    since = None if now is None else now - window
+    for item in await store.pending_clusters(model_version, limit, published_since=since):
         match = await store.nearest_event(
             item.vector,
             model_version,

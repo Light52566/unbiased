@@ -8,6 +8,7 @@ in the quiet and the live event). The Postgres tests are skipped without DATABAS
 import json
 import logging
 import uuid
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from psycopg_pool import AsyncConnectionPool
 from worker.cluster import CLUSTER_WINDOW, ClusterResult, cluster_pending
 from worker.config import Settings
 from worker.embed import MODEL_VERSION
-from worker.jobs import delete_quiet_events
+from worker.jobs import cluster_articles, delete_quiet_events
 from worker.prune import EVENT_RETENTION, prune_quiet_events
 from worker.store import PostgresClusterStore, PostgresPruneStore, _vector
 
@@ -71,12 +72,13 @@ class Db:
             )  # fmt: skip
         return id_
 
-    async def cluster(self) -> ClusterResult:
+    async def cluster(self, now: datetime | None = None, limit: int = 50) -> ClusterResult:
         return await cluster_pending(
             PostgresClusterStore(self.pool),
             model_version=MODEL_VERSION,
             threshold=THRESHOLD,
-            limit=50,
+            limit=limit,
+            now=now,
         )
 
     async def one(self, query: str, *params: Any) -> Any:
@@ -149,13 +151,39 @@ async def test_quiet_events_are_deleted_and_their_articles_stay(db: Db) -> None:
     assert await db.one("SELECT to_event_id::text FROM event_redirects"
                         " WHERE from_event_id = %s", into_rates) == rates  # fmt: skip
 
-    # A new story joins the 6-day-old event; the freed quake article joins a new event.
+    # A new story joins the 6-day-old event; the freed quake article, older than the
+    # window, is not put back into an event the next prune would delete (#620).
     await db.add("en_rates", NOW)
-    assert await db.cluster() == ClusterResult(attached=1, opened=1)
+    assert await db.cluster(now=NOW) == ClusterResult(attached=1)
     assert await db.event_of("en_rates") == rates
     assert await db.one("SELECT article_count FROM events WHERE id = %s", rates) == 2
-    new_quake = await db.event_of("tr_quake")
-    assert new_quake is not None and new_quake != quake
+    assert await db.event_of("tr_quake") is None
+    assert await db.one("SELECT count(*) FROM events") == 1
+
+
+async def test_articles_older_than_the_window_never_open_events(db: Db) -> None:
+    # Turkish and German stories freed by a prune, all older than the window, and a new
+    # Turkish story published now.
+    await db.add("tr_quake", NOW - timedelta(days=9))
+    await db.add("de_flood", NOW - CLUSTER_WINDOW - timedelta(seconds=1))
+    await db.add("tr_rates", NOW - timedelta(days=8))
+    await db.add("de_rates", NOW)
+    # The new story is clustered even in a batch of one: the old ones are not ahead of it.
+    assert await db.cluster(now=NOW, limit=1) == ClusterResult(opened=1)
+    assert await db.event_of("de_rates") is not None
+    assert await db.cluster(now=NOW) == ClusterResult()
+    for key in ("tr_quake", "de_flood", "tr_rates"):
+        assert await db.event_of(key) is None
+    # No event was opened by an article older than the window, so the prune deletes none.
+    assert await db.one("SELECT count(*) FROM events WHERE last_seen_at < %s",
+                        NOW - CLUSTER_WINDOW) == 0  # fmt: skip
+    assert await prune_quiet_events(PostgresPruneStore(db.pool), now=NOW) == 0
+
+
+async def test_an_article_published_exactly_a_window_ago_is_still_clustered(db: Db) -> None:
+    await db.add("tr_quake", NOW - CLUSTER_WINDOW)
+    assert await db.cluster(now=NOW) == ClusterResult(opened=1)
+    assert await prune_quiet_events(PostgresPruneStore(db.pool), now=NOW) == 0
 
 
 async def test_job_returns_the_number_deleted(db: Db) -> None:
@@ -166,3 +194,6 @@ async def test_job_returns_the_number_deleted(db: Db) -> None:
     assert await delete_quiet_events({"pool": db.pool}) == {"deleted": 1}
     assert await db.event_of("tr_quake") is None
     assert await db.event_of("en_derby") is not None
+    # The cluster job leaves the freed, week-old article out of any event.
+    assert await cluster_articles({"pool": db.pool}) == asdict(ClusterResult())
+    assert await db.event_of("tr_quake") is None

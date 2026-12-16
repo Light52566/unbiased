@@ -202,12 +202,14 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
 
 async def cluster_articles(ctx: dict[str, Any]) -> dict[str, int]:
     """Cron job: put each newly embedded article in the nearest open event above
-    CLUSTER_SIMILARITY_THRESHOLD, or open a new event for it."""
+    CLUSTER_SIMILARITY_THRESHOLD, or open a new event for it. Articles published more
+    than CLUSTER_WINDOW ago are left out (#620)."""
     result = await cluster_pending(
         PostgresClusterStore(ctx["pool"]),
         model_version=MODEL_VERSION,
         threshold=get_settings().cluster_similarity_threshold,
         limit=CLUSTER_BATCH,
+        now=datetime.now(UTC),
     )
     return asdict(result)
 
