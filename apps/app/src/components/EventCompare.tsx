@@ -2,7 +2,7 @@ import type { Axis, EventDetail } from '@unbiased/shared';
 import { localize } from '@unbiased/ui';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { layoutDots, placementsOn } from '@/events/compare';
@@ -14,9 +14,15 @@ import { useTheme } from '@/theme/useTheme';
  * track is a picture of the rows, so screen readers skip it and read the rows.
  *
  * Each outlet's dot and its row swatch share the outlet's colour (`colorOf`, the same on
- * every axis). Hovering, focusing or pressing a row, or tapping a dot, highlights that
- * outlet: its dots grow and the others fade, and its rows are marked, so the link does
- * not rest on colour alone.
+ * every axis). Highlighting the outlet grows its dots, fades the others and marks its rows,
+ * so the link does not rest on colour alone.
+ *
+ * One rule for dots and rows: an outlet is highlighted only while something is on one of
+ * its dots or rows. That means a hovering pointer, keyboard focus or a finger held down.
+ * The highlight clears when the last of these leaves. Tapping never toggles, so a click
+ * under a hovering pointer keeps the highlight. On touch it lasts as long as the finger
+ * stays down, so nothing is left highlighted after a row opens its story and the reader
+ * comes back.
  */
 export function EventAxisCompare({
   axis,
@@ -57,6 +63,27 @@ export function EventAxisCompare({
           DOT,
         );
   const lanes = slots.reduce((max, s) => Math.max(max, s.lane), 0);
+  // What is on each dot or row right now, by element key. A trigger leaving one element
+  // only clears the highlight when nothing is left on any element.
+  const active = useRef(new Map<string, { sourceId: string; on: Set<Trigger> }>());
+  const set = (key: string, sourceId: string, trigger: Trigger, isOn: boolean) => {
+    const entry = active.current.get(key) ?? { sourceId, on: new Set<Trigger>() };
+    if (isOn) entry.on.add(trigger);
+    else entry.on.delete(trigger);
+    if (entry.on.size > 0) active.current.set(key, entry);
+    else active.current.delete(key);
+    if (isOn) return onHighlight(sourceId);
+    const rest = [...active.current.values()].at(-1);
+    onHighlight(rest?.sourceId ?? null);
+  };
+  const highlightHandlers = (key: string, sourceId: string) => ({
+    onHoverIn: () => set(key, sourceId, 'hover', true),
+    onHoverOut: () => set(key, sourceId, 'hover', false),
+    onPressIn: () => set(key, sourceId, 'press', true),
+    onPressOut: () => set(key, sourceId, 'press', false),
+    onFocus: () => set(key, sourceId, 'focus', true),
+    onBlur: () => set(key, sourceId, 'focus', false),
+  });
 
   return (
     <View testID={`compare-${axis.id}`} style={{ gap: spacing.sm }}>
@@ -116,9 +143,7 @@ export function EventAxisCompare({
                   testID={`dot-${p.articleId}`}
                   // The rows are the accessible path; the dots are a picture of them.
                   focusable={false}
-                  onPress={() => onHighlight(on ? null : p.sourceId)}
-                  onHoverIn={() => onHighlight(p.sourceId)}
-                  onHoverOut={() => onHighlight(null)}
+                  {...highlightHandlers(`dot-${p.articleId}`, p.sourceId)}
                   hitSlop={4}
                   style={[
                     styles.dot,
@@ -153,11 +178,7 @@ export function EventAxisCompare({
               positive,
             })}
             onPress={() => router.push({ pathname: '/story/[id]', params: { id: p.articleId } })}
-            onPressIn={() => onHighlight(p.sourceId)}
-            onHoverIn={() => onHighlight(p.sourceId)}
-            onHoverOut={() => onHighlight(null)}
-            onFocus={() => onHighlight(p.sourceId)}
-            onBlur={() => onHighlight(null)}
+            {...highlightHandlers(`row-${p.articleId}`, p.sourceId)}
             style={[
               styles.row,
               styles.between,
@@ -206,6 +227,9 @@ export function EventAxisCompare({
     </View>
   );
 }
+
+/** What can hold an outlet's highlight on a dot or row. */
+type Trigger = 'hover' | 'press' | 'focus';
 
 const DOT = 12;
 /** Vertical step between stacked lanes: a dot plus a 2px gap, so stacked dots never touch. */
