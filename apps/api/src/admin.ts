@@ -95,7 +95,16 @@ export async function buildStats(
 
   const dashboardBudget = snap.control.dailyBudgetUsd;
   const budget = dashboardBudget ?? deps.envBudgetUsd;
-  const empty = { costUsd: 0, inputTokens: 0, outputTokens: 0, articlesScored: 0, activeUsers: 0 };
+  const empty = {
+    costUsd: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    articlesScored: 0,
+    activeUsers: 0,
+    fetchesOk: 0,
+    fetchesFailed: 0,
+    fetchesSkipped: 0,
+  };
   const byStart = new Map(snap.buckets.map((b) => [b.start, b]));
   const series = bucketStarts(from, today, bucket, snap.buckets[0]?.start).map(
     (start) => byStart.get(start) ?? { start, ...empty },
@@ -128,6 +137,7 @@ export async function buildStats(
     models: snap.models,
     modelCosts: snap.modelCosts,
     series,
+    failingSources: snap.failingSources,
   });
 }
 

@@ -530,6 +530,15 @@
       "articles": "{{bucket}} başına puanlanan haber",
       "users": "{{bucket}} başına aktif kullanıcı"
     },
+    "fetch": {
+      "title": "{{bucket}} başına kaynak çekme başarısı",
+      "percent": "%{{value}}",
+      "detail": "Başarı oranı {{rate}} · {{ok}} başarılı, {{failed}} hatalı, {{skipped}} atlandı (robots.txt)",
+      "none": "çekme yok",
+      "failingTitle": "En çok çekme hatası veren kaynaklar",
+      "noFailures": "Bu dönemde çekme hatası yok.",
+      "failingRow": "{{name}} ({{country}}): {{fetches}} çekmenin {{failed}} tanesi hatalı, son durum {{status}}"
+    },
     "models": "Modele göre kullanım",
     "modelRow": "{{model}}: {{calls}} çağrı, {{input}} girdi, {{output}} çıktı, {{cost}}",
     "modelCosts": {

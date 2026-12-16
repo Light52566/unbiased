@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import '../src/app.js';
-import { createPgAdminStore, type AdminStore } from '../src/admin-store.js';
+import { createPgAdminStore, periodStart, type AdminStore } from '../src/admin-store.js';
 import { connect, type Sql } from '../src/db.js';
 
 const url = process.env.DATABASE_URL;
@@ -108,6 +108,55 @@ describe.skipIf(!url)('admin store on Postgres', () => {
     expect((await store.stats(query)).control).toEqual({ enabled: false, dailyBudgetUsd: 0.75 });
     await store.updateControl({ enabled: true, dailyBudgetUsd: null });
     expect((await store.stats(query)).control).toEqual({ enabled: true, dailyBudgetUsd: null });
+  });
+
+  it('groups fetch outcomes per bucket and lists the sources that fail most', async () => {
+    const before = await store.stats(query);
+    const day = (b: typeof before) =>
+      b.buckets.find((p) => p.start === today) ?? {
+        fetchesOk: 0,
+        fetchesFailed: 0,
+        fetchesSkipped: 0,
+      };
+    // A large count keeps this source first even if other suites recorded failures today.
+    const outcomes = [
+      ['ok', 3],
+      ['not_modified', 2],
+      ['timeout', 900_000],
+      ['http_error', 100_000],
+      ['blocked_by_robots', 1],
+      ['robots_unavailable', 1],
+    ] as const;
+    for (const [status, count] of outcomes) {
+      await sql`
+        insert into fetch_outcomes (day, source_id, status, count)
+        values (${today}::date, ${sourceId}, ${status}, ${count})`;
+    }
+    await sql`
+      insert into source_fetch_state (source_id, last_status, last_error, consecutive_failures)
+      values (${sourceId}, 'timeout', 'read timed out', 4)`;
+    // Older than the window: not counted today.
+    await sql`
+      insert into fetch_outcomes (day, source_id, status, count)
+      values (${today}::date - 3, ${sourceId}, 'parse_error', 7)`;
+
+    const after = await store.stats(query);
+    expect(day(after).fetchesOk - day(before).fetchesOk).toBe(5);
+    expect(day(after).fetchesFailed - day(before).fetchesFailed).toBe(1_000_000);
+    expect(day(after).fetchesSkipped - day(before).fetchesSkipped).toBe(2);
+    expect(after.failingSources[0]).toEqual({
+      id: sourceId,
+      name: 'Örnek Haber',
+      country: 'TR',
+      failed: 1_000_000,
+      fetches: 1_000_007,
+      lastStatus: 'timeout',
+      lastError: 'read timed out',
+    });
+    expect(after.failingSources.length).toBeLessThanOrEqual(10);
+
+    const week = await store.stats({ ...query, from: periodStart('week', today) });
+    expect(week.failingSources.find((s) => s.id === sourceId)?.failed).toBe(1_000_007);
   });
 
   it('switches a source off and on', async () => {

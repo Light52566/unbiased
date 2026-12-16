@@ -66,8 +66,40 @@ export const StatsPointSchema = z.object({
   outputTokens: z.number().int(),
   articlesScored: z.number().int(),
   activeUsers: z.number().int(),
+  /** Feed fetches that succeeded (`ok` or `not_modified`), see `FETCH_OUTCOME_GROUPS`. */
+  fetchesOk: z.number().int(),
+  /** Feed fetches that failed (any error status). */
+  fetchesFailed: z.number().int(),
+  /** Feed fetches skipped because of robots.txt. */
+  fetchesSkipped: z.number().int(),
 });
 export type StatsPoint = z.infer<typeof StatsPointSchema>;
+
+/**
+ * How the worker's fetch statuses (`worker.fetch.FetchStatus`, counted in `fetch_outcomes`)
+ * are grouped on the dashboard. Any status not listed here counts as failed.
+ */
+export const FETCH_OUTCOME_GROUPS = {
+  ok: ['ok', 'not_modified'],
+  skipped: ['blocked_by_robots', 'robots_unavailable'],
+} as const;
+
+export const MAX_FAILING_SOURCES = 10;
+
+/** A source with failed fetches in the window (`failingSources` of GET /admin/stats). */
+export const FailingSourceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  country: z.string(),
+  /** Failed fetches in the window. */
+  failed: z.number().int(),
+  /** All its fetches in the window, skipped ones included. */
+  fetches: z.number().int(),
+  /** Its latest fetch status and error, from `source_fetch_state`. */
+  lastStatus: z.string().nullable(),
+  lastError: z.string().nullable(),
+});
+export type FailingSource = z.infer<typeof FailingSourceSchema>;
 
 export const AdminStatsSchema = z.object({
   period: StatsPeriodSchema,
@@ -96,6 +128,8 @@ export const AdminStatsSchema = z.object({
   /** Cost per model for every period, most expensive (all time) first. */
   modelCosts: z.array(ModelCostsSchema),
   series: z.array(StatsPointSchema),
+  /** Up to `MAX_FAILING_SOURCES` sources with the most failed fetches in the window. */
+  failingSources: z.array(FailingSourceSchema),
 });
 export type AdminStats = z.infer<typeof AdminStatsSchema>;
 

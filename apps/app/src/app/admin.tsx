@@ -142,6 +142,7 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
           />
           <Totals stats={stats.data} />
           <Charts stats={stats.data} />
+          <FetchHealth stats={stats.data} />
           <Models stats={stats.data} />
           <ModelCosts stats={stats.data} period={period} />
         </>
@@ -327,6 +328,77 @@ function Charts({ stats }: { stats: AdminStats }) {
         ))}
       </View>
       <BarChart points={stats.series} label={title} {...METRICS[metric]} />
+    </Card>
+  );
+}
+
+/** Share of fetches that worked, leaving out those skipped for robots.txt; null when none ran. */
+function successRate(ok: number, failed: number): number | null {
+  return ok + failed > 0 ? ok / (ok + failed) : null;
+}
+
+/** Daily (or monthly) fetch success rate and the sources that failed most in the window. */
+function FetchHealth({ stats }: { stats: AdminStats }) {
+  const { t } = useTranslation();
+  const { colors, spacing, fontSize } = useTheme();
+  const sum = (key: 'fetchesOk' | 'fetchesFailed' | 'fetchesSkipped') =>
+    stats.series.reduce((total, p) => total + p[key], 0);
+  const [ok, failed, skipped] = [sum('fetchesOk'), sum('fetchesFailed'), sum('fetchesSkipped')];
+  const detail = (rate: number | null, p: { ok: number; failed: number; skipped: number }) =>
+    t('admin.fetch.detail', {
+      rate:
+        rate === null
+          ? t('admin.fetch.none')
+          : t('admin.fetch.percent', { value: Math.round(rate * 100) }),
+      ok: count(p.ok),
+      failed: count(p.failed),
+      skipped: count(p.skipped),
+    });
+  const title = t('admin.fetch.title', { bucket: t(`admin.bucket.${stats.bucket}`) });
+  return (
+    <Card title={title}>
+      <Text style={{ color: colors.text, fontSize: fontSize.sm }}>
+        {detail(successRate(ok, failed), { ok, failed, skipped })}
+      </Text>
+      {stats.series.length >= 2 ? (
+        <BarChart
+          points={stats.series}
+          label={title}
+          value={(p) => successRate(p.fetchesOk, p.fetchesFailed) ?? 0}
+          format={(_, p) =>
+            detail(successRate(p.fetchesOk, p.fetchesFailed), {
+              ok: p.fetchesOk,
+              failed: p.fetchesFailed,
+              skipped: p.fetchesSkipped,
+            })
+          }
+        />
+      ) : null}
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, marginTop: spacing.xs }}>
+        {t('admin.fetch.failingTitle')}
+      </Text>
+      {stats.failingSources.length === 0 ? (
+        <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+          {t('admin.fetch.noFailures')}
+        </Text>
+      ) : (
+        <View accessibilityRole="list" style={{ gap: spacing.xs }}>
+          {stats.failingSources.map((s) => (
+            <Text key={s.id} style={{ color: colors.text, fontSize: fontSize.sm }}>
+              {t('admin.fetch.failingRow', {
+                name: s.name,
+                country: s.country,
+                failed: count(s.failed),
+                fetches: count(s.fetches),
+                status: s.lastStatus ?? t('admin.fetch.none'),
+              })}
+              {s.lastError ? (
+                <Text style={{ color: colors.textMuted }}>{` · ${s.lastError}`}</Text>
+              ) : null}
+            </Text>
+          ))}
+        </View>
+      )}
     </Card>
   );
 }
