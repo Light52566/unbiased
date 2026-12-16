@@ -35,6 +35,30 @@ describe('app shell', () => {
     }
   });
 
+  it('gives every tab its own icon, hidden from screen readers', async () => {
+    await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText(resources.en.feed.empty);
+
+    // The tab bar renders each icon twice (focused and unfocused) and cross-fades them.
+    const iconsByTab = ['feed', 'events', 'score', 'saved'].map((tab) =>
+      screen.getAllByTestId(`tab-icon-${tab}`, { includeHiddenElements: true }),
+    );
+    // Each icon is a Text holding one font glyph; distinct glyphs mean distinct icons.
+    const glyphs = iconsByTab.flat().map((icon) => String(icon.props.children));
+    expect(glyphs.every((g) => g.length > 0)).toBe(true);
+    expect(new Set(glyphs).size).toBe(glyphs.length);
+    for (const icon of iconsByTab.flat()) {
+      expect(icon.props.accessible).toBe(false);
+      expect(icon.props.importantForAccessibility).toBe('no-hide-descendants');
+    }
+
+    expect(screen.queryByText(/⏷/, { includeHiddenElements: true })).toBeNull();
+    for (const label of ['Feed', 'Events', 'Score', 'Saved']) {
+      const tab = screen.getByLabelText(new RegExp(`^${label}, tab`));
+      expect(tab.props.accessibilityLabel).not.toContain('⏷');
+    }
+  });
+
   it('routes /events to the Events tab', async () => {
     const view = await renderRouter(routes, { initialUrl: '/events' });
 
