@@ -62,7 +62,10 @@ describe('requireUser', () => {
   const fakeAuth = (signedIn: boolean): Pick<AuthService, 'getSession'> => ({
     getSession: async () =>
       signedIn
-        ? { user: READER, session: { id: 's1', userId: 'u1', expiresAt: new Date() } }
+        ? {
+            user: READER,
+            session: { id: 's1', userId: 'u1', expiresAt: new Date(), createdAt: new Date() },
+          }
         : null,
   });
   const appWith = (auth?: Pick<AuthService, 'getSession'>) =>

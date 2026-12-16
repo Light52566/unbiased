@@ -38,7 +38,8 @@ export interface AccountStore {
   export(userId: string): Promise<AccountExport | null>;
   /**
    * Erases the account and everything tied to it (sessions, sign-in methods, lists and their
-   * items, settings, pending sign-in links). Returns false when there was no such account.
+   * items, settings, pending sign-in links) and adds a row to `account_erasures` holding only
+   * the time. Returns false when there was no such account.
    */
   delete(userId: string): Promise<boolean>;
 }
@@ -148,6 +149,8 @@ export function createPgAccountStore(sql: Sql): AccountStore {
         await tx`delete from verification
           where identifier = ${u.email}
              or position(lower(${`"email":"${u.email}"`}) in lower(value)) > 0`;
+        // Record that an erasure happened, and when, but nothing that names the reader.
+        await tx`insert into account_erasures default values`;
         return true;
       });
     },

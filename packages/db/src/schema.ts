@@ -469,6 +469,15 @@ export const clientActivity = pgTable(
   (t) => [primaryKey({ name: 'client_activity_pkey', columns: [t.day, t.clientHash] })],
 );
 
+/**
+ * One row per erased account (DELETE /me), written in the same transaction as the erasure.
+ * Holds only when it happened: no user id, email or anything else that names the reader.
+ */
+export const accountErasures = pgTable('account_erasures', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  erasedAt: timestamp('erased_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /*
  * Accounts (Better Auth, docs/decisions/0004-auth-provider.md). The four tables and their
  * columns follow Better Auth's core schema; the API's Drizzle adapter maps them by the

@@ -5,8 +5,11 @@ import { DEFAULT_LIST_NAME, NO_AUTH_METHODS, type List, type ListDetail } from '
 import { type AuthService, type AuthUser } from '../src/auth.js';
 import { newShareToken, type ListStore } from '../src/lists/store.js';
 
-/** Auth whose session is the reader named by `Authorization: Bearer <id>`. */
-export function bearerAuth(): AuthService {
+/**
+ * Auth whose session is the reader named by `Authorization: Bearer <id>`, signed in
+ * `signedInAgoMs` before each request (default: just now).
+ */
+export function bearerAuth(signedInAgoMs = 0): AuthService {
   return {
     methods: NO_AUTH_METHODS,
     handler: async () => new Response(null, { status: 404 }),
@@ -16,7 +19,12 @@ export function bearerAuth(): AuthService {
       const user: AuthUser = { id, email: `${id}@example.org`, name: id, emailVerified: true };
       return {
         user,
-        session: { id: `s-${id}`, userId: id, expiresAt: new Date(Date.now() + 1e6) },
+        session: {
+          id: `s-${id}`,
+          userId: id,
+          expiresAt: new Date(Date.now() + 1e6),
+          createdAt: new Date(Date.now() - signedInAgoMs),
+        },
       };
     },
   };
