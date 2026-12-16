@@ -1,23 +1,19 @@
-import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import {
-  DEFAULT_LIST_ID,
-  isSaved,
-  toggleSaved,
-  type LocalList,
-  type SavedArticle,
-} from '@/lists/model';
+import { listName, SaveToLists } from '@/components/SaveToLists';
+import { DEFAULT_LIST_ID, isSaved, toggleSaved, type SavedArticle } from '@/lists/model';
 import { updateLists, useLists } from '@/lists/useLists';
 import { useTheme } from '@/theme/useTheme';
 
-/** A list's name as shown: the default list is named in the reader's language until renamed. */
-export const listName = (list: LocalList, t: TFunction) => list.name ?? t('lists.defaultName');
+export { listName };
 
 interface Props {
   article: SavedArticle;
-  /** Show one toggle per list (story screen) instead of just the Saved list (feed cards). */
+  /**
+   * Show one toggle per list (story screen) instead of the compact feed-card button: a Save
+   * toggle with one list, or a button that opens a list picker with several.
+   */
   allLists?: boolean;
 }
 
@@ -27,6 +23,9 @@ export function SaveButton({ article, allLists = false }: Props) {
   const { colors, spacing, fontSize, radius } = useTheme();
   const { loaded, state } = useLists();
   if (!loaded) return null;
+  if (!allLists && state.lists.length > 1) {
+    return <SaveToLists article={article} lists={state.lists} />;
+  }
   const lists = allLists ? state.lists : state.lists.filter((l) => l.id === DEFAULT_LIST_ID);
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>

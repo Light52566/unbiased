@@ -5,7 +5,9 @@ import { createRoot } from 'react-dom/client';
 import { documentTitle } from '@/a11y/documentTitle';
 import { RegionPicker } from '@/components/RegionPicker';
 import { SaveButton } from '@/components/SaveButton';
-import '@/i18n';
+import { i18n } from '@/i18n';
+import { createList, toggleSaved } from '@/lists/model';
+import { loadLists, updateLists } from '@/lists/useLists';
 import { themes } from '@/theme/tokens';
 
 jest.mock('expo-localization', () => ({
@@ -53,6 +55,23 @@ describe('toggles on web carry aria-checked', () => {
   it('the save toggle on a feed card', async () => {
     const container = await renderDom(<SaveButton article={article} />);
     expect(toggles(container)).toEqual([{ role: 'checkbox', checked: 'false' }]);
+  });
+
+  it('the list picker a feed card opens when there are several lists', async () => {
+    await act(async () => {
+      await loadLists();
+      updateLists((s) => toggleSaved(createList(s, 'Seçimler', 'local-1'), 'local-1', article));
+    });
+    const container = await renderDom(<SaveButton article={article} />);
+    const opener = container.querySelector<HTMLElement>('[aria-haspopup="dialog"]');
+    expect(opener?.textContent).toBe(i18n.t('lists.inList', { name: 'Seçimler' }));
+    await act(async () => opener?.click());
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.getAttribute('aria-modal')).toBe('true');
+    expect(toggles(document.body)).toEqual([
+      { role: 'checkbox', checked: 'false' },
+      { role: 'checkbox', checked: 'true' },
+    ]);
   });
 
   it('the region radios, checked and unchecked', async () => {
