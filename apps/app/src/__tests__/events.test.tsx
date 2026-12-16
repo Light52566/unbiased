@@ -1,4 +1,5 @@
 import type { EventDetail, EventPage, FeedAxisScore, FeedItem, Source } from '@unbiased/shared';
+import { router } from 'expo-router';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { StyleSheet } from 'react-native';
 
@@ -350,14 +351,74 @@ describe('event compare screen', () => {
       StyleSheet.flatten(screen.getAllByTestId(`row-${b.id}`)[0]!.props.style).backgroundColor,
     ).toBeUndefined();
 
-    // Tapping a dot highlights its outlet's rows; tapping it again clears the highlight.
-    await fireEvent.press(screen.getAllByTestId(`dot-${b.id}`, hidden)[0]!);
+    // Lifting the finger clears it.
+    await fireEvent(screen.getAllByTestId(`row-${a.id}`)[0]!, 'pressOut');
+    expect(style(`dot-${a.id}`).opacity).toBe(0.85);
+
+    // Holding a dot highlights its outlet's rows, the same rule as a row.
+    const dotB = screen.getAllByTestId(`dot-${b.id}`, hidden)[0]!;
+    await fireEvent(dotB, 'pressIn');
     expect(
       StyleSheet.flatten(screen.getAllByTestId(`row-${b.id}`)[0]!.props.style).backgroundColor,
     ).toBe(themes.light.colors.surface);
     expect(style(`dot-${a.id}`).opacity).toBe(0.3);
-    await fireEvent.press(screen.getAllByTestId(`dot-${b.id}`, hidden)[0]!);
+    await fireEvent(dotB, 'pressOut');
     expect(style(`dot-${a.id}`).opacity).toBe(0.85);
+  });
+
+  it('keeps a hovered dot highlighted when it is clicked on web', async () => {
+    const [a, b] = [ARTICLES[0]!, ARTICLES[1]!];
+    mockApi({ detail: { ...DETAIL, articles: [a, b] } });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    const hidden = { includeHiddenElements: true };
+    const track = await screen.findByTestId('track-government_alignment', hidden);
+    await fireEvent(track, 'layout', { nativeEvent: { layout: { width: 300, height: 8 } } });
+    const opacity = (id: string) =>
+      StyleSheet.flatten(screen.getByTestId(id, hidden).props.style).opacity;
+    const dot = screen.getByTestId(`dot-${a.id}`, hidden);
+
+    await fireEvent(dot, 'hoverIn');
+    expect(opacity(`dot-${a.id}`)).toBe(1);
+    // A mouse click: press in, press out, press, all while the pointer stays on the dot.
+    await fireEvent(dot, 'pressIn');
+    await fireEvent(dot, 'pressOut');
+    await fireEvent.press(dot);
+    expect(opacity(`dot-${a.id}`)).toBe(1);
+    expect(opacity(`dot-${b.id}`)).toBe(0.3);
+    // Leaving the dot clears it.
+    await fireEvent(dot, 'hoverOut');
+    expect(opacity(`dot-${b.id}`)).toBe(0.85);
+  });
+
+  it('leaves no outlet highlighted after returning from a tapped row on touch', async () => {
+    const [a, b] = [ARTICLES[0]!, ARTICLES[1]!];
+    mockApi({ detail: { ...DETAIL, articles: [a, b] } });
+    await renderRouter(
+      { ...routes, 'story/[id]': () => null },
+      { initialUrl: `/event/${EVENT_ID}` },
+    );
+
+    const hidden = { includeHiddenElements: true };
+    const track = await screen.findByTestId('track-government_alignment', hidden);
+    await fireEvent(track, 'layout', { nativeEvent: { layout: { width: 300, height: 8 } } });
+    // A tap on touch: no hover and no focus, only press in, press out, press.
+    const row = screen.getByTestId(`row-${a.id}`);
+    await fireEvent(row, 'pressIn');
+    await fireEvent(row, 'pressOut');
+    await fireEvent.press(row);
+    expect(screen).toHavePathname(`/story/${a.id}`);
+    await act(() => router.back());
+
+    expect(screen).toHavePathname(`/event/${EVENT_ID}`);
+    for (const article of [a, b]) {
+      expect(
+        StyleSheet.flatten(screen.getByTestId(`dot-${article.id}`, hidden).props.style).opacity,
+      ).toBe(0.85);
+      expect(
+        StyleSheet.flatten(screen.getByTestId(`row-${article.id}`).props.style).backgroundColor,
+      ).toBeUndefined();
+    }
   });
 
   it('hides the badge when the blindspot is on an axis the reader turned off', async () => {
