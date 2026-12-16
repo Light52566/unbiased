@@ -77,6 +77,8 @@ export interface AuthSession {
   id: string;
   userId: string;
   expiresAt: Date;
+  /** When the reader signed in on this device. Refreshing a session does not move it. */
+  createdAt: Date;
 }
 
 /** Which sign-in methods are on, so the app shows only those (GET /auth/providers). */
@@ -192,7 +194,12 @@ export function createAuth(options: CreateAuthOptions) {
           emailVerified: user.emailVerified,
           image: user.image,
         },
-        session: { id: session.id, userId: session.userId, expiresAt: session.expiresAt },
+        session: {
+          id: session.id,
+          userId: session.userId,
+          expiresAt: session.expiresAt,
+          createdAt: session.createdAt,
+        },
       };
     },
   };

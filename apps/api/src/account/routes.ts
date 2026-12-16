@@ -9,10 +9,22 @@ export interface AccountRouteDeps {
 
 const AccountErrorSchema = z
   .object({
-    error: z.enum(['invalid_request', 'unauthorized', 'unavailable', 'not_found']),
+    error: z.enum([
+      'invalid_request',
+      'unauthorized',
+      'reauthentication_required',
+      'unavailable',
+      'not_found',
+    ]),
     message: z.string(),
   })
   .openapi('AccountError');
+
+/**
+ * DELETE /me needs a sign-in this recent (session creation time), so a device left signed in,
+ * or a stolen session cookie, cannot erase the account.
+ */
+export const RECENT_SIGN_IN_MAX_AGE_MS = 10 * 60 * 1000;
 
 const at = z.string().datetime({ offset: true });
 export const AccountExportSchema = z
@@ -97,19 +109,26 @@ const deleteRoute = createRoute({
   description:
     'Deletes the account, its sessions and sign-in methods, lists and their items, synced ' +
     'settings and pending sign-in links, at once and for good. The reader is signed out. ' +
-    'Send `{"confirm": true}`.',
+    'Send `{"confirm": true}`. The reader must have signed in within the last 10 minutes; ' +
+    'otherwise the answer is 403 `reauthentication_required` and they should sign in again. ' +
+    'Each erasure is logged with its time only, never the user id or email.',
   request: {
     body: { required: true, content: { 'application/json': { schema: DeleteAccountSchema } } },
   },
   responses: {
     204: { description: 'Erased' },
     400: json(AccountErrorSchema, 'Missing confirmation'),
+    403: json(AccountErrorSchema, 'The sign-in is too old: sign in again, then retry'),
     ...errors,
   },
 });
 
 const unavailable = { error: 'unavailable' as const, message: 'No database is configured' };
 const gone = { error: 'not_found' as const, message: 'The account no longer exists' };
+const stale = {
+  error: 'reauthentication_required' as const,
+  message: 'Sign in again to delete your account',
+};
 
 export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps) {
   app.use('/me', requireUser);
@@ -126,6 +145,9 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps) 
 
   app.openapi(deleteRoute, async (c) => {
     if (!deps.account) return c.json(unavailable, 503);
+    // A missing or unreadable sign-in time counts as stale (NaN fails the comparison).
+    const signedInAt = new Date(c.get('session')?.createdAt ?? 0).getTime();
+    if (!(Date.now() - signedInAt <= RECENT_SIGN_IN_MAX_AGE_MS)) return c.json(stale, 403);
     if (!(await deps.account.delete(c.get('user')!.id))) return c.json(gone, 404);
     return c.body(null, 204);
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import type { AccountExport, AccountStore } from '../src/account/store.js';
-import { AccountExportSchema } from '../src/account/routes.js';
+import { AccountExportSchema, RECENT_SIGN_IN_MAX_AGE_MS } from '../src/account/routes.js';
 import { as, bearerAuth } from './lists-fixtures.js';
 
 const exported = (id: string): AccountExport => ({
@@ -32,8 +32,8 @@ function fakeStore() {
   return { store, deleted };
 }
 
-const make = (account?: AccountStore) =>
-  createApp({ version: 't', checkDb: async () => 'ok', auth: bearerAuth(), account });
+const make = (account?: AccountStore, signedInAgoMs = 0) =>
+  createApp({ version: 't', checkDb: async () => 'ok', auth: bearerAuth(signedInAgoMs), account });
 const del = (app: ReturnType<typeof make>, body: unknown, user?: string) =>
   app.request('/me', {
     method: 'DELETE',
@@ -84,5 +84,31 @@ describe('DELETE /me', () => {
     expect(res.status).toBe(204);
     expect(deleted).toEqual(['ayse']);
     expect((await del(app, { confirm: true }, 'ayse')).status).toBe(404);
+  });
+
+  it('rejects a sign-in older than the recent-sign-in window', async () => {
+    const { store, deleted } = fakeStore();
+    const res = await del(
+      make(store, RECENT_SIGN_IN_MAX_AGE_MS + 60_000),
+      { confirm: true },
+      'ayse',
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: 'reauthentication_required',
+      message: expect.stringMatching(/sign in again/i),
+    });
+    expect(deleted).toEqual([]);
+  });
+
+  it('accepts a sign-in inside the window', async () => {
+    const { store, deleted } = fakeStore();
+    const res = await del(
+      make(store, RECENT_SIGN_IN_MAX_AGE_MS - 60_000),
+      { confirm: true },
+      'ayse',
+    );
+    expect(res.status).toBe(204);
+    expect(deleted).toEqual(['ayse']);
   });
 });

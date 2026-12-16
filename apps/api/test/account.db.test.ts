@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import { createApp } from '../src/app.js';
-import { AccountExportSchema } from '../src/account/routes.js';
+import { AccountExportSchema, RECENT_SIGN_IN_MAX_AGE_MS } from '../src/account/routes.js';
 import { createPgAccountStore } from '../src/account/store.js';
 import { connect, type Sql } from '../src/db.js';
 import { as, bearerAuth } from './lists-fixtures.js';
@@ -106,14 +106,42 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     expect(text).not.toContain(mehmet);
   });
 
+  const erasuresSince = (since: Date) =>
+    sql<Record<string, unknown>[]>`select * from account_erasures where erased_at >= ${since}`;
+
+  it('keeps the account and logs nothing when the sign-in is stale', async () => {
+    const since = new Date();
+    const staleApp = createApp({
+      version: 'test',
+      checkDb: async () => 'ok',
+      auth: bearerAuth(RECENT_SIGN_IN_MAX_AGE_MS + 60_000),
+      account: createPgAccountStore(sql),
+    });
+    const res = await staleApp.request('/me', {
+      method: 'DELETE',
+      headers: as(ayse),
+      body: JSON.stringify({ confirm: true }),
+    });
+    expect(res.status).toBe(403);
+    expect(await mentions(ayse)).not.toEqual([]);
+    expect(await erasuresSince(since)).toEqual([]);
+  });
+
   it('erases all personal data of the reader and nothing of anyone else', async () => {
     expect(await mentions(ayse)).not.toEqual([]);
+    const since = new Date(Date.now() - 1000);
     const res = await app.request('/me', {
       method: 'DELETE',
       headers: as(ayse),
       body: JSON.stringify({ confirm: true }),
     });
     expect(res.status).toBe(204);
+
+    // The erasure is logged with its time and nothing that names the reader.
+    const logged = await erasuresSince(since);
+    expect(logged).toHaveLength(1);
+    expect(Object.keys(logged[0]!).sort()).toEqual(['erased_at', 'id']);
+    expect(JSON.stringify(logged)).not.toContain(ayse);
 
     // No row anywhere still names the reader by id or email.
     expect(await mentions(ayse)).toEqual([]);
