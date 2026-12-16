@@ -2,7 +2,7 @@ import type { Axis, EventDetail } from '@unbiased/shared';
 import { localize } from '@unbiased/ui';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { layoutDots, placementsOn } from '@/events/compare';
@@ -66,6 +66,7 @@ export function EventAxisCompare({
   // What is on each dot or row right now, by element key. A trigger leaving one element
   // only clears the highlight when nothing is left on any element.
   const active = useRef(new Map<string, { sourceId: string; on: Set<Trigger> }>());
+  const remaining = () => [...active.current.values()].at(-1)?.sourceId ?? null;
   const set = (key: string, sourceId: string, trigger: Trigger, isOn: boolean) => {
     const entry = active.current.get(key) ?? { sourceId, on: new Set<Trigger>() };
     if (isOn) entry.on.add(trigger);
@@ -73,9 +74,34 @@ export function EventAxisCompare({
     if (entry.on.size > 0) active.current.set(key, entry);
     else active.current.delete(key);
     if (isOn) return onHighlight(sourceId);
-    const rest = [...active.current.values()].at(-1);
-    onHighlight(rest?.sourceId ?? null);
+    onHighlight(remaining());
   };
+  // A dot or row that unmounts while something is on it never gets its hoverOut or blur,
+  // so drop its triggers here. Runs after every render, against the elements now drawn.
+  const mounted = new Set([
+    ...slots.map((_, i) => `dot-${placed[i]!.articleId}`),
+    ...placed.map((p) => `row-${p.articleId}`),
+  ]);
+  useEffect(() => {
+    let dropped = false;
+    for (const key of [...active.current.keys()]) {
+      if (mounted.has(key)) continue;
+      active.current.delete(key);
+      dropped = true;
+    }
+    if (dropped) onHighlight(remaining());
+  });
+  // The same when the whole axis unmounts, e.g. the reader turns it off mid-hover.
+  const latest = useRef(onHighlight);
+  useEffect(() => {
+    latest.current = onHighlight;
+  });
+  useEffect(() => {
+    const map = active.current;
+    return () => {
+      if (map.size > 0) latest.current(null);
+    };
+  }, []);
   const highlightHandlers = (key: string, sourceId: string) => ({
     onHoverIn: () => set(key, sourceId, 'hover', true),
     onHoverOut: () => set(key, sourceId, 'hover', false),

@@ -1,5 +1,6 @@
 import type { EventDetail, EventPage, FeedAxisScore, FeedItem, Source } from '@unbiased/shared';
 import { router } from 'expo-router';
+import { render } from '@testing-library/react-native';
 import { act, fireEvent, renderRouter, screen, waitFor, within } from 'expo-router/testing-library';
 import { StyleSheet } from 'react-native';
 
@@ -9,6 +10,7 @@ import EventsScreen from '@/app/(tabs)/events';
 import RootLayout from '@/app/_layout';
 import EventScreen from '@/app/event/[id]';
 import { updateAxisPrefs } from '@/axes/useAxisPrefs';
+import { EventAxisCompare } from '@/components/EventCompare';
 import {
   blindspotsOn,
   eventCoverage,
@@ -389,6 +391,74 @@ describe('event compare screen', () => {
     // Leaving the dot clears it.
     await fireEvent(dot, 'hoverOut');
     expect(opacity(`dot-${b.id}`)).toBe(0.85);
+  });
+
+  it('clears the highlight when a hovered or focused axis is turned off mid-hover', async () => {
+    const both = (n: number, name: string, a: number, b: number) =>
+      makeArticle(n, {
+        source: { id: `00000000-0000-4000-9000-00000000000${n}`, name, url: 'https://x.test' },
+        language: 'tr',
+        country: 'TR',
+        scores: [score('economic', a), score('social', null), score('government_alignment', b)],
+      });
+    const [a, b] = [both(1, 'Hürriyet Örnek', 0.4, 0.7), both(2, 'Sözcü Örnek', -0.2, -0.5)];
+    mockApi({ detail: { ...DETAIL, articles: [a, b] } });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    const hidden = { includeHiddenElements: true };
+    for (const axis of ['economic', 'government_alignment']) {
+      const track = await screen.findByTestId(`track-${axis}`, hidden);
+      await fireEvent(track, 'layout', { nativeEvent: { layout: { width: 300, height: 8 } } });
+    }
+    const opacity = (id: string) =>
+      StyleSheet.flatten(screen.getAllByTestId(id, hidden)[0]!.props.style).opacity;
+    const gov = within(screen.getByTestId('compare-government_alignment'));
+    // Pointer on a dot and keyboard focus on a row, both on the axis about to go.
+    await fireEvent(gov.getByTestId(`dot-${a.id}`, hidden), 'hoverIn');
+    await fireEvent(gov.getByTestId(`row-${a.id}`), 'focus');
+    expect(opacity(`dot-${b.id}`)).toBe(0.3);
+
+    // The axis unmounts without hoverOut or blur ever firing.
+    await act(() => updateAxisPrefs(() => ({ hidden: ['government_alignment'] })));
+    expect(screen.queryByTestId('compare-government_alignment')).toBeNull();
+    for (const article of [a, b]) {
+      expect(opacity(`dot-${article.id}`)).toBe(0.85);
+      expect(
+        StyleSheet.flatten(screen.getByTestId(`row-${article.id}`).props.style).backgroundColor,
+      ).toBeUndefined();
+    }
+  });
+
+  it('drops the triggers of a dot or row that unmounts while its axis stays', async () => {
+    const axis = DEMO_AXES.find((x) => x.id === 'government_alignment')!;
+    const [a, b] = [ARTICLES[0]!, ARTICLES[1]!];
+    const onHighlight = jest.fn();
+    const ui = (articles: FeedItem[]) => (
+      <EventAxisCompare
+        axis={axis}
+        event={{ articles, spread: DETAIL.spread }}
+        colorOf={() => '#000'}
+        highlighted={null}
+        onHighlight={onHighlight}
+      />
+    );
+    const view = await render(ui([a, b]));
+    const hidden = { includeHiddenElements: true };
+    await fireEvent(screen.getByTestId(`track-${axis.id}`, hidden), 'layout', {
+      nativeEvent: { layout: { width: 300, height: 8 } },
+    });
+    // Pressed dot and focused row on outlet a, hovered row on outlet b.
+    await fireEvent(screen.getByTestId(`dot-${a.id}`, hidden), 'pressIn');
+    await fireEvent(screen.getByTestId(`row-${a.id}`), 'focus');
+    await fireEvent(screen.getByTestId(`row-${b.id}`), 'hoverIn');
+    expect(onHighlight).toHaveBeenLastCalledWith(b.source.id);
+
+    // b's row and dot go: a still holds the highlight.
+    await act(() => view.rerender(ui([a])));
+    expect(onHighlight).toHaveBeenLastCalledWith(a.source.id);
+    // a's go too: nothing is left on any element.
+    await act(() => view.rerender(ui([])));
+    expect(onHighlight).toHaveBeenLastCalledWith(null);
   });
 
   it('leaves no outlet highlighted after returning from a tapped row on touch', async () => {
