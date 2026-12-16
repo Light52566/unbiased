@@ -6,6 +6,7 @@ import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AccountSettings } from '@/components/AccountSettings';
 import { AxisSettings } from '@/components/AxisSettings';
 import { RegionPicker } from '@/components/RegionPicker';
+import { UsageCountSetting } from '@/components/UsageCountSetting';
 import { resources, setLocale, supportedLocales, type Locale } from '@/i18n';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
@@ -93,6 +94,7 @@ export default function SettingsScreen() {
       </Link>
       <AxisSettings />
       <AccountSettings />
+      <UsageCountSetting />
     </ScrollView>
   );
 }

@@ -263,7 +263,81 @@
     "finishing": "Finishing sign-in",
     "callbackError": "That sign-in link didn't work. It may have expired or been used already.",
     "backToSignIn": "Back to sign-in",
-    "continue": "Continue"
+    "continue": "Continue",
+    "export": "Download my data",
+    "exporting": "Preparing your data",
+    "exportHint": "A JSON file with your account, sign-in methods, signed-in devices, lists and settings.",
+    "exported": "Your data was saved.",
+    "exportError": "Couldn't download your data. Try again.",
+    "delete": "Delete my account",
+    "deleteConfirm": "Delete your account for good? Your lists, bookmarks, notes and synced settings are erased and every device is signed out. This can't be undone. Download your data first if you want a copy.",
+    "deleteForGood": "Yes, delete my account",
+    "deleting": "Deleting",
+    "cancel": "Cancel",
+    "deleteError": "Couldn't delete your account. Try again.",
+    "deleted": "Your account was deleted and you were signed out."
+  },
+  "privacy": {
+    "link": "Privacy policy",
+    "title": "Privacy policy",
+    "kvkkLink": "KVKK information notice (Türkiye)",
+    "kvkkTitle": "KVKK information notice",
+    "draft": "Draft pending legal review. Text in [brackets] is still to be filled in.",
+    "updated": "Last updated: [date]",
+    "countDevice": "Count this device in usage figures",
+    "countDeviceHint": "Sends a random id, not linked to you or your account, so we can count how many devices use Unbiased each day. Turning this off erases the id.",
+    "policy": [
+      {
+        "title": "Who is responsible",
+        "body": "The data controller is [name and address of the data controller]. Contact us about your data at [privacy contact email]."
+      },
+      {
+        "title": "What we store and why",
+        "body": "Reading needs no account, and we store nothing that identifies you while you read.\n\nIf you make an account: your email address and name, how you sign in (email link, Apple or Google), your lists with their bookmarks and notes, and your synced settings (sources, bias axes, saved feeds). We keep these to provide the account you asked for (GDPR art. 6(1)(b)).\n\nFor each signed-in device: the session's IP address and browser or app user agent, to keep you signed in and to protect accounts from abuse (art. 6(1)(f), legitimate interest).\n\nUsage count: the app makes a random id on first launch and sends it with feed requests. We store only its SHA-256 hash and the day, never with your account, IP or device details, to count active devices (art. 6(1)(f)). You can turn this off in Settings.\n\nPasted snippets: text you paste into Score is stored with its detected language when you score it [purpose to confirm]. It is not linked to you or your account, so don't paste personal data."
+      },
+      {
+        "title": "How long we keep it",
+        "body": "Account data: until you delete your account. Sessions: until they expire or you sign out. Sign-in links: until used or expired. Usage counts: [retention period]. Pasted snippets: [retention period]. Database backups are kept for 14 days, so deleted data is gone from them within 14 days."
+      },
+      {
+        "title": "Who processes it for us",
+        "body": "Anthropic and Google score article text and pasted snippets with their language models; they receive the text, not your account. Our email provider sends sign-in links to your address. Apple and Google sign you in when you choose them. If error tracking is on, Sentry receives technical error reports from our servers, which can include the request's IP address. Some of these companies are outside the EU and Türkiye; transfers rely on standard contractual clauses [to confirm per processor]."
+      },
+      {
+        "title": "Your rights",
+        "body": "You can access, correct, delete and take a copy of your data, object to or restrict its use, and withdraw consent at any time. Download my data and Delete my account in Settings do the first and the most common ones at once. For anything else write to [privacy contact email]; we answer within 30 days. You can also complain to your data protection authority, in Türkiye the Personal Data Protection Authority (KVKK)."
+      },
+      {
+        "title": "Children",
+        "body": "Unbiased is not aimed at children under 16, and we don't knowingly create accounts for them."
+      },
+      {
+        "title": "Changes",
+        "body": "We will say in the app when this policy changes in a way that matters."
+      }
+    ],
+    "kvkk": [
+      {
+        "title": "Data controller",
+        "body": "Under Law No. 6698 on the Protection of Personal Data (KVKK), the data controller is [name and address of the data controller]."
+      },
+      {
+        "title": "Personal data processed and purposes",
+        "body": "Identity and contact data (name, email address), customer transaction data (lists, bookmarks, notes, settings), and transaction security data (session IP address and user agent, sign-in method) are processed to create and run your account, keep you signed in and secure the service."
+      },
+      {
+        "title": "Legal grounds and method of collection",
+        "body": "The data is collected electronically through the app and website when you create and use an account, based on art. 5(2)(c) (necessary for the performance of a contract) and art. 5(2)(f) (legitimate interest) of the KVKK."
+      },
+      {
+        "title": "Transfers",
+        "body": "Personal data is transferred abroad to our service providers (email provider, Apple or Google sign-in, and Sentry if error tracking is on) under art. 9 of the KVKK, on the basis of standard contracts notified to the Authority [to confirm]. Article text and pasted snippets sent to Anthropic and Google for scoring are not linked to your account."
+      },
+      {
+        "title": "Your rights under art. 11",
+        "body": "You may ask whether your data is processed and request information about it; learn the purpose and whether it is used accordingly; know the third parties it is transferred to in Türkiye or abroad; ask for correction, deletion or destruction and for these to be notified to third parties; object to an outcome against you arising from automated analysis; and claim compensation for damage from unlawful processing. Send requests to [privacy contact email]; they are answered within 30 days. Download my data and Delete my account in Settings work at once."
+      }
+    ]
   },
   "axes": {
     "title": "Bias axes",
