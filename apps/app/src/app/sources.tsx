@@ -28,6 +28,7 @@ import { countryName } from '@/sources/region';
 import { useAddSource, useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
 import { switchColors } from '@/theme/switchColors';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 function addErrorKey(error: unknown) {
@@ -220,7 +221,7 @@ export default function SourcesScreen() {
     <SectionList
       testID="sources-list"
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: spacing.lg }}
+      contentContainerStyle={[layout.page, { padding: spacing.lg }]}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       sections={groupByCountry(listed)}

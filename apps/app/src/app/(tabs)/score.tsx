@@ -17,6 +17,7 @@ import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { api } from '@/api/client';
 import { useAxes } from '@/axes/useAxisPrefs';
 import { highlightSegments } from '@/score/highlight';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 /** Paste a snippet, score it on every axis and see the quotes behind the scores. */
@@ -60,7 +61,7 @@ export default function ScoreScreen() {
   return (
     <ScrollView
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
+      contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.md }]}
       keyboardShouldPersistTaps="handled"
     >
       <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.xl }}>

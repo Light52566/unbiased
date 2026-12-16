@@ -10,6 +10,7 @@ import { eventScope } from '@/events/compare';
 import { useEvents } from '@/feed/useEvents';
 import { feedFilterFor, pickerSources } from '@/sources/prefs';
 import { useDefaultSources } from '@/sources/useSources';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 /** Recent events for the reader's countries and languages; each opens the compare screen. */
@@ -102,7 +103,7 @@ export default function EventsScreen() {
       testID="events-list"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[
-        styles.page,
+        layout.page,
         { padding: spacing.md, gap: spacing.md },
         items.length === 0 && styles.fill,
       ]}
@@ -130,8 +131,6 @@ export default function EventsScreen() {
 }
 
 const styles = StyleSheet.create({
-  // Readable line length on wide web windows; phones fill the width.
-  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   fill: { flexGrow: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   outline: { borderWidth: 1, paddingVertical: 8 },

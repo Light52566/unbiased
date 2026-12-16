@@ -22,6 +22,7 @@ import { toSavedArticle } from '@/lists/model';
 import { feedFilterFor, pickerSources, setRegion } from '@/sources/prefs';
 import { useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 export default function FeedScreen() {
@@ -203,6 +204,7 @@ export default function FeedScreen() {
       testID="feed-list"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[
+        layout.page,
         { padding: spacing.md, gap: spacing.md },
         articles.length === 0 && styles.fill,
       ]}

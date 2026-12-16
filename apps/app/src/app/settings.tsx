@@ -7,6 +7,7 @@ import { AccountSettings } from '@/components/AccountSettings';
 import { AxisSettings } from '@/components/AxisSettings';
 import { RegionPicker } from '@/components/RegionPicker';
 import { resources, setLocale, supportedLocales, type Locale } from '@/i18n';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 export default function SettingsScreen() {
@@ -21,7 +22,7 @@ export default function SettingsScreen() {
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ padding: spacing.lg }}
+      contentContainerStyle={[layout.page, { padding: spacing.lg }]}
     >
       <Text
         accessibilityRole="header"

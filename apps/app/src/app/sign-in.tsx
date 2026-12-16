@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { authCallbackUrl, authClient } from '@/auth/client';
 import { hasAnyMethod, useAuthMethods } from '@/auth/methods';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 /** Loose check; the server sends the link only if the address is real. */
@@ -65,7 +66,7 @@ export default function SignInScreen() {
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.sm }}
+      contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.sm }]}
     >
       {children}
     </ScrollView>

@@ -16,6 +16,7 @@ import {
   setSavedFeedAxisBalance,
 } from '@/savedFeeds/feeds';
 import { updateSavedFeeds, useSavedFeeds } from '@/savedFeeds/useSavedFeeds';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 /** The reader's lists of saved stories, then their saved feeds (open, rename, delete). */
@@ -130,7 +131,7 @@ export default function SavedScreen() {
     <FlatList
       testID="saved-feeds"
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: spacing.md, gap: spacing.md }}
+      contentContainerStyle={[layout.page, { padding: spacing.md, gap: spacing.md }]}
       data={feeds}
       keyExtractor={(feed) => feed.id}
       renderItem={renderItem}
