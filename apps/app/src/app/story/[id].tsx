@@ -13,6 +13,7 @@ import { toSavedArticle } from '@/lists/model';
 import { genericMetadata, loadStoryMetadata, storyMetadataCache } from '@/story/metadata';
 import { firstParam, isStoryId } from '@/story/params';
 import { isNotFound, useArticle } from '@/story/useArticle';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 /**
@@ -107,7 +108,7 @@ export default function StoryScreen() {
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
+      contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.md }]}
     >
       {header}
       <Text

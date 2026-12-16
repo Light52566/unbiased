@@ -14,6 +14,7 @@ import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-nati
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AdminError, adminApi, readAdminToken, writeAdminToken } from '@/admin/api';
 import { BarChart } from '@/admin/BarChart';
+import { layout } from '@/theme/layout';
 import { switchColors } from '@/theme/switchColors';
 import { useTheme } from '@/theme/useTheme';
 
@@ -52,29 +53,33 @@ function SignIn({ onSignIn, error }: { onSignIn: (token: string) => void; error?
   const { colors, spacing, fontSize, radius } = useTheme();
   const [value, setValue] = useState('');
   return (
-    <View style={{ flex: 1, padding: spacing.lg, backgroundColor: colors.background }}>
-      <Text style={{ color: colors.text, fontSize: fontSize.md, marginBottom: spacing.sm }}>
-        {t('admin.tokenIntro')}
-      </Text>
-      <TextInput
-        accessibilityLabel={t('admin.tokenLabel')}
-        value={value}
-        onChangeText={setValue}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        onSubmitEditing={() => value.trim() && onSignIn(value.trim())}
-        style={{
-          color: colors.text,
-          borderWidth: 1,
-          borderColor: colors.border,
-          borderRadius: radius.md,
-          padding: spacing.md,
-          marginBottom: spacing.sm,
-        }}
-      />
-      {error ? <Text style={{ color: colors.text, marginBottom: spacing.sm }}>{error}</Text> : null}
-      <Button label={t('admin.signIn')} onPress={() => value.trim() && onSignIn(value.trim())} />
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View testID="admin-sign-in" style={[layout.page, { padding: spacing.lg }]}>
+        <Text style={{ color: colors.text, fontSize: fontSize.md, marginBottom: spacing.sm }}>
+          {t('admin.tokenIntro')}
+        </Text>
+        <TextInput
+          accessibilityLabel={t('admin.tokenLabel')}
+          value={value}
+          onChangeText={setValue}
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+          onSubmitEditing={() => value.trim() && onSignIn(value.trim())}
+          style={{
+            color: colors.text,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: radius.md,
+            padding: spacing.md,
+            marginBottom: spacing.sm,
+          }}
+        />
+        {error ? (
+          <Text style={{ color: colors.text, marginBottom: spacing.sm }}>{error}</Text>
+        ) : null}
+        <Button label={t('admin.signIn')} onPress={() => value.trim() && onSignIn(value.trim())} />
+      </View>
     </View>
   );
 }
@@ -107,7 +112,7 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}
+      contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.lg }]}
     >
       <View
         accessibilityRole="radiogroup"

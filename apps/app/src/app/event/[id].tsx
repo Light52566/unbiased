@@ -11,6 +11,7 @@ import { blindspotsOn, eventCoverage } from '@/events/compare';
 import { useEvent } from '@/events/useEvent';
 import { firstParam, isStoryId } from '@/story/params';
 import { isNotFound } from '@/story/useArticle';
+import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
 /**
@@ -120,7 +121,7 @@ export default function EventScreen() {
     <ScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={[styles.page, { padding: spacing.lg, gap: spacing.lg }]}
+      contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.lg }]}
       scrollEventThrottle={200}
       onScroll={({ nativeEvent: { layoutMeasurement, contentOffset, contentSize } }) => {
         // Near the end of the screen, fetch the next page of articles.
@@ -192,7 +193,6 @@ export default function EventScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   outline: { borderWidth: 1, paddingVertical: 8 },
   banner: { borderWidth: 1, gap: 4 },
