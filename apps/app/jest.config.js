@@ -24,6 +24,7 @@ module.exports = {
       ...shared,
       displayName: 'web',
       preset: 'jest-expo/web',
+      setupFilesAfterEnv: [...shared.setupFilesAfterEnv, '<rootDir>/src/test-utils/setup.web.ts'],
       testMatch: ['**/__tests__/**/*.web.test.ts?(x)'],
     },
   ],
