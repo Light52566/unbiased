@@ -31,21 +31,13 @@ import {
   type FilterChip,
 } from '@/feed/urlFilter';
 import { FILTER_EVENTS_PAGE_SIZE, useEvents } from '@/feed/useEvents';
-import { countryName } from '@/sources/region';
+import { countryName, languageName } from '@/i18n/names';
 import { useTheme } from '@/theme/useTheme';
 
 const DAY = 24 * 60 * 60 * 1000;
 const DATE_PRESETS = [1, 7, 30];
 /** Inner bounds offered on each axis; the poles (-1, +1) are the open ends. */
 const AXIS_STEPS = [-0.6, -0.3, 0, 0.3, 0.6];
-
-function languageName(code: string, locale: string) {
-  try {
-    return new Intl.DisplayNames([locale], { type: 'language' }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 const unique = (values: string[]) => [...new Set(values)].sort();
 

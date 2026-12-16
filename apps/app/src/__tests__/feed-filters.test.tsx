@@ -241,6 +241,36 @@ describe('feed filters on screen', () => {
 
   const url = '/?countries=TR&languages=tr&from=2026-12-01T12%3A00%3A00Z&axis.economic=-1%2C-0.33';
 
+  it('names countries and languages without Intl.DisplayNames, as on Hermes (#727)', async () => {
+    const displayNames = Intl.DisplayNames;
+    // Hermes on iOS and Android ships no Intl.DisplayNames.
+    delete (Intl as { DisplayNames?: unknown }).DisplayNames;
+    try {
+      mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+      const feedFetch = global.fetch;
+      global.fetch = (async (url: string) =>
+        new URL(url, 'http://test.invalid').pathname.endsWith('/sources')
+          ? ({ ok: true, status: 200, json: async () => ({ sources: DEMO_SOURCES }) } as Response)
+          : feedFetch(url)) as typeof fetch;
+      view = await renderRouter(routes, { initialUrl: '/' });
+      await screen.findByText('Story 1');
+      await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+
+      // DEMO_SOURCES include a Belgian (BE) outlet and Turkish-language (tr) ones.
+      expect((await screen.findAllByText('Belçika')).length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Türkçe').length).toBeGreaterThan(0);
+      expect(screen.queryByText('BE')).toBeNull();
+
+      await act(async () => void (await setLocale('en')));
+      expect(screen.getAllByText('Belgium').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Turkish').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Belçika')).toBeNull();
+    } finally {
+      (Intl as { DisplayNames?: unknown }).DisplayNames = displayNames;
+      await act(async () => void (await setLocale('tr')));
+    }
+  });
+
   it('reads the filter from the URL, shows Turkish chips and removes them one by one', async () => {
     const fetchMock = mockFeedPages({
       items: [makeArticle(1, { title: 'Meclis bütçeyi kabul etti', language: 'tr' })],
