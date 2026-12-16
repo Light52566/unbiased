@@ -7,7 +7,8 @@ import { useTheme } from '@/theme/useTheme';
 interface Props {
   points: StatsPoint[];
   value: (point: StatsPoint) => number;
-  format: (value: number) => string;
+  /** Text for a bar's value; gets the bucket too, for charts that show more than the value. */
+  format: (value: number, point: StatsPoint) => string;
   /** Accessible name of the chart, e.g. "Cost per day". */
   label: string;
   height?: number;
@@ -44,7 +45,7 @@ export function BarChart({ points, value, format, label, height = 120 }: Props) 
             <Pressable
               key={p.start}
               accessibilityRole="button"
-              accessibilityLabel={`${p.start}: ${format(v)}`}
+              accessibilityLabel={`${p.start}: ${format(v, p)}`}
               onPress={() => setPicked(i)}
               onHoverIn={() => setPicked(i)}
               style={{ flex: 1, height: '100%', justifyContent: 'flex-end' }}
@@ -64,7 +65,8 @@ export function BarChart({ points, value, format, label, height = 120 }: Props) 
       </View>
       {point ? (
         <Text style={{ color: colors.textMuted, fontSize: fontSize.sm, marginTop: spacing.xs }}>
-          {point.start}: <Text style={{ color: colors.text }}>{format(values[shown] ?? 0)}</Text>
+          {point.start}:{' '}
+          <Text style={{ color: colors.text }}>{format(values[shown] ?? 0, point)}</Text>
         </Text>
       ) : null}
     </View>

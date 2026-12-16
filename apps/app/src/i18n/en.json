@@ -530,6 +530,15 @@
       "articles": "Articles scored per {{bucket}}",
       "users": "Active users per {{bucket}}"
     },
+    "fetch": {
+      "title": "Feed fetch success per {{bucket}}",
+      "percent": "{{value}}%",
+      "detail": "Success rate {{rate}} · {{ok}} ok, {{failed}} failed, {{skipped}} skipped (robots.txt)",
+      "none": "no fetches",
+      "failingTitle": "Sources with the most failed fetches",
+      "noFailures": "No failed fetches in this period.",
+      "failingRow": "{{name}} ({{country}}): {{failed}} of {{fetches}} failed, last status {{status}}"
+    },
     "models": "Usage by model",
     "modelRow": "{{model}}: {{calls}} calls, {{input}} in, {{output}} out, {{cost}}",
     "modelCosts": {

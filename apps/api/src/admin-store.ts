@@ -1,4 +1,12 @@
-import type { AdminSource, LlmControlUpdate, ModelCosts, StatsPeriod } from '@unbiased/shared';
+import {
+  FETCH_OUTCOME_GROUPS,
+  MAX_FAILING_SOURCES,
+  type AdminSource,
+  type FailingSource,
+  type LlmControlUpdate,
+  type ModelCosts,
+  type StatsPeriod,
+} from '@unbiased/shared';
 
 import type { Sql } from './db.js';
 
@@ -26,6 +34,9 @@ export interface BucketRow {
   outputTokens: number;
   articlesScored: number;
   activeUsers: number;
+  fetchesOk: number;
+  fetchesFailed: number;
+  fetchesSkipped: number;
 }
 
 export interface ModelRow {
@@ -47,6 +58,8 @@ export interface StatsSnapshot {
   modelCosts: ModelCosts[];
   /** Only buckets with data, oldest first. */
   buckets: BucketRow[];
+  /** Sources with the most failed fetches in the window, most first. */
+  failingSources: FailingSource[];
 }
 
 export interface StatsQuery {
@@ -80,6 +93,8 @@ export function periodStart(period: StatsPeriod, today: string): string | null {
 const num = (value: unknown) => (value == null ? 0 : Number(value));
 
 const LLM_SCORERS = ['llm-rubric@%', 'gemini-rubric@%'];
+const FETCH_OK: string[] = [...FETCH_OUTCOME_GROUPS.ok];
+const FETCH_SKIPPED: string[] = [...FETCH_OUTCOME_GROUPS.skipped];
 
 export function createPgAdminStore(sql: Sql): AdminStore {
   async function readControl(): Promise<LlmControlRow> {
@@ -116,6 +131,8 @@ export function createPgAdminStore(sql: Sql): AdminStore {
         tokenBuckets,
         scoredBuckets,
         userBuckets,
+        fetchBuckets,
+        failing,
       ] = await Promise.all([
         readControl(),
         sql`select coalesce(sum(usd), 0) as usd from llm_spend where ${since}`,
@@ -155,6 +172,30 @@ export function createPgAdminStore(sql: Sql): AdminStore {
         sql`
           select date_trunc(${unit}, day)::date::text as start, count(distinct client_hash) as n
           from client_activity where ${since} group by 1`,
+        sql`
+          select date_trunc(${unit}, day)::date::text as start,
+            sum(count) filter (where status = any(${FETCH_OK})) as ok,
+            sum(count) filter (where status = any(${FETCH_SKIPPED})) as skipped,
+            sum(count) filter (
+              where not (status = any(${FETCH_OK}) or status = any(${FETCH_SKIPPED}))
+            ) as failed
+          from fetch_outcomes where ${since} group by 1`,
+        sql`
+          select s.id, s.name, s.country, o.failed, o.fetches,
+            f.last_status, f.last_error
+          from (
+            select source_id,
+              sum(count) filter (
+                where not (status = any(${FETCH_OK}) or status = any(${FETCH_SKIPPED}))
+              ) as failed,
+              sum(count) as fetches
+            from fetch_outcomes where ${since} group by source_id
+          ) o
+          join sources s on s.id = o.source_id
+          left join source_fetch_state f on f.source_id = o.source_id
+          where o.failed > 0
+          order by o.failed desc, o.failed::float / o.fetches desc, s.name, s.id
+          limit ${MAX_FAILING_SOURCES}`,
       ]);
 
       const buckets = new Map<string, BucketRow>();
@@ -168,6 +209,9 @@ export function createPgAdminStore(sql: Sql): AdminStore {
             outputTokens: 0,
             articlesScored: 0,
             activeUsers: 0,
+            fetchesOk: 0,
+            fetchesFailed: 0,
+            fetchesSkipped: 0,
           };
           buckets.set(start, row);
         }
@@ -180,6 +224,12 @@ export function createPgAdminStore(sql: Sql): AdminStore {
       }
       for (const r of scoredBuckets) at(r.start).articlesScored = num(r.n);
       for (const r of userBuckets) at(r.start).activeUsers = num(r.n);
+      for (const r of fetchBuckets) {
+        const row = at(r.start);
+        row.fetchesOk = num(r.ok);
+        row.fetchesFailed = num(r.failed);
+        row.fetchesSkipped = num(r.skipped);
+      }
 
       const modelRows = models.map((r) => ({
         model: String(r.model),
@@ -214,6 +264,15 @@ export function createPgAdminStore(sql: Sql): AdminStore {
           },
         })),
         buckets: [...buckets.values()].sort((a, b) => a.start.localeCompare(b.start)),
+        failingSources: failing.map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          country: String(r.country),
+          failed: num(r.failed),
+          fetches: num(r.fetches),
+          lastStatus: r.last_status == null ? null : String(r.last_status),
+          lastError: r.last_error == null ? null : String(r.last_error),
+        })),
       };
     },
 

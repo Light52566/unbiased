@@ -66,7 +66,21 @@ function stats(enabled = true, budget: number | null = 1): AdminStats {
       outputTokens: 2,
       articlesScored: 5,
       activeUsers: 3,
+      fetchesOk: [0, 45][i]!,
+      fetchesFailed: [0, 5][i]!,
+      fetchesSkipped: [0, 2][i]!,
     })),
+    failingSources: [
+      {
+        id: '6f1c2a0e-1b7d-4c3a-9a51-2f0c8d6e7b11',
+        name: 'Örnek Haber',
+        country: 'TR',
+        failed: 5,
+        fetches: 20,
+        lastStatus: 'timeout',
+        lastError: 'read timed out',
+      },
+    ],
   };
 }
 
@@ -158,6 +172,26 @@ describe('Admin dashboard', () => {
     const weight = (text: string) => screen.getByText(text).props.style.fontWeight;
     expect(weight('$3.2500')).toBe('700');
     expect(weight('$61.20')).toBe('400');
+  });
+
+  it('shows the fetch success rate per day and the sources that fail most', async () => {
+    writeAdminToken(TOKEN);
+    mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText('37');
+
+    const title = en.fetch.title.replace('{{bucket}}', 'day');
+    expect(screen.getByText(title)).toBeTruthy();
+    // 45 ok of 50 that were not skipped, over the whole window.
+    const summary = 'Success rate 90% · 45 ok, 5 failed, 2 skipped (robots.txt)';
+    expect(screen.getAllByText(summary).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText(`2026-12-11: ${summary}`)).toBeTruthy();
+    const empty = 'Success rate no fetches · 0 ok, 0 failed, 0 skipped (robots.txt)';
+    expect(screen.getByLabelText(`2026-12-10: ${empty}`)).toBeTruthy();
+    expect(
+      screen.getByText(/Örnek Haber \(TR\): 5 of 20 failed, last status timeout/),
+    ).toBeTruthy();
+    expect(screen.getByText(/read timed out/)).toBeTruthy();
   });
 
   it('saves a new daily budget', async () => {

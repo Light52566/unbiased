@@ -40,8 +40,12 @@ function fakeStore(snapshot: Partial<StatsSnapshot> = {}) {
             outputTokens: 2,
             articlesScored: 5,
             activeUsers: 3,
+            fetchesOk: 40,
+            fetchesFailed: 6,
+            fetchesSkipped: 2,
           },
         ],
+        failingSources: [],
         ...snapshot,
       };
     },
@@ -149,13 +153,39 @@ describe('admin routes', () => {
 
   it('bucket year and all-time stats by month', async () => {
     const month = { start: '2026-12-01', costUsd: 1, inputTokens: 10, outputTokens: 2 };
-    const store = fakeStore({ buckets: [{ ...month, articlesScored: 5, activeUsers: 3 }] });
+    const fetches = { fetchesOk: 0, fetchesFailed: 0, fetchesSkipped: 0 };
+    const store = fakeStore({
+      buckets: [{ ...month, ...fetches, articlesScored: 5, activeUsers: 3 }],
+    });
     const res = await appWith(store).request('/admin/stats?period=all', { headers: auth });
     const body = AdminStatsSchema.parse(await res.json());
     expect(body.bucket).toBe('month');
     expect(body.from).toBeNull();
     expect(body.series.map((p) => p.start)).toEqual(['2026-12-01']);
     expect(body.series[0]?.activeUsers).toBe(3);
+  });
+
+  it('serve fetch counts per bucket, with zeros on days without fetches, and failing sources', async () => {
+    const failing = {
+      id: '6f1c2a0e-1b7d-4c3a-9a51-2f0c8d6e7b11',
+      name: 'Örnek Haber',
+      country: 'TR',
+      failed: 6,
+      fetches: 48,
+      lastStatus: 'timeout',
+      lastError: 'read timed out',
+    };
+    const store = fakeStore({ failingSources: [failing] });
+    const res = await appWith(store).request('/admin/stats?period=week', { headers: auth });
+    const body = AdminStatsSchema.parse(await res.json());
+    expect(body.series[4]).toMatchObject({
+      start: '2026-12-09',
+      fetchesOk: 40,
+      fetchesFailed: 6,
+      fetchesSkipped: 2,
+    });
+    expect(body.series[0]).toMatchObject({ fetchesOk: 0, fetchesFailed: 0, fetchesSkipped: 0 });
+    expect(body.failingSources).toEqual([failing]);
   });
 
   it('reject an unknown period', async () => {
