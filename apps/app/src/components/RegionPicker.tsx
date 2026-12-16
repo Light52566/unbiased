@@ -1,3 +1,4 @@
+import { toggleA11y } from '@unbiased/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, TextInput, View } from 'react-native';
@@ -29,9 +30,7 @@ export function RegionPicker() {
   const option = (label: string, checked: boolean, onPress: () => void) => (
     <Pressable
       key={label}
-      accessibilityRole="radio"
-      accessibilityState={{ checked }}
-      aria-checked={checked}
+      {...toggleA11y('radio', checked)}
       accessibilityLabel={label}
       onPress={onPress}
       style={{

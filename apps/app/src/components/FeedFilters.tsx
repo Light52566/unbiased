@@ -6,7 +6,7 @@ import {
   type Filter,
   type Source,
 } from '@unbiased/shared';
-import { localize } from '@unbiased/ui';
+import { localize, toggleA11y } from '@unbiased/ui';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -138,11 +138,12 @@ export function FeedFilters({
   ) => (
     <Pressable
       key={key}
-      accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
-      accessibilityState={
-        checked === undefined ? (disabled ? { disabled } : undefined) : { checked, disabled }
-      }
-      aria-checked={checked}
+      {...(checked === undefined
+        ? {
+            accessibilityRole: 'button' as const,
+            accessibilityState: disabled ? { disabled } : undefined,
+          }
+        : toggleA11y('checkbox', checked, { disabled }))}
       accessibilityLabel={a11y}
       onPress={onPress}
       disabled={disabled}

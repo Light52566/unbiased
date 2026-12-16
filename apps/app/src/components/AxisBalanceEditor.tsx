@@ -1,5 +1,5 @@
 import type { AxisBalance, AxisId } from '@unbiased/shared';
-import { localize } from '@unbiased/ui';
+import { localize, toggleA11y } from '@unbiased/ui';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -33,9 +33,7 @@ export function AxisBalanceEditor({ value, onChange }: Props) {
   const pill = (label: string, a11y: string, checked: boolean, onPress: () => void) => (
     <Pressable
       key={a11y}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
-      aria-checked={checked}
+      {...toggleA11y('checkbox', checked)}
       accessibilityLabel={a11y}
       onPress={onPress}
       style={[

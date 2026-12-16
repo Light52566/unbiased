@@ -1,3 +1,4 @@
+import { toggleA11y } from '@unbiased/ui';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -158,10 +159,8 @@ export function SourceLists({ prefs, enabled, onChange }: Props) {
       <View key={list.id} style={[styles.row, { gap: spacing.sm }]}>
         <Pressable
           ref={selected ? refFor('active') : undefined}
-          accessibilityRole="radio"
+          {...toggleA11y('radio', selected, { disabled: !enabled })}
           accessibilityLabel={name}
-          accessibilityState={{ checked: selected, disabled: !enabled }}
-          aria-checked={selected}
           disabled={!enabled}
           onPress={() => {
             setConfirming(undefined);

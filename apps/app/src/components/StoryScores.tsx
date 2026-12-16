@@ -1,5 +1,5 @@
 import type { ArticleAxisScore, Axis, RelativeScore } from '@unbiased/shared';
-import { BiasMeter, localize } from '@unbiased/ui';
+import { BiasMeter, localize, toggleA11y } from '@unbiased/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -87,9 +87,7 @@ function Meters({ scores }: { scores: readonly ArticleAxisScore[] }) {
             return (
               <Pressable
                 key={option}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                aria-checked={selected}
+                {...toggleA11y('radio', selected)}
                 onPress={() => setScale(option)}
                 style={[
                   styles.option,

@@ -16,6 +16,7 @@ export {
   type BiasTagsProps,
 } from './BiasTags';
 export { AxisPicker, type AxisPickerColors, type AxisPickerProps, toggleAxis } from './AxisPicker';
+export { toggleA11y, type ToggleA11yProps, type ToggleRole } from './toggleA11y';
 export {
   type ColorScheme,
   fontSize,

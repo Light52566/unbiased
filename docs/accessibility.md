@@ -29,6 +29,8 @@ deployed web app should confirm zero critical and serious findings before #674 c
 ## Rules for new UI
 
 - A `checkbox`, `radio` or `switch` role needs `aria-checked` as well as
-  `accessibilityState`; native reads the latter, web only the former.
+  `accessibilityState`; native reads the latter, web only the former. Spread
+  `toggleA11y(role, checked)` from `@unbiased/ui` to set all three; the
+  `unbiased-a11y/require-toggle-helper` lint rule rejects a toggle role written inline.
 - Text colours come from theme tokens; add any new token to `theme-contrast.test.ts`.
 - Every screen calls `useDocumentTitle` with its translated title.
