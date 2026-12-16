@@ -1,6 +1,6 @@
 import { AxisPicker } from '@unbiased/ui';
 import { act, type ReactElement } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, type Root } from 'react-dom/client';
 
 import { documentTitle } from '@/a11y/documentTitle';
 import { RegionPicker } from '@/components/RegionPicker';
@@ -27,10 +27,13 @@ const article = {
   sourceName: 'Örnek Gazete',
 };
 
+const roots: Root[] = [];
+
 async function renderDom(element: ReactElement): Promise<HTMLElement> {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
+  roots.push(root);
   await act(async () => root.render(element));
   // Let stored lists and source choices load.
   await act(async () => {});
@@ -48,7 +51,9 @@ function toggles(container: HTMLElement): { role: string | null; checked: string
 // axe's aria-required-attr: role=checkbox and role=radio need aria-checked, including
 // when unchecked. React Native Web drops accessibilityState, so the DOM is what counts.
 describe('toggles on web carry aria-checked', () => {
-  afterEach(() => {
+  afterEach(async () => {
+    // Unmount first: a later test's list edits would re-render a root whose DOM is gone.
+    await act(async () => roots.splice(0).forEach((root) => root.unmount()));
     document.body.innerHTML = '';
   });
 
@@ -72,6 +77,58 @@ describe('toggles on web carry aria-checked', () => {
       { role: 'checkbox', checked: 'false' },
       { role: 'checkbox', checked: 'true' },
     ]);
+  });
+
+  it('the list picker keeps keyboard focus inside and hands it back on close', async () => {
+    await act(async () => {
+      await loadLists();
+      updateLists((s) => createList(s, 'Seçimler', 'local-1'));
+    });
+    const container = await renderDom(
+      <>
+        <button type="button">Sayfadaki düğme</button>
+        <SaveButton article={article} />
+      </>,
+    );
+    const opener = container.querySelector<HTMLElement>('[aria-haspopup="dialog"]');
+    await act(async () => opener?.focus());
+    await act(async () => opener?.click());
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const tab = (shiftKey = false) =>
+      act(async () => {
+        const event = new KeyboardEvent('keydown', {
+          key: 'Tab',
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+        });
+        // A browser moves focus on Tab unless the handler prevents it; jsdom never does.
+        (document.activeElement ?? document.body).dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+      });
+
+    // Opening focuses the first list's checkbox.
+    const first = dialog?.querySelector<HTMLElement>('[role="checkbox"]');
+    expect(document.activeElement).toBe(first);
+
+    // Shift+Tab from the first control wraps to the last (Done), Tab wraps back.
+    await tab(true);
+    expect(document.activeElement?.textContent).toBe(i18n.t('lists.done'));
+    expect(dialog?.contains(document.activeElement)).toBe(true);
+    await tab();
+    expect(document.activeElement).toBe(first);
+
+    // Focus that got outside (a click on the backdrop, say) comes back on the next Tab.
+    await act(async () => container.querySelector('button')?.focus());
+    await tab();
+    expect(dialog?.contains(document.activeElement)).toBe(true);
+
+    // Done closes the picker and returns focus to the button that opened it.
+    const done = [...(dialog?.querySelectorAll<HTMLElement>('[role="button"]') ?? [])].find(
+      (el) => el.textContent === i18n.t('lists.done'),
+    );
+    await act(async () => done?.click());
+    expect(document.activeElement).toBe(opener);
   });
 
   it('the region radios, checked and unchecked', async () => {
