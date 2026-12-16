@@ -4,6 +4,8 @@
   `article_path` for plain sitemaps).
 - `source_fetch_state`: one row per source, upserted after every fetch.
   `skipped_sitemaps` is a jsonb list of `{"url", "reason"}` objects.
+- `fetch_outcomes`: fetches per UTC day, source and `FetchStatus`, counted in the same
+  transaction as the state upsert; the nightly prune keeps 90 days.
 - `raw_items`: feed entries, unique on (source_id, guid), so refetches add nothing.
   `extracted_at` is set once the extract step has handled the item. A transient page
   failure bumps `extract_attempts` and sets `next_extract_at` instead. `categories` keeps
@@ -30,7 +32,7 @@
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from psycopg import AsyncConnection, errors
 from psycopg.rows import TupleRow
@@ -128,7 +130,10 @@ class PostgresFetchStore:
         )
 
     async def save_state(self, source_id: str, state: FetchState) -> None:
-        async with self.pool.connection() as conn:
+        """Upsert the source's state and, when it has a status, count that outcome in
+        `fetch_outcomes` for the UTC day of `last_fetched_at` (today when unset), in one
+        transaction."""
+        async with self.pool.connection() as conn, conn.transaction():
             await conn.execute(
                 f"INSERT INTO source_fetch_state (source_id, {_STATE_COLUMNS})"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
@@ -152,6 +157,15 @@ class PostgresFetchStore:
                     state.consecutive_failures,
                     Jsonb([{"url": s.url, "reason": s.reason} for s in state.skipped_sitemaps]),
                 ),
+            )
+            if state.last_status is None:
+                return
+            await conn.execute(
+                "INSERT INTO fetch_outcomes AS o (day, source_id, status, count)"
+                " VALUES ((coalesce(%s::timestamptz, now()) AT TIME ZONE 'UTC')::date,"
+                " %s, %s, 1)"
+                " ON CONFLICT (day, source_id, status) DO UPDATE SET count = o.count + 1",
+                (state.last_fetched_at, source_id, state.last_status.value),
             )
 
     async def add_items(self, items: Sequence[RawItem]) -> int:
@@ -579,7 +593,7 @@ class PostgresMergeStore:
 
 
 class PostgresPruneStore:
-    """`worker.prune.PruneStore` on `events`."""
+    """`worker.prune.PruneStore` on `events` and `fetch_outcomes`."""
 
     def __init__(self, pool: Pool) -> None:
         self.pool = pool
@@ -589,6 +603,11 @@ class PostgresPruneStore:
             # `event_articles` and `event_redirects` (to_event_id) cascade on delete;
             # the articles themselves stay.
             cur = await conn.execute("DELETE FROM events WHERE last_seen_at < %s", (cutoff,))
+            return max(cur.rowcount, 0)
+
+    async def delete_fetch_outcomes_before(self, day: date) -> int:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("DELETE FROM fetch_outcomes WHERE day < %s", (day,))
             return max(cur.rowcount, 0)
 
 

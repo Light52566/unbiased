@@ -192,6 +192,53 @@ async def test_state_round_trips_and_is_overwritten(backend: Backend) -> None:
     assert await backend.store.get_state(source.id) == second
 
 
+async def fetch_outcomes(pool: AsyncConnectionPool[Any]) -> list[tuple[Any, ...]]:
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT day, source_id::text, status, count FROM fetch_outcomes"
+            " ORDER BY day, source_id, status"
+        )
+        rows: list[tuple[Any, ...]] = await cur.fetchall()
+        return rows
+
+
+async def test_fetch_outcomes_are_counted_per_day_source_and_status(pg_pool: Any) -> None:
+    backend = Backend(PostgresFetchStore(pg_pool), PostgresArticleStore(pg_pool), pg_pool)
+    tr = await backend.add_source("https://haber.example.com.tr/rss", "TR", "tr")
+    de = await backend.add_source("https://nachrichten.example.de/rss", "DE", "de")
+    save = backend.store.save_state
+    today, tomorrow = NOW.date(), NOW.date() + timedelta(days=1)
+
+    await save(tr.id, FetchState(last_fetched_at=NOW, last_status=FetchStatus.OK))
+    await save(tr.id, FetchState(last_fetched_at=NOW, last_status=FetchStatus.TIMEOUT))
+    assert await fetch_outcomes(pg_pool) == [
+        (today, tr.id, "ok", 1),
+        (today, tr.id, "timeout", 1),
+    ]
+
+    # A repeat on the same day increments; another source or UTC day is its own row.
+    await save(tr.id, FetchState(last_fetched_at=NOW, last_status=FetchStatus.OK))
+    await save(de.id, FetchState(last_fetched_at=NOW, last_status=FetchStatus.OK))
+    # 20:00 UTC + 4h is past midnight UTC: the next day.
+    later = NOW + timedelta(hours=4)
+    await save(tr.id, FetchState(last_fetched_at=later, last_status=FetchStatus.OK))
+    # A state without a status (no fetch yet) counts nothing.
+    await save(de.id, FetchState(next_fetch_at=NOW))
+    assert sorted(await fetch_outcomes(pg_pool)) == sorted(
+        [
+            (today, tr.id, "ok", 2),
+            (today, tr.id, "timeout", 1),
+            (today, de.id, "ok", 1),
+            (tomorrow, tr.id, "ok", 1),
+        ]
+    )
+
+    # Deleting a source removes its outcomes.
+    async with pg_pool.connection() as conn:
+        await conn.execute("DELETE FROM sources WHERE id = %s", (tr.id,))
+    assert await fetch_outcomes(pg_pool) == [(today, de.id, "ok", 1)]
+
+
 WIRE_INDEX = "https://wire.example.com/news-sitemap-index.xml"
 WIRE_EN = "https://wire.example.com/news-sitemap/en.xml"
 WIRE_TR = "https://wire.example.com/news-sitemap/tr.xml"

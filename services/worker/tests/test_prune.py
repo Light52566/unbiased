@@ -9,7 +9,7 @@ import json
 import logging
 import uuid
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +20,7 @@ from worker.cluster import CLUSTER_WINDOW, ClusterResult, cluster_pending
 from worker.config import Settings
 from worker.embed import MODEL_VERSION
 from worker.jobs import cluster_articles, delete_quiet_events
-from worker.prune import EVENT_RETENTION, prune_quiet_events
+from worker.prune import EVENT_RETENTION, prune_fetch_outcomes, prune_quiet_events
 from worker.store import PostgresClusterStore, PostgresPruneStore, _vector
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/embeddings/bge_m3.json").read_text())
@@ -36,10 +36,26 @@ def test_events_are_kept_as_long_as_they_take_articles() -> None:
 class RecordingStore:
     def __init__(self) -> None:
         self.cutoffs: list[datetime] = []
+        self.days: list[date] = []
 
     async def delete_events_last_seen_before(self, cutoff: datetime) -> int:
         self.cutoffs.append(cutoff)
         return 3
+
+    async def delete_fetch_outcomes_before(self, day: date) -> int:
+        self.days.append(day)
+        return 5
+
+
+async def test_prune_deletes_fetch_outcomes_older_than_90_days(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = RecordingStore()
+    with caplog.at_level(logging.INFO, logger="worker.prune"):
+        assert await prune_fetch_outcomes(store, now=NOW) == 5
+    # 2026-12-12 minus 90 days: rows of 2026-09-13 stay, earlier ones go.
+    assert store.days == [date(2026, 9, 13)]
+    assert "deleted 5 fetch outcome rows" in caplog.text
 
 
 async def test_prune_deletes_events_quiet_for_a_week(caplog: pytest.LogCaptureFixture) -> None:
@@ -191,9 +207,46 @@ async def test_job_returns_the_number_deleted(db: Db) -> None:
     await db.add("tr_quake", now - timedelta(days=8))
     await db.add("en_derby", now - timedelta(days=6))
     assert await db.cluster() == ClusterResult(opened=2)
-    assert await delete_quiet_events({"pool": db.pool}) == {"deleted": 1}
+    assert await delete_quiet_events({"pool": db.pool}) == {
+        "deleted": 1,
+        "fetch_outcomes_deleted": 0,
+    }
     assert await db.event_of("tr_quake") is None
     assert await db.event_of("en_derby") is not None
     # The cluster job leaves the freed, week-old article out of any event.
     assert await cluster_articles({"pool": db.pool}) == asdict(ClusterResult())
     assert await db.event_of("tr_quake") is None
+
+
+async def add_outcome(db: Db, day: date, status: str = "ok", count: int = 1) -> None:
+    async with db.pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO fetch_outcomes (day, source_id, status, count) VALUES (%s, %s, %s, %s)",
+            (day, db.source, status, count),
+        )
+
+
+async def test_fetch_outcomes_older_than_90_days_are_deleted(db: Db) -> None:
+    today = NOW.date()
+    await add_outcome(db, today)
+    await add_outcome(db, today - timedelta(days=90), "timeout")
+    await add_outcome(db, today - timedelta(days=91), "http_error", 4)
+    await add_outcome(db, today - timedelta(days=200))
+
+    assert await prune_fetch_outcomes(PostgresPruneStore(db.pool), now=NOW) == 2
+
+    async with db.pool.connection() as conn:
+        cur = await conn.execute("SELECT day, status FROM fetch_outcomes ORDER BY day")
+        rows = await cur.fetchall()
+    assert rows == [(today - timedelta(days=90), "timeout"), (today, "ok")]
+
+
+async def test_job_also_deletes_old_fetch_outcomes(db: Db) -> None:
+    today = datetime.now(UTC).date()
+    await add_outcome(db, today)
+    await add_outcome(db, today - timedelta(days=91))
+    assert await delete_quiet_events({"pool": db.pool}) == {
+        "deleted": 0,
+        "fetch_outcomes_deleted": 1,
+    }
+    assert await db.one("SELECT count(*) FROM fetch_outcomes") == 1

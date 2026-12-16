@@ -11,6 +11,7 @@ import {
   articleScores,
   articles,
   EMBEDDING_DIMENSIONS,
+  fetchOutcomes,
   rawItems,
   sourceFetchState,
   sources,
@@ -123,6 +124,15 @@ describe('fetch tables', () => {
     assert.equal(skipped?.getSQLType(), 'jsonb');
     assert.equal(skipped?.notNull, true);
     assert.deepEqual(skipped?.default, []);
+  });
+
+  it('count fetch outcomes per day, source and status, removed with the source (#741)', () => {
+    const { primaryKeys, foreignKeys } = getTableConfig(fetchOutcomes);
+    assert.deepEqual(
+      primaryKeys[0]?.columns.map((c) => c.name),
+      ['day', 'source_id', 'status'],
+    );
+    assert.equal(foreignKeys[0]?.onDelete, 'cascade');
   });
 });
 
