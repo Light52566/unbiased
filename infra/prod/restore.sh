@@ -11,7 +11,8 @@
 #            the drill log in docs/runbooks/database-restore.md.
 #   (none)   stops the API, worker and job runner, keeps the live database as
 #            unbiased_before_<timestamp> (drop it once the restore looks right), puts the
-#            restored one in its place and starts the services again.
+#            restored one in its place and starts the services again. If the swap fails
+#            partway, it puts the live database back and starts the services anyway.
 # Runbook: docs/runbooks/database-restore.md.
 #
 # PSQL and COMPOSE override how Postgres and the stack are reached (tests).
@@ -25,6 +26,10 @@ if [ "${1:-}" = "--check" ]; then check=1; shift; fi
 file="$1"
 [ -f "$file" ] || { echo "no such file: $file" >&2; exit 1; }
 gzip -t "$file" || { echo "$file is not a complete gzip file" >&2; exit 1; }
+# pg_dump writes this trailer last. Without it the dump was cut, maybe at a statement boundary
+# that would load without an error.
+gunzip -c "$file" | tail -n 5 | grep -F 'PostgreSQL database dump complete' >/dev/null ||
+  { echo "$file does not end with 'PostgreSQL database dump complete': it was cut short" >&2; exit 1; }
 
 read -r -a psql <<<"${PSQL:-docker compose exec -T postgres psql -U unbiased}"
 read -r -a compose <<<"${COMPOSE:-docker compose}"
@@ -66,6 +71,17 @@ if [ "$check" = 1 ]; then
 fi
 
 keep="unbiased_before_$(date +%Y%m%d_%H%M%S)"
+# If anything fails from here until the swap is done, put the old database back under its
+# name (if it was already renamed), start the services again and drop the scratch database.
+swap_failed() {
+  echo "restore failed: starting api, worker and jobs again on the old database" >&2
+  if [ "$(q -d postgres -At -c "SELECT count(*) FROM pg_database WHERE datname = '$db'")" = 0 ]; then
+    q -d postgres -c "ALTER DATABASE $keep RENAME TO $db" || true
+  fi
+  "${compose[@]}" start api worker jobs || true
+  cleanup
+}
+trap swap_failed EXIT
 echo "stopping api, worker and jobs"
 "${compose[@]}" stop api worker jobs
 echo "keeping the live database as $keep"

@@ -13,6 +13,9 @@ file="backups/unbiased-$(date +%F).sql.gz"
 trap 'rm -f "$file.tmp"' EXIT
 docker compose exec -T postgres pg_dump -U unbiased --no-owner unbiased | gzip > "$file.tmp"
 gzip -t "$file.tmp"  # never replace a good backup with a broken one
+# ... nor with one cut short (possibly at a statement boundary): pg_dump writes this line last.
+gunzip -c "$file.tmp" | tail -n 5 | grep -F 'PostgreSQL database dump complete' >/dev/null ||
+  { echo "pg_dump output does not end with 'PostgreSQL database dump complete'" >&2; exit 1; }
 mv "$file.tmp" "$file"
 ls -1t backups/unbiased-*.sql.gz | tail -n +15 | xargs -r rm --
 
