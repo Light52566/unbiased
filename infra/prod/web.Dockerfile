@@ -7,11 +7,31 @@ RUN corepack enable
 # Relative on purpose: Caddy serves the web app and /api from the same origin.
 ARG EXPO_PUBLIC_API_URL=/api
 ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL
+# Error tracking (Sentry, see apps/app/src/monitoring.ts): off unless a DSN is passed.
+# APP_VERSION (the git sha, passed by deploy.yml) becomes the release and `commit` tag.
+ARG EXPO_PUBLIC_SENTRY_DSN=
+ARG EXPO_PUBLIC_SENTRY_ENVIRONMENT=
+ARG APP_VERSION=
+ENV EXPO_PUBLIC_SENTRY_DSN=$EXPO_PUBLIC_SENTRY_DSN \
+  EXPO_PUBLIC_SENTRY_ENVIRONMENT=$EXPO_PUBLIC_SENTRY_ENVIRONMENT \
+  APP_VERSION=$APP_VERSION
+# Source map upload: org and project as build args, the auth token as a build secret
+# (`--secret id=sentry_auth_token`). Without the token, maps are not uploaded.
+ARG SENTRY_ORG=
+ARG SENTRY_PROJECT=
 COPY . .
 RUN pnpm install --frozen-lockfile
 # The app imports built workspace packages (@unbiased/shared exports dist/), so build them first.
 RUN pnpm --filter "app^..." run --if-present build
-RUN cd apps/app && npx expo export --platform web --output-dir /web/dist
+RUN cd apps/app && npx expo export --platform web --source-maps --output-dir /web/dist
+# Upload the source maps when a token is given, then drop them so they are not served.
+RUN --mount=type=secret,id=sentry_auth_token,required=false \
+  cd apps/app \
+  && if [ -s /run/secrets/sentry_auth_token ]; then \
+    SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token)" \
+    npx sentry-expo-upload-sourcemaps /web/dist; \
+  fi \
+  && find /web/dist -name '*.map' -delete
 # The server bundle is self-contained; at runtime only expo-server (no dependencies) is needed.
 RUN mkdir -p /web/node_modules \
   && cp -rL apps/app/node_modules/expo-server /web/node_modules/expo-server \

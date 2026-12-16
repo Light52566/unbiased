@@ -24,7 +24,13 @@
       "bundler": "metro",
       "output": "server"
     },
-    "plugins": ["expo-router", "expo-status-bar", "expo-secure-store", "expo-web-browser"],
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store",
+      "expo-web-browser",
+      "@sentry/react-native"
+    ],
     "experiments": {
       "typedRoutes": true
     },

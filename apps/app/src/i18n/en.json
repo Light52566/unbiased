@@ -301,7 +301,7 @@
       },
       {
         "title": "Who processes it for us",
-        "body": "Anthropic and Google score article text and pasted snippets with their language models; they receive the text, not your account. Our email provider sends sign-in links to your address. Apple and Google sign you in when you choose them. If error tracking is on, Sentry receives technical error reports from our servers, which can include the request's IP address. Some of these companies are outside the EU and Türkiye; transfers rely on standard contractual clauses [to confirm per processor]."
+        "body": "Anthropic and Google score article text and pasted snippets with their language models; they receive the text, not your account. Our email provider sends sign-in links to your address. Apple and Google sign you in when you choose them. If error tracking is on, Sentry receives technical error reports from our servers, which can include the request's IP address, and crash reports from the app (stack trace, app version, device model and operating system; never your account or what you read). Some of these companies are outside the EU and Türkiye; transfers rely on standard contractual clauses [to confirm per processor]."
       },
       {
         "title": "Your rights",
