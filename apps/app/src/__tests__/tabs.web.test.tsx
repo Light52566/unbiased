@@ -16,22 +16,8 @@ jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
 }));
 
-// jest has no font assets; treat the icon font as already loaded.
-jest.mock('expo-font', () => ({
-  ...jest.requireActual('expo-font'),
-  isLoaded: () => true,
-  loadAsync: () => Promise.resolve(),
-}));
-
 // Tell React this test drives updates through act().
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-// jsdom has no ResizeObserver; the web tab bar measures itself with one.
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver;
 
 const routes = {
   _layout: RootLayout,
@@ -51,13 +37,19 @@ function spokenText(el: Element): string {
 }
 
 describe('tab bar on web', () => {
-  beforeEach(() => mockFeedPages({ items: [], nextCursor: null }));
+  // Load route modules synchronously, then leave process.env as we found it.
+  const importMode = process.env.EXPO_ROUTER_IMPORT_MODE;
+  beforeEach(() => {
+    mockFeedPages({ items: [], nextCursor: null });
+    process.env.EXPO_ROUTER_IMPORT_MODE = 'sync';
+  });
   afterEach(() => {
     document.body.innerHTML = '';
+    if (importMode === undefined) delete process.env.EXPO_ROUTER_IMPORT_MODE;
+    else process.env.EXPO_ROUTER_IMPORT_MODE = importMode;
   });
 
   it('names each tab by its title only, with an aria-hidden icon', async () => {
-    process.env.EXPO_ROUTER_IMPORT_MODE = 'sync';
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
