@@ -12,6 +12,10 @@
     "backTo": "{{screen}} sayfasına dön",
     "goTo": "{{screen}} sayfasına git"
   },
+  "notFound": {
+    "title": "Sayfa bulunamadı",
+    "message": "Bu adreste bir şey yok. Sayfa taşınmış ya da bağlantı hatalı olabilir."
+  },
   "feed": {
     "loading": "Haberler yükleniyor",
     "empty": "Henüz gösterilecek haber yok. Daha sonra tekrar bakın.",
