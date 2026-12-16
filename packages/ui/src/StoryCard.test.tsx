@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { Text } from 'react-native';
 
 import { formatPublishedAt, StoryCard, SUMMARY_MAX_LINES } from './StoryCard';
 
@@ -55,6 +56,36 @@ describe('StoryCard', () => {
     await fireEvent.press(screen.getByRole('link'));
 
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the footer inside the card, and a tap on it does not open the story', async () => {
+    const onPress = jest.fn();
+    const onSave = jest.fn();
+    await render(
+      <StoryCard
+        article={article}
+        locale="tr"
+        colors={colors}
+        onPress={onPress}
+        footer={<Text onPress={onSave}>Kaydet</Text>}
+      />,
+    );
+
+    const card = screen.getByTestId('story-card');
+    expect(within(card).getByTestId('story-card-footer')).toBeTruthy();
+    expect(within(card).getByText('Kaydet')).toBeTruthy();
+    expect(within(screen.getByRole('link')).queryByText('Kaydet')).toBeNull();
+
+    await fireEvent.press(screen.getByText('Kaydet'));
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('has no footer when none is given', async () => {
+    await render(<StoryCard article={article} locale="tr" colors={colors} />);
+
+    expect(screen.queryByTestId('story-card-footer')).toBeNull();
   });
 });
 
