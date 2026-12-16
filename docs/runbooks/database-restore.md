@@ -39,7 +39,14 @@ check passed: the backup restores cleanly (scratch database dropped, live data u
 
 The backup counts can be a little lower than live ones (rows written since 03:30). A table
 at 0 in the backup that has rows live, or an error, is a failed drill: fix the backup before
-anything else. Add a line to the log below either way.
+anything else. A `-` in the live column means the table is in the backup but not in the live
+database: expected for a table dropped by a migration since the dump, or for every table when
+the live database is gone; otherwise find out why before trusting either side. Add a line to
+the log below either way.
+
+Both `backup.sh` and `restore.sh` refuse a dump that does not end with pg_dump's
+`PostgreSQL database dump complete` line, so a dump cut between two statements (which would
+load without an error) is caught too.
 
 Also try one copy from `BACKUP_REMOTE` now and then, since that is the copy that matters
 when the PC is gone: `rclone copy "$BACKUP_REMOTE/unbiased-<date>.sql.gz" /tmp/` and run the
@@ -56,7 +63,8 @@ Use when the live data is lost or damaged (a bad migration, a mistaken delete, a
 3. Run `./restore.sh <file>`. It loads the dump into a scratch database, stops `api`,
    `worker` and `jobs`, renames the live database to `unbiased_before_<timestamp>`, puts the
    restored one in its place, and starts the services again. If the load fails, nothing is
-   stopped or renamed.
+   stopped or renamed. If the swap fails after the services are stopped, the script renames
+   the live database back to `unbiased` and starts the services again.
 4. Check the app: `curl -s localhost:8080/api/health` reports `"db":"ok"`, the feed loads,
    and an account can sign in.
 5. Once it looks right, drop the old database:

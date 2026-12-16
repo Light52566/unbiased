@@ -60,6 +60,31 @@ sql -c 'DELETE FROM articles WHERE id > 40'
 check "a dump cut short is refused" bash -c '! "$1" "$2" >/dev/null 2>&1' _ "$tmp/restore.sh" "$tmp/backups/short.sql.gz"
 check "and the live data is untouched" [ "$(articles)" = 40 ]
 
+# Cut right before the articles data: every statement left is whole, so it would load cleanly.
+gunzip -c "$good" | sed '/^COPY public\.articles /,$d' | gzip >"$tmp/backups/boundary.sql.gz"
+docker exec "$pg" createdb -U unbiased boundary
+check "the cut dump still loads without an error" bash -c \
+  'gunzip -c "$1" | docker exec -i "$2" psql -U unbiased -d boundary -X -q -v ON_ERROR_STOP=1 >/dev/null 2>&1' \
+  _ "$tmp/backups/boundary.sql.gz" "$pg"
+docker exec "$pg" dropdb -U unbiased boundary
+check "a dump cut at a statement boundary is refused" bash -c '! "$1" --check "$2" >/dev/null 2>&1' _ "$tmp/restore.sh" "$tmp/backups/boundary.sql.gz"
+
+# Make the second rename (scratch -> unbiased) fail, after the services are stopped and the
+# live database is renamed.
+cat >"$tmp/psql-fail-swap" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+  case "\$a" in *"unbiased_restore RENAME TO unbiased") echo "ERROR: simulated" >&2; exit 1 ;; esac
+done
+exec docker exec -i $pg psql -U unbiased "\$@"
+EOF
+chmod +x "$tmp/psql-fail-swap"
+rc=0; out=$(PSQL="$tmp/psql-fail-swap" "$tmp/restore.sh" "$good" 2>&1) || rc=$?
+check "a failed rename fails the restore" [ "$rc" != 0 ]
+check "but starts the services again" grep -q '^compose start api worker jobs' <<<"$out"
+check "on the old database, back under its name" [ "$(articles)" = 40 ]
+check "with no database left behind" [ "$(sql -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'unbiased_%'")" = 0 ]
+
 out=$("$tmp/restore.sh" "$good")
 check "restore brings the rows back" [ "$(articles)" = 50 ]
 check "with the vector index" [ "$(sql -c "SELECT count(*) FROM pg_indexes WHERE tablename = 'articles' AND indexdef LIKE '%hnsw%'")" = 1 ]
