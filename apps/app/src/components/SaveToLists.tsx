@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useDialogFocus } from '@/a11y/useDialogFocus';
 import { randomId } from '@/api/clientId';
 import { FeedNameForm } from '@/components/FeedNameForm';
 import {
@@ -49,6 +50,7 @@ export function SaveToLists({ article, lists }: Props) {
   const anySaved = lists.some((l) => isSaved(l, article.id));
   const label = savedLabel(lists, article.id, t);
   const close = () => (setOpen(false), setCreating(false));
+  const { dialogRef, openerRef } = useDialogFocus(open);
 
   const pill = (text: string, active: boolean) => (
     <Text style={{ color: active ? colors.background : colors.primary, fontSize: fontSize.sm }}>
@@ -68,6 +70,7 @@ export function SaveToLists({ article, lists }: Props) {
   return (
     <View>
       <Pressable
+        ref={openerRef}
         accessibilityRole="button"
         accessibilityLabel={t('lists.chooseLists', { status: label })}
         aria-haspopup="dialog"
@@ -86,6 +89,7 @@ export function SaveToLists({ article, lists }: Props) {
             style={StyleSheet.absoluteFill}
           />
           <View
+            ref={dialogRef}
             testID="save-to-lists"
             accessibilityViewIsModal
             aria-modal
