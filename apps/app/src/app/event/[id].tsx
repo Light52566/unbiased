@@ -1,4 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -7,7 +8,7 @@ import { selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { EventAxisCompare } from '@/components/EventCompare';
 import { HomeBackButton, useHomeBackOptions } from '@/components/HomeBack';
-import { blindspotsOn, eventCoverage } from '@/events/compare';
+import { blindspotsOn, eventCoverage, outletColorIndex } from '@/events/compare';
 import { useEvent } from '@/events/useEvent';
 import { firstParam, isStoryId } from '@/story/params';
 import { isNotFound } from '@/story/useArticle';
@@ -39,6 +40,14 @@ export default function EventScreen() {
   useDocumentTitle(title);
   const header = <Stack.Screen options={{ ...backOptions, title }} />;
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
+  // The outlet whose dots and rows are highlighted, on every axis at once.
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const articles = event.data?.articles;
+  const colorIndex = useMemo(
+    () => outletColorIndex(articles ?? [], colors.outlets.length),
+    [articles, colors.outlets.length],
+  );
+  const colorOf = (sourceId: string) => colors.outlets[colorIndex.get(sourceId) ?? 0]!;
 
   // A failed next page keeps the loaded articles; only a failed first page replaces the screen.
   if (failed) {
@@ -163,7 +172,14 @@ export default function EventScreen() {
       ) : null}
       {shown.length === 0 ? <Text style={muted}>{t('events.compare.noAxes')}</Text> : null}
       {shown.map((axis) => (
-        <EventAxisCompare key={axis.id} axis={axis} event={data} />
+        <EventAxisCompare
+          key={axis.id}
+          axis={axis}
+          event={data}
+          colorOf={colorOf}
+          highlighted={highlighted}
+          onHighlight={setHighlighted}
+        />
       ))}
       {data.articles.some((a) => a.scores.some((s) => s.score !== null && !s.calibrated)) ? (
         <Text style={muted}>{t('events.compare.uncalibratedNote')}</Text>

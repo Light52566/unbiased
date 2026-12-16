@@ -13,8 +13,10 @@ import {
   eventCoverage,
   eventScope,
   layoutDots,
+  outletColorIndex,
   placementsOn,
 } from '@/events/compare';
+import { themes } from '@/theme/tokens';
 import { resources, setLocale } from '@/i18n';
 import { serializePrefs } from '@/sources/prefs';
 import { writeStored } from '@/sources/storage';
@@ -179,6 +181,24 @@ describe('event compare logic', () => {
     expect(layoutDots([-0.05, 0.05], 100, size).map((s) => s.lane)).toEqual([0, 1]);
   });
 
+  it('gives each outlet one colour, in the order its first article comes', () => {
+    const src = (id: string) => ({ source: { id, name: id, url: 'https://example.com' } });
+    const first = [src('a'), src('b'), src('a'), src('c')];
+    const index = outletColorIndex(first, 8);
+    expect([...index]).toEqual([
+      ['a', 0],
+      ['b', 1],
+      ['c', 2],
+    ]);
+    // A next page only adds outlets: the ones already shown keep their colour.
+    const more = outletColorIndex([...first, src('d'), src('b')], 8);
+    expect(more.get('a')).toBe(0);
+    expect(more.get('b')).toBe(1);
+    expect(more.get('d')).toBe(3);
+    // Past the palette, colours repeat.
+    expect(outletColorIndex(['a', 'b', 'c'].map(src), 2).get('c')).toBe(0);
+  });
+
   it('lists the distinct countries and languages of the coverage', () => {
     expect(eventCoverage(ARTICLES)).toEqual({ countries: ['DE', 'TR'], languages: ['de', 'tr'] });
   });
@@ -266,6 +286,78 @@ describe('event compare screen', () => {
     // The two +0.10 outlets share a position, so one sits a lane below the other.
     expect(Math.abs(top(b) - top(c))).toBeGreaterThanOrEqual(12);
     expect(top(a)).toBe(Math.min(top(b), top(c)));
+  });
+
+  it('links each outlet to its dots with one colour on every axis and highlights the pair', async () => {
+    // Both outlets scored on two axes; the second only has an uncalibrated score.
+    const both = (n: number, name: string, a: number, b: number, calibrated = true) =>
+      makeArticle(n, {
+        source: { id: `00000000-0000-4000-9000-00000000000${n}`, name, url: 'https://x.test' },
+        language: 'tr',
+        country: 'TR',
+        scores: [
+          score('economic', a, calibrated),
+          score('social', null),
+          score('government_alignment', b, calibrated),
+        ],
+      });
+    const [a, b] = [both(1, 'Hürriyet Örnek', 0.4, 0.7), both(2, 'Sözcü Örnek', -0.2, -0.5, false)];
+    mockApi({ detail: { ...DETAIL, articles: [a, b] } });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    const hidden = { includeHiddenElements: true };
+    for (const axis of ['economic', 'government_alignment']) {
+      const track = await screen.findByTestId(`track-${axis}`, hidden);
+      await fireEvent(track, 'layout', { nativeEvent: { layout: { width: 300, height: 8 } } });
+    }
+    const style = (id: string) =>
+      StyleSheet.flatten(screen.getAllByTestId(id, hidden)[0]!.props.style);
+    const [first, second] = themes.light.colors.outlets;
+
+    // Dot and swatch share the outlet's colour; filled when calibrated, hollow when not.
+    for (const id of [`dot-${a.id}`, `swatch-${a.id}`]) {
+      expect(style(id)).toMatchObject({ borderColor: first, backgroundColor: first });
+    }
+    for (const id of [`dot-${b.id}`, `swatch-${b.id}`]) {
+      expect(style(id).borderColor).toBe(second);
+      expect(style(id).backgroundColor).toBeUndefined();
+    }
+    // The same colour on every axis: each outlet's dots on both axes match.
+    for (const [article, color] of [
+      [a, first],
+      [b, second],
+    ] as const) {
+      const dots = screen.getAllByTestId(`dot-${article.id}`, hidden);
+      expect(dots).toHaveLength(2);
+      for (const dot of dots) expect(StyleSheet.flatten(dot.props.style).borderColor).toBe(color);
+    }
+
+    // Nothing highlighted yet.
+    expect(style(`dot-${a.id}`).opacity).toBe(0.85);
+    // Pressing a row highlights its dots on every axis and fades the other outlet's.
+    await fireEvent(screen.getAllByTestId(`row-${a.id}`)[0]!, 'pressIn');
+    for (const dot of screen.getAllByTestId(`dot-${a.id}`, hidden)) {
+      expect(StyleSheet.flatten(dot.props.style)).toMatchObject({ opacity: 1, zIndex: 1 });
+    }
+    for (const dot of screen.getAllByTestId(`dot-${b.id}`, hidden)) {
+      expect(StyleSheet.flatten(dot.props.style).opacity).toBe(0.3);
+    }
+    // Its rows are marked too, without relying on colour.
+    for (const row of screen.getAllByTestId(`row-${a.id}`)) {
+      expect(StyleSheet.flatten(row.props.style).backgroundColor).toBe(themes.light.colors.surface);
+    }
+    expect(
+      StyleSheet.flatten(screen.getAllByTestId(`row-${b.id}`)[0]!.props.style).backgroundColor,
+    ).toBeUndefined();
+
+    // Tapping a dot highlights its outlet's rows; tapping it again clears the highlight.
+    await fireEvent.press(screen.getAllByTestId(`dot-${b.id}`, hidden)[0]!);
+    expect(
+      StyleSheet.flatten(screen.getAllByTestId(`row-${b.id}`)[0]!.props.style).backgroundColor,
+    ).toBe(themes.light.colors.surface);
+    expect(style(`dot-${a.id}`).opacity).toBe(0.3);
+    await fireEvent.press(screen.getAllByTestId(`dot-${b.id}`, hidden)[0]!);
+    expect(style(`dot-${a.id}`).opacity).toBe(0.85);
   });
 
   it('hides the badge when the blindspot is on an axis the reader turned off', async () => {

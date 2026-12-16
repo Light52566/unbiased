@@ -13,6 +13,13 @@ export interface ThemeColors {
   primary: string;
   tabActive: string;
   tabInactive: string;
+  /**
+   * Colours that tell outlets apart on one chart (the event page's dots and row swatches).
+   * Okabe–Ito hues, which stay distinct with the common colour-vision deficiencies, shaded
+   * per scheme so each is at least 3:1 against the background and the surface. Colour is
+   * never the only cue: charts label or highlight outlets as well.
+   */
+  outlets: readonly string[];
 }
 
 /** Space between and inside elements, in density-independent pixels. */
@@ -51,6 +58,17 @@ export const themes: Record<ColorScheme, Theme> = {
       tabActive: '#2457D6',
       // Same as textMuted: the old #7A838F was 3.5:1 on the tab bar, under WCAG AA.
       tabInactive: '#5B6470',
+      // Blue, vermillion, green, reddish purple, orange, sky blue, yellow, grey.
+      outlets: [
+        '#0072B2',
+        '#C24F00',
+        '#007A5A',
+        '#B4478C',
+        '#8F6500',
+        '#2B7BB0',
+        '#6B6600',
+        '#5B6470',
+      ],
     },
     ...scales,
   },
@@ -66,6 +84,17 @@ export const themes: Record<ColorScheme, Theme> = {
       tabActive: '#7FA2FF',
       // Same as textMuted: the old #6F7885 was 3.8:1 on the tab bar, under WCAG AA.
       tabInactive: '#A3ABB6',
+      // The same hues in the same order, lighter for the dark background.
+      outlets: [
+        '#5C9EFF',
+        '#FF7A33',
+        '#00B386',
+        '#E08CC0',
+        '#E69F00',
+        '#56B4E9',
+        '#F0E442',
+        '#D8DDE3',
+      ],
     },
     ...scales,
   },
