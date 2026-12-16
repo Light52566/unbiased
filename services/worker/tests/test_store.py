@@ -198,7 +198,8 @@ async def fetch_outcomes(pool: AsyncConnectionPool[Any]) -> list[tuple[Any, ...]
             "SELECT day, source_id::text, status, count FROM fetch_outcomes"
             " ORDER BY day, source_id, status"
         )
-        return await cur.fetchall()
+        rows: list[tuple[Any, ...]] = await cur.fetchall()
+        return rows
 
 
 async def test_fetch_outcomes_are_counted_per_day_source_and_status(pg_pool: Any) -> None:
