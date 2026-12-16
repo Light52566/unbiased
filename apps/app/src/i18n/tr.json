@@ -301,7 +301,7 @@
       },
       {
         "title": "Verileri bizim için kim işliyor",
-        "body": "Anthropic ve Google, haber metinlerini ve yapıştırılan metinleri dil modelleriyle puanlar; metni alırlar, hesabınızı değil. E-posta sağlayıcımız giriş bağlantılarını adresinize gönderir. Apple ve Google, onları seçtiğinizde girişinizi yapar. Hata izleme açıksa Sentry, sunucularımızdan isteğin IP adresini içerebilen teknik hata raporları alır. Bu şirketlerin bazıları AB ve Türkiye dışındadır; aktarımlar standart sözleşmelere dayanır [işleyici bazında teyit edilecek]."
+        "body": "Anthropic ve Google, haber metinlerini ve yapıştırılan metinleri dil modelleriyle puanlar; metni alırlar, hesabınızı değil. E-posta sağlayıcımız giriş bağlantılarını adresinize gönderir. Apple ve Google, onları seçtiğinizde girişinizi yapar. Hata izleme açıksa Sentry, sunucularımızdan isteğin IP adresini içerebilen teknik hata raporları ve uygulamadan çökme raporları (hata izi, uygulama sürümü, cihaz modeli ve işletim sistemi; hesabınız veya okuduklarınız asla) alır. Bu şirketlerin bazıları AB ve Türkiye dışındadır; aktarımlar standart sözleşmelere dayanır [işleyici bazında teyit edilecek]."
       },
       {
         "title": "Haklarınız",

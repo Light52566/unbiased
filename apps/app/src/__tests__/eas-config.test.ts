@@ -25,4 +25,11 @@ describe('EAS config', () => {
       expect(easJson.build[profile].channel).toBe(profile);
     },
   );
+
+  it('uploads source maps from production builds without failing them when Sentry is unset', () => {
+    expect(easJson.build.production.env).toEqual({ SENTRY_ALLOW_FAILURE: 'true' });
+    expect(easJson.build.preview.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe('true');
+    expect(easJson.build.development.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe('true');
+    expect(expo.plugins).toContain('@sentry/react-native');
+  });
 });

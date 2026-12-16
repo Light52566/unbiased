@@ -8,8 +8,12 @@ import { makeQueryClient } from '@/api/queryClient';
 import { WebFooter } from '@/components/WebFooter';
 import { useDeviceLocale } from '@/i18n';
 import { useListSyncOnSignIn } from '@/lists/useLists';
+import { buildMonitoringOptions, initMonitoring } from '@/monitoring';
 import { SettingsSync } from '@/settings/SettingsSync';
 import { useTheme } from '@/theme/useTheme';
+
+// Error tracking (Sentry), before anything renders. Off unless EXPO_PUBLIC_SENTRY_DSN is set.
+initMonitoring(buildMonitoringOptions());
 
 export default function RootLayout() {
   const [queryClient] = useState(makeQueryClient);

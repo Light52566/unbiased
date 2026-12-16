@@ -1,0 +1,71 @@
+import * as Sentry from '@sentry/react-native';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
+export interface MonitoringOptions {
+  /** EXPO_PUBLIC_SENTRY_DSN. Unset or empty: error tracking is off. */
+  dsn?: string;
+  /** Git sha of the build (app.config.js puts it in `extra.commit`). */
+  commit?: string;
+  /** EXPO_PUBLIC_SENTRY_ENVIRONMENT, e.g. beta. Empty: production (development in dev). */
+  environment?: string;
+  /** Extra SDK options (tests: a capturing transport, no native layer). */
+  overrides?: Partial<Sentry.ReactNativeOptions>;
+}
+
+/**
+ * Removes everything an event could carry about the reader or what they read: user info,
+ * the page URL and headers (paths hold story ids and shared-list tokens, queries hold
+ * filters), breadcrumbs (console output, fetched URLs, taps) and free-form extras.
+ * Exception, stack trace, release, tags and device/OS context stay.
+ */
+export function scrubEvent<T extends Sentry.Event>(event: T): T {
+  delete event.user;
+  delete event.request;
+  delete event.breadcrumbs;
+  delete event.extra;
+  delete event.transaction;
+  return event;
+}
+
+/**
+ * Starts Sentry when a DSN is set. Every event carries the build's commit as its release and a
+ * `commit` tag, so a crash can be traced to the build that threw it. Returns whether it started.
+ */
+export function initMonitoring(options: MonitoringOptions): boolean {
+  const dsn = options.dsn?.trim();
+  if (!dsn) return false;
+  // Web pages are also rendered on the server (apps/app/server.js); only browsers report.
+  if (Platform.OS === 'web' && typeof window === 'undefined') return false;
+  const commit = options.commit?.trim() || undefined;
+  Sentry.init({
+    dsn,
+    // Unknown commit (local builds): the SDK's default release (bundle id, version, build).
+    ...(commit ? { release: commit } : {}),
+    environment: options.environment?.trim() || (__DEV__ ? 'development' : 'production'),
+    sendDefaultPii: false,
+    // Errors only: no tracing, replays, screenshots, view hierarchies or sessions.
+    tracesSampleRate: 0,
+    replaysSessionSampleRate: 0,
+    replaysOnErrorSampleRate: 0,
+    attachScreenshot: false,
+    attachViewHierarchy: false,
+    enableAutoSessionTracking: false,
+    maxBreadcrumbs: 0,
+    beforeBreadcrumb: () => null,
+    beforeSend: (event) => scrubEvent(event),
+    initialScope: { tags: { service: 'app', commit: commit ?? 'unknown' } },
+    ...options.overrides,
+  });
+  return true;
+}
+
+/** Monitoring settings baked into this build (env inlined by Metro, commit from app.config.js). */
+export function buildMonitoringOptions(): MonitoringOptions {
+  const extra = Constants.expoConfig?.extra as { commit?: unknown } | undefined;
+  return {
+    dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
+    environment: process.env.EXPO_PUBLIC_SENTRY_ENVIRONMENT,
+    commit: typeof extra?.commit === 'string' ? extra.commit : undefined,
+  };
+}
