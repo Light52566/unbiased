@@ -69,11 +69,15 @@ class MemoryClusterStore:
     events: dict[str, _MemoryEvent] = field(default_factory=dict)
     members: dict[str, tuple[str, float]] = field(default_factory=dict)
 
-    async def pending_clusters(self, model_version: str, limit: int) -> list[ClusterItem]:
+    async def pending_clusters(
+        self, model_version: str, limit: int, *, published_since: datetime | None = None
+    ) -> list[ClusterItem]:
         rows = sorted(
             (at, id_, v)
             for id_, (at, v, model) in self.articles.items()
-            if model == model_version and id_ not in self.members
+            if model == model_version
+            and id_ not in self.members
+            and (published_since is None or at >= published_since)
         )
         return [ClusterItem(id_, at, v) for at, id_, v in rows[:limit]]
 
@@ -281,6 +285,24 @@ async def test_events_older_than_the_window_are_never_attached_to(backend: Backe
         frozenset({"de_rates"}),
         frozenset({"en_rates", "tr_rates"}),
     }
+
+
+async def test_articles_older_than_the_window_are_left_out(backend: Backend) -> None:
+    now = T0 + timedelta(days=30)
+    # Turkish and German stories from weeks ago (e.g. freed by the prune), then one new.
+    await backend.add("tr_quake", T0)
+    await backend.add("de_flood", now - CLUSTER_WINDOW - timedelta(seconds=1))
+    await backend.add("tr_rates", now - CLUSTER_WINDOW)
+    await backend.add("de_rates", now)
+    # Old stories do not fill the batch ahead of newer ones.
+    first = await cluster_pending(
+        backend.store, model_version=MODEL_VERSION, threshold=THRESHOLD, limit=1, now=now
+    )
+    assert first == ClusterResult(opened=1)
+    assert await cluster_pending(
+        backend.store, model_version=MODEL_VERSION, threshold=THRESHOLD, limit=10, now=now
+    ) == ClusterResult(attached=1)
+    assert [e.members for e in await backend.snapshot()] == [frozenset({"de_rates", "tr_rates"})]
 
 
 async def test_rerunning_never_attaches_an_article_twice(backend: Backend) -> None:

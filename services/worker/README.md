@@ -46,7 +46,9 @@ comparing only vectors of the same version. The model needs the `embed` dependen
 tests use stored real vectors (`tests/make_embedding_fixture.py` regenerates them).
 
 Cluster step (`worker.cluster`): the `cluster_articles` cron job takes up to `CLUSTER_BATCH`
-embedded articles that are in no event, oldest first. It puts each one in the open event whose
+embedded articles that are in no event and were published at most `CLUSTER_WINDOW` (7 days)
+ago, oldest first; older articles are never clustered, since an event they opened would be
+pruned the next night. It puts each one in the open event whose
 centroid is nearest by cosine similarity, if that similarity is at least
 `CLUSTER_SIMILARITY_THRESHOLD` (default 0.70); otherwise the article opens a new event. An event
 is open to articles published up to `CLUSTER_WINDOW` (7 days) after it was last seen. The job
@@ -67,7 +69,8 @@ takes the other's articles; its centroid becomes the article-weighted mean.
 Event prune (`worker.prune`): the `delete_quiet_events` cron job runs nightly at 03:36 UTC,
 after the merge. It deletes events last seen more than `CLUSTER_WINDOW` (7 days) ago, with
 their `event_articles` rows and the redirects of events merged into them (so GET /events/{id}
-answers 404). Articles and scores stay; a freed article can join a new event. The job summary
+answers 404). Articles and scores stay; a freed article is older than the window, so it is not clustered
+again. The job summary
 is `{"deleted": n}`.
 
 Clustering quality: `uv run python -m worker.event_eval` prints the adjusted mutual information

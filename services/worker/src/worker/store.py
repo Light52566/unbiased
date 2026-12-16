@@ -416,14 +416,17 @@ class PostgresClusterStore:
     def __init__(self, pool: Pool) -> None:
         self.pool = pool
 
-    async def pending_clusters(self, model_version: str, limit: int) -> list[ClusterItem]:
+    async def pending_clusters(
+        self, model_version: str, limit: int, *, published_since: datetime | None = None
+    ) -> list[ClusterItem]:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT a.id::text, a.published_at, a.embedding::text FROM articles a"
                 " WHERE a.embedding IS NOT NULL AND a.embedding_model = %s"
+                " AND (%s::timestamptz IS NULL OR a.published_at >= %s)"
                 " AND NOT EXISTS (SELECT 1 FROM event_articles ea WHERE ea.article_id = a.id)"
                 " ORDER BY a.published_at, a.id LIMIT %s",
-                (model_version, limit),
+                (model_version, published_since, published_since, limit),
             )
             rows = await cur.fetchall()
         return [ClusterItem(id_, at, _parse_vector(v)) for id_, at, v in rows]

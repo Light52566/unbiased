@@ -105,11 +105,15 @@ class MemoryEventStore:
     def event_of(self, article_id: str) -> str:
         return self.members[article_id][0]
 
-    async def pending_clusters(self, model_version: str, limit: int) -> list[ClusterItem]:
+    async def pending_clusters(
+        self, model_version: str, limit: int, *, published_since: datetime | None = None
+    ) -> list[ClusterItem]:
         rows = sorted(
             (at, id_, v)
             for id_, (at, v, model, *_) in self.articles.items()
-            if model == model_version and id_ not in self.members
+            if model == model_version
+            and id_ not in self.members
+            and (published_since is None or at >= published_since)
         )
         return [ClusterItem(id_, at, v) for at, id_, v in rows[:limit]]
 
