@@ -263,7 +263,35 @@
     "intro": "Choose which bias axes story cards show.",
     "loading": "Loading bias axes",
     "error": "Couldn't load the bias axes. Check your connection and try again.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "display": {
+      "title": "Show bias as",
+      "meters": "Meters",
+      "tags": "Tags"
+    },
+    "tags": {
+      "economic": {
+        "farNegative": "Far left",
+        "negative": "Left",
+        "centre": "Centre",
+        "positive": "Right",
+        "farPositive": "Far right"
+      },
+      "social": {
+        "farNegative": "Far libertarian",
+        "negative": "Libertarian",
+        "centre": "Centre",
+        "positive": "Authoritarian",
+        "farPositive": "Far authoritarian"
+      },
+      "government_alignment": {
+        "farNegative": "Strongly opposition",
+        "negative": "Opposition",
+        "centre": "Neutral",
+        "positive": "Pro-government",
+        "farPositive": "Strongly pro-government"
+      }
+    }
   },
   "region": {
     "title": "Region",

@@ -2,11 +2,11 @@ import { AxisPicker } from '@unbiased/ui';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
-import { selectedAxes, withSelectedAxes } from '@/axes/prefs';
+import { biasDisplay, selectedAxes, withBiasDisplay, withSelectedAxes } from '@/axes/prefs';
 import { updateAxisPrefs, useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { useTheme } from '@/theme/useTheme';
 
-/** Settings section where the reader picks which bias axes story cards show. */
+/** Settings section where the reader picks which bias axes story cards show, and how. */
 export function AxisSettings() {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
@@ -15,14 +15,57 @@ export function AxisSettings() {
 
   let body;
   if (axes.data && loaded) {
+    const display = biasDisplay(prefs);
     body = (
-      <AxisPicker
-        axes={axes.data}
-        selected={selectedAxes(prefs)}
-        onChange={(next) => updateAxisPrefs((p) => withSelectedAxes(p, next))}
-        locale={i18n.language}
-        colors={colors}
-      />
+      <View style={{ gap: spacing.md }}>
+        <AxisPicker
+          axes={axes.data}
+          selected={selectedAxes(prefs)}
+          onChange={(next) => updateAxisPrefs((p) => withSelectedAxes(p, next))}
+          locale={i18n.language}
+          colors={colors}
+        />
+        <View style={{ gap: spacing.xs }}>
+          <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+            {t('axes.display.title')}
+          </Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={t('axes.display.title')}
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs }}
+          >
+            {(['meters', 'tags'] as const).map((option) => {
+              const selected = option === display;
+              return (
+                <Pressable
+                  key={option}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  aria-checked={selected}
+                  onPress={() => updateAxisPrefs((p) => withBiasDisplay(p, option))}
+                  style={{
+                    borderWidth: 1,
+                    borderRadius: radius.sm,
+                    borderColor: selected ? colors.primary : colors.border,
+                    backgroundColor: selected ? colors.surface : 'transparent',
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: spacing.xs,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: selected ? colors.text : colors.textMuted,
+                      fontSize: fontSize.sm,
+                    }}
+                  >
+                    {t(`axes.display.${option}`)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </View>
     );
   } else if (axes.isError) {
     body = (

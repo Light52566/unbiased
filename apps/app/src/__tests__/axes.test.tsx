@@ -5,10 +5,12 @@ import { DEMO_AXES } from '@/api/demo';
 import RootLayout from '@/app/_layout';
 import SettingsScreen from '@/app/settings';
 import {
+  biasDisplay,
   DEFAULT_AXIS_PREFS,
   parseAxisPrefs,
   selectedAxes,
   serializeAxisPrefs,
+  withBiasDisplay,
   withSelectedAxes,
 } from '@/axes/prefs';
 import { readStoredAxes, writeStoredAxes } from '@/axes/storage';
@@ -55,6 +57,22 @@ describe('axis prefs', () => {
     expect(next.hidden).toEqual(['economic', 'social', 'religious']);
     expect(parseAxisPrefs(serializeAxisPrefs(next))).toEqual(next);
   });
+
+  it('keeps the bias display, defaulting to meters', () => {
+    expect(biasDisplay(DEFAULT_AXIS_PREFS)).toBe('meters');
+    const tags = withBiasDisplay({ hidden: ['social'] }, 'tags');
+    expect(tags).toEqual({ hidden: ['social'], display: 'tags' });
+    expect(parseAxisPrefs(serializeAxisPrefs(tags))).toEqual(tags);
+    expect(withSelectedAxes(tags, ['economic']).display).toBe('tags');
+    // Meters are left out of the file, so it reads as before.
+    expect(serializeAxisPrefs(withBiasDisplay(tags, 'meters'))).toBe(
+      '{"version":1,"hidden":["social"]}',
+    );
+    // A display from a newer app falls back to meters but keeps the axis choice.
+    expect(parseAxisPrefs('{"version":1,"hidden":["social"],"display":"stars"}')).toEqual({
+      hidden: ['social'],
+    });
+  });
 });
 
 describe('settings: bias axes', () => {
@@ -85,6 +103,22 @@ describe('settings: bias axes', () => {
     await renderSettings();
     const social = await screen.findByRole('checkbox', { name: 'Toplumsal' });
     expect(social.props.accessibilityState).toEqual({ checked: false });
+  });
+
+  it('switches feed cards to tags and saves it on the device', async () => {
+    mockApi();
+    await renderSettings();
+
+    const meters = await screen.findByRole('radio', { name: tr.axes.display.meters });
+    expect(meters.props.accessibilityState).toEqual({ checked: true });
+    await fireEvent.press(screen.getByRole('radio', { name: tr.axes.display.tags }));
+
+    await waitFor(async () =>
+      expect(biasDisplay(parseAxisPrefs(await readStoredAxes()))).toBe('tags'),
+    );
+    expect(
+      screen.getByRole('radio', { name: tr.axes.display.tags }).props.accessibilityState,
+    ).toEqual({ checked: true });
   });
 
   it('offers a retry when the axes cannot load', async () => {
