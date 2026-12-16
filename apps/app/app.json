@@ -14,11 +14,11 @@
       "url": "https://u.expo.dev/9155f989-4877-4126-aedf-36949af31813"
     },
     "ios": {
-      "bundleIdentifier": "app.unbiased",
+      "bundleIdentifier": "app.unbiasednews",
       "supportsTablet": true
     },
     "android": {
-      "package": "app.unbiased"
+      "package": "app.unbiasednews"
     },
     "web": {
       "bundler": "metro",
