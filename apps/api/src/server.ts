@@ -1,7 +1,9 @@
+// Must stay the first import: it extends zod with `.openapi()`, and every module that loads
+// @unbiased/shared (directly or through @unbiased/db) builds its schemas when it is first
+// imported. Loaded any later, `SharedSchema.openapi(...)` throws and the API never starts.
+import '@hono/zod-openapi';
 import { serve } from '@hono/node-server';
 import { createPgAdminStore } from './admin-store.js';
-// Load the app before @unbiased/db: it extends zod with `.openapi()` before the shared
-// schemas (which the db package imports) are built.
 import { createApp } from './app.js';
 import { account, session, user, verification } from '@unbiased/db';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
