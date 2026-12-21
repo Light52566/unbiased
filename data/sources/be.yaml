@@ -36,6 +36,14 @@ sources:
     language: en
     free_plan: true
     owner: EUobserver
+  - name: Brussels Signal
+    homepage: https://brusselssignal.eu/
+    feed_url: https://brusselssignal.eu/feed/
+    kind: digital
+    country: BE
+    language: en
+    free_plan: true
+    owner: Remedia Europe
   - name: The Brussels Times
     homepage: https://www.brusselstimes.com/
     # No feed found (#260). From GitHub runners (Check feeds runs 48294474320,
