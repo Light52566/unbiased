@@ -387,11 +387,16 @@ export function feedFilterFor(
   return { sourceIds: [...ids].sort() };
 }
 
-/** What the picker lists: curated sources from the API plus the reader's own. */
+/**
+ * What the picker lists: curated sources from the API plus the reader's own, those as the API
+ * knows them when it does (it says whether the plan includes them).
+ */
 export function pickerSources(fromApi: Source[], prefs: SourcePrefs): Source[] {
   const curated = fromApi.filter((s) => s.isCurated);
   const known = new Set(curated.map((s) => s.id));
-  return [...curated, ...prefs.custom.filter((s) => !known.has(s.id))];
+  const byId = new Map(fromApi.map((s) => [s.id, s]));
+  const own = prefs.custom.filter((s) => !known.has(s.id));
+  return [...curated, ...own.map((s) => byId.get(s.id) ?? s)];
 }
 
 export interface CountryGroup {

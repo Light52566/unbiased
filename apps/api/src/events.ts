@@ -36,6 +36,8 @@ export interface EventQuery {
   limit: number;
   /** Position after the last event of a page: `publishedAt` holds its last_seen_at. */
   cursor?: FeedCursor;
+  /** Only events covered by an outlet every plan includes; the counts still cover all. */
+  freeOnly?: boolean;
 }
 
 export type { EventPage };
@@ -94,7 +96,7 @@ interface EventRow {
  * that matches the filter, not only the recent ones.
  */
 export function makeListEvents(sql: Sql): ListEvents {
-  return async ({ countries, languages, limit, cursor }) => {
+  return async ({ countries, languages, limit, cursor, freeOnly }) => {
     const conditions = [
       sql`e.last_seen_at >= now() - make_interval(days => ${EVENT_LIST_WINDOW_DAYS}::int)`,
       ...feedConditions(sql, { countries, languages }),
@@ -111,9 +113,11 @@ export function makeListEvents(sql: Sql): ListEvents {
       from events e
       join event_articles ea on ea.event_id = e.id
       join articles a on a.id = ea.article_id
+      join sources s on s.id = a.source_id
       where ${sql` and `.join(conditions)}
       group by e.id
       having count(distinct a.source_id) >= ${EVENT_MIN_SOURCES}::int
+        ${freeOnly ? sql`and bool_or(s.in_free_plan) is true` : sql``}
       order by e.last_seen_at desc, e.id desc
       limit ${limit + 1}
     `;
@@ -146,6 +150,8 @@ export interface EventArticlesQuery {
   limit: number;
   /** Position after the last article of a page, as on GET /feed. */
   cursor?: FeedCursor;
+  /** Page only articles from outlets every plan includes; counts and spread still cover all. */
+  freeOnly?: boolean;
 }
 
 /** An event the nightly merge absorbed: `movedTo` is the id of the event that survives. */
@@ -216,7 +222,7 @@ export function makeGetEvent(sql: Sql): GetEvent {
 async function readEvent(
   sql: Queryable,
   id: string,
-  { languages, limit, cursor }: EventArticlesQuery,
+  { languages, limit, cursor, freeOnly }: EventArticlesQuery,
 ): Promise<EventDetail | EventMoved | undefined> {
   const [event] = await sql<EventHeadRow[]>`
       select e.id, ${eventTitle(sql, languages)} as title, e.first_seen_at, e.last_seen_at
@@ -229,11 +235,14 @@ async function readEvent(
       `;
     return redirect ? { movedTo: redirect.to_event_id } : undefined;
   }
-  const memberIds = (
-    await sql<{ article_id: string }[]>`
-        select article_id from event_articles where event_id = ${id}::uuid
-      `
-  ).map((row) => row.article_id);
+  const members = await sql<{ article_id: string; free: boolean }[]>`
+        select ea.article_id, s.in_free_plan is true as free
+        from event_articles ea
+        join articles a on a.id = ea.article_id
+        join sources s on s.id = a.source_id
+        where ea.event_id = ${id}::uuid
+      `;
+  const memberIds = members.map((row) => row.article_id);
   // Latest blends of every member: the spread covers the whole event, not this page.
   const blends = memberIds.length > 0 ? await readPageBlends(sql, memberIds) : [];
   const after = cursor
@@ -248,6 +257,7 @@ async function readEvent(
       join articles a on a.id = ea.article_id
       join sources s on s.id = a.source_id
       where ea.event_id = ${id}::uuid ${after}
+        ${freeOnly ? sql`and s.in_free_plan is true` : sql``}
       order by a.published_at desc, a.id desc
       limit ${limit + 1}
     `;
@@ -278,6 +288,7 @@ async function readEvent(
     id: event.id,
     title: event.title,
     articleCount: memberIds.length,
+    lockedArticleCount: freeOnly ? members.filter((row) => !row.free).length : 0,
     firstSeenAt: event.first_seen_at.toISOString(),
     lastSeenAt: event.last_seen_at.toISOString(),
     articles: page.map((row) => toFeedItem(row, blendsOf(row.id))),

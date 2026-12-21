@@ -55,6 +55,7 @@ export default function SourcesScreen() {
 
   const listed = pickerSources(sources.data ?? [], prefs);
   const visibleIds = listed.map((s) => s.id);
+  const lockedIds = new Set(listed.filter((s) => s.locked).map((s) => s.id));
   // Until the saved choice is read, a switch shows the default, not the reader's. Without
   // GET /sources, `visibleIds` holds only the reader's own sources, so a toggle would save
   // a choice that drops every curated one.
@@ -100,9 +101,12 @@ export default function SourcesScreen() {
         {predefined
           ? t('sources.predefinedOn')
           : t('sources.custom', {
-              count: (selectedIds(prefs, defaults, known) ?? visibleIds).length,
+              count: (selectedIds(prefs, defaults, known) ?? visibleIds).filter(
+                (id) => !lockedIds.has(id),
+              ).length,
             })}
       </Text>
+      {lockedIds.size > 0 ? <Text style={muted}>{t('sources.lockedNote')}</Text> : null}
       {predefined ? null : (
         <Pressable
           accessibilityRole="button"
@@ -202,16 +206,21 @@ export default function SourcesScreen() {
       <View style={styles.rowText}>
         <Text style={text}>{item.name}</Text>
         <Text style={muted}>
-          {item.isCurated ? item.language : `${item.language} · ${t('sources.addedByYou')}`}
+          {[
+            item.language,
+            ...(item.isCurated ? [] : [t('sources.addedByYou')]),
+            ...(item.locked ? [t('sources.locked')] : []),
+          ].join(' · ')}
         </Text>
       </View>
       <Switch
         {...switchColors(theme)}
-        accessibilityLabel={item.name}
-        value={isSelected(prefs, item.id, defaults)}
-        disabled={!canToggle}
+        accessibilityLabel={item.locked ? `${item.name}, ${t('sources.locked')}` : item.name}
+        value={!item.locked && isSelected(prefs, item.id, defaults)}
+        disabled={!canToggle || !!item.locked}
         onValueChange={() => {
-          if (canToggle) updateSourcePrefs((p) => toggleSource(p, item.id, visibleIds, defaults));
+          if (canToggle && !item.locked)
+            updateSourcePrefs((p) => toggleSource(p, item.id, visibleIds, defaults));
         }}
       />
     </View>

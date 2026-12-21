@@ -1,4 +1,5 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import {
   CountryCodeSchema,
   InvalidUrlError,
@@ -16,6 +17,8 @@ export interface SourceRouteDeps {
   /** Undefined when the database is not configured; routes then answer 503. */
   sources?: SourceStore;
   fetchPage: PageFetcher;
+  /** Whether this reader's plan has only the free outlets; the others are then `locked`. */
+  freeOnly?: (c: Context) => Promise<boolean>;
   /** Deadline for one whole feed discovery; defaults to DEFAULT_DISCOVERY_DEADLINE_MS. */
   discoveryDeadlineMs?: number;
 }
@@ -118,7 +121,10 @@ export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
 
   app.openapi(listRoute, async (c) => {
     if (!deps.sources) return c.json(unconfigured, 503);
-    const sources = await deps.sources.list(c.req.valid('query'));
+    const sources = await deps.sources.list({
+      ...c.req.valid('query'),
+      freeOnly: await deps.freeOnly?.(c),
+    });
     return c.json({ sources }, 200);
   });
 

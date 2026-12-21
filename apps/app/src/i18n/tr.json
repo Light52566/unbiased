@@ -56,7 +56,9 @@
     "addFailed": "Bu kaynak eklenemedi. Adresi kontrol edip tekrar deneyin.",
     "noFeed": "Bu adreste bir haber akışı bulunamadı.",
     "languageRequired": "Bu akış dilini belirtmiyor. Bir dil kodu girip tekrar deneyin.",
-    "rateLimited": "Çok fazla deneme yapıldı. Bir dakika bekleyip tekrar deneyin."
+    "rateLimited": "Çok fazla deneme yapıldı. Bir dakika bekleyip tekrar deneyin.",
+    "locked": "Altın ve Elmas planda",
+    "lockedNote": "Planınız ücretsiz kaynakları içerir. Diğerleri Altın ve Elmas planla gelir."
   },
   "sourceLists": {
     "title": "Kaynak listeleriniz",
@@ -120,7 +122,9 @@
         "llm": "LLM",
         "classifier": "BERT"
       }
-    }
+    },
+    "lockedTitle": "Altın ve Elmas planda",
+    "locked": "Bu haber, Altın ve Elmas planla gelen bir kaynaktan."
   },
   "lists": {
     "title": "Listeler",
@@ -208,7 +212,9 @@
       "unscored_other": "{{count}} haber bu eksende henüz puanlanmadı.",
       "noAxes": "Kaynakları karşılaştırmak için Ayarlar'dan en az bir eksen seçin.",
       "uncalibratedNote": "İçi boş noktalar kalibre edilmemiş puanlardır: o ülke ve dil için henüz doğrulanmamış kaba tahminler."
-    }
+    },
+    "locked_one": "{{count}} haber daha Altın ve Elmas plandaki bir kaynaktan. Dağılım onu da sayar.",
+    "locked_other": "{{count}} haber daha Altın ve Elmas plandaki kaynaklardan. Dağılım onları da sayar."
   },
   "score": {
     "title": "Metin puanla",

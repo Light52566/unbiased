@@ -15,6 +15,8 @@ export const SourceSchema = z.object({
   ownership: z.string().min(1).nullable(),
   /** True for sources on the curated lists in data/sources/. */
   isCurated: z.boolean(),
+  /** True when the plan of the reader who asked does not include this outlet. */
+  locked: z.boolean().optional(),
 });
 export type Source = z.infer<typeof SourceSchema>;
 

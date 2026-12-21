@@ -123,7 +123,7 @@ describe('GET /articles/{id}', () => {
       components: { schemas: Record<string, unknown> };
     };
     const responses = Object.keys(doc.paths['/articles/{id}']?.get?.responses ?? {});
-    expect(responses.sort()).toEqual(['200', '400', '404', '503']);
+    expect(responses.sort()).toEqual(['200', '400', '403', '404', '503']);
     expect(JSON.stringify(doc.components.schemas.ArticleDetail)).toContain('"evidence"');
     expect(JSON.stringify(doc.components.schemas.ArticleDetail)).toContain(
       '"disagreement":{"type":["number","null"]',

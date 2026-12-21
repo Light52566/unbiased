@@ -96,6 +96,22 @@ describe('Source picker', () => {
     expect(screen.getByRole('switch', { name: 'Sample Wire' }).props.value).toBe(false);
   });
 
+  it('shows outlets outside the plan as locked and off, and counts only the others', async () => {
+    mockApi(undefined, [
+      { ...daily, locked: true },
+      { ...haber, locked: false },
+    ]);
+    await save({ off: [], on: [haber.id], custom: [] });
+    await renderRouter(routes, { initialUrl: '/sources' });
+
+    expect(await screen.findByText(en.sources.lockedNote)).toBeTruthy();
+    const locked = screen.getByRole('switch', { name: `Sample Daily, ${en.sources.locked}` });
+    expect(locked.props.value).toBe(false);
+    expect(locked.props.disabled).toBe(true);
+    expect(screen.getByRole('switch', { name: 'Örnek Haber' }).props.disabled).toBe(false);
+    expect(screen.getByText(en.sources.custom.replace('{{count}}', '1'))).toBeTruthy();
+  });
+
   it('switching a source on keeps the region defaults on and saves the choice', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/sources' });

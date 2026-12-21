@@ -306,8 +306,7 @@ describe.skipIf(!url)('GET /events on Postgres', () => {
       inserted.articles.push(added);
     };
     const isMemberRead = (args: unknown[]) =>
-      Array.isArray(args[0]) &&
-      String(args[0][0]).includes('select article_id from event_articles');
+      Array.isArray(args[0]) && String(args[0][0]).includes('select ea.article_id, s.in_free_plan');
     // Proxies the pool and any transaction it begins; only the member-id query is delayed.
     const intercept = <T extends object>(target: T): T =>
       new Proxy(target, {

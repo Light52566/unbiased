@@ -56,7 +56,9 @@
     "addFailed": "Couldn't add this source. Check the URL and try again.",
     "noFeed": "No news feed was found at this address.",
     "languageRequired": "This feed doesn't say its language. Enter a language code and try again.",
-    "rateLimited": "Too many attempts. Wait a minute and try again."
+    "rateLimited": "Too many attempts. Wait a minute and try again.",
+    "locked": "In Gold and Diamond",
+    "lockedNote": "Your plan includes the free outlets. The others come with Gold and Diamond."
   },
   "sourceLists": {
     "title": "Your source lists",
@@ -120,7 +122,9 @@
         "llm": "LLM",
         "classifier": "BERT"
       }
-    }
+    },
+    "lockedTitle": "In Gold and Diamond",
+    "locked": "This story is from an outlet that comes with Gold and Diamond."
   },
   "lists": {
     "title": "Lists",
@@ -208,7 +212,9 @@
       "unscored_other": "{{count}} stories are not scored on this axis yet.",
       "noAxes": "Pick at least one axis in Settings to compare outlets.",
       "uncalibratedNote": "Hollow dots are uncalibrated scores: rough estimates not yet checked for that country and language."
-    }
+    },
+    "locked_one": "{{count}} more article is from an outlet in Gold and Diamond. The spread counts it too.",
+    "locked_other": "{{count}} more articles are from outlets in Gold and Diamond. The spread counts them too."
   },
   "score": {
     "title": "Score a snippet",

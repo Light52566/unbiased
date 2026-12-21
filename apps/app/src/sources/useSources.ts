@@ -3,7 +3,7 @@ import { sourcesQueryKey, type AddSourceRequest } from '@unbiased/shared';
 import { getLocales } from 'expo-localization';
 import { useEffect } from 'react';
 
-import { api } from '@/api/client';
+import { readerApi } from '@/api/reader';
 
 import { addCustomSource, fromLegacy, pickerSources, pruneChoice, type SourcePrefs } from './prefs';
 import { defaultSourceIds, detectRegion } from './region';
@@ -13,7 +13,7 @@ import { updateSourcePrefs, useSourcePrefs } from './useSourcePrefs';
 export function useSources() {
   return useQuery({
     queryKey: sourcesQueryKey(),
-    queryFn: ({ signal }) => api.getSources({}, { signal }),
+    queryFn: ({ signal }) => readerApi.getSources({}, { signal }),
   });
 }
 
@@ -75,7 +75,7 @@ export function useDefaultSources() {
 /** POST /sources, then remember the source on this device and switch it on. */
 export function useAddSource() {
   return useMutation({
-    mutationFn: (request: AddSourceRequest) => api.addSource(request),
+    mutationFn: (request: AddSourceRequest) => readerApi.addSource(request),
     onSuccess: (source) => updateSourcePrefs((prefs) => addCustomSource(prefs, source)),
   });
 }

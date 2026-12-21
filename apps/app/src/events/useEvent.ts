@@ -1,7 +1,7 @@
 import { skipToken, useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
 import { eventQueryKey, type EventDetail } from '@unbiased/shared';
 
-import { api } from '@/api/client';
+import { readerApi } from '@/api/reader';
 import { eventScope } from '@/events/compare';
 import { feedFilterFor, pickerSources } from '@/sources/prefs';
 import { useDefaultSources } from '@/sources/useSources';
@@ -51,7 +51,7 @@ export function useEvent(id: string | undefined) {
     queryKey: eventQueryKey(id ?? '', languages),
     queryFn: id
       ? ({ pageParam, signal }) =>
-          api.getEvent(id, {
+          readerApi.getEvent(id, {
             languages,
             limit: EVENT_ARTICLES_PAGE_SIZE,
             cursor: pageParam,
