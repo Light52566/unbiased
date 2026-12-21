@@ -7,8 +7,8 @@ import { createPgAdminStore } from './admin-store.js';
 import { createApp } from './app.js';
 import { account, session, user, verification } from '@unbiased/db';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { drizzle } from 'drizzle-orm/postgres-js';
 import { authConfigFromEnv, createAuth } from './auth.js';
+import { connectAuthDb } from './auth-db.js';
 import { smtpMagicLinkSender } from './auth-email.js';
 import { FEED_PEER_LIMIT_DEFAULT, makeGetArticle } from './articles.js';
 import { makeListAxes } from './axes.js';
@@ -61,7 +61,8 @@ const auth =
   sql && authConfig && listStore
     ? createAuth({
         config: authConfig,
-        database: drizzleAdapter(drizzle(sql), {
+        // Its own pool: drizzle would change how the shared `sql` client parses dates.
+        database: drizzleAdapter(connectAuthDb(process.env.DATABASE_URL!), {
           provider: 'pg',
           schema: { user, session, account, verification },
         }),
