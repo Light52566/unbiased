@@ -1,6 +1,6 @@
 import type { AdminSource, AdminStats, Plan, PlanReader } from '@unbiased/shared';
 import { CLIENT_ID_HEADER } from '@unbiased/shared';
-import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
+import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 
 import { writeAdminToken } from '@/admin/api';
 import { apiBaseUrl } from '@/api/client';
@@ -229,6 +229,15 @@ describe('Admin dashboard', () => {
     expect(screen.getByLabelText(`2026-12-11: ${summary}`)).toBeTruthy();
     const empty = 'Success rate no fetches · 0 ok, 0 failed, 0 skipped (robots.txt)';
     expect(screen.getByLabelText(`2026-12-10: ${empty}`)).toBeTruthy();
+    // The day with no fetches is a muted outline, not a solid bar like a real rate.
+    const bar = (start: string) =>
+      within(screen.getByLabelText(title)).getByTestId(`bar-${start}`).props.style;
+    expect(bar('2026-12-10').borderStyle).toBe('dashed');
+    expect(bar('2026-12-11').borderStyle).toBeUndefined();
+    const cost = en.chart.cost.replace('{{bucket}}', 'day');
+    expect(
+      within(screen.getByLabelText(cost)).getByTestId('bar-2026-12-10').props.style.borderStyle,
+    ).toBeUndefined();
     expect(
       screen.getByText(/Örnek Haber \(TR\): 5 of 20 failed, last status timeout/),
     ).toBeTruthy();
