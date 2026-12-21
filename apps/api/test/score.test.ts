@@ -305,6 +305,7 @@ describe('GET /me/usage', () => {
   it('answers 401 signed out, and the usage of the reader who asks', async () => {
     const usage = {
       plan: { id: 'gold', snippetWordsPerMonth: 1000, customSources: 0, allSources: true },
+      customSources: { used: 0, limit: 0 },
       snippetWords: { used: 8, limit: 1000, resetsAt: '2027-01-01T00:00:00.000Z' },
     };
     const asked: string[] = [];

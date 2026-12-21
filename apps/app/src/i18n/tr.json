@@ -58,7 +58,14 @@
     "languageRequired": "Bu akış dilini belirtmiyor. Bir dil kodu girip tekrar deneyin.",
     "rateLimited": "Çok fazla deneme yapıldı. Bir dakika bekleyip tekrar deneyin.",
     "locked": "Altın ve Elmas planda",
-    "lockedNote": "Planınız ücretsiz kaynakları içerir. Diğerleri Altın ve Elmas planla gelir."
+    "lockedNote": "Planınız ücretsiz kaynakları içerir. Diğerleri Altın ve Elmas planla gelir.",
+    "accountRequired": "Kendi kaynaklarınızı eklemek için giriş yapın.",
+    "ownNotInPlan": "Planınız kendi kaynaklarınızı eklemeyi içermiyor.",
+    "ownUsed": "Kendi kaynaklarınız: {{used}} / {{limit}}.",
+    "ownFull": "Yenisini eklemek için birini kaldırın.",
+    "remove": "Kaldır",
+    "removeNamed": "{{name}} kaynağını kaldır",
+    "removeFailed": "Bu kaynak kaldırılamadı. Tekrar deneyin."
   },
   "sourceLists": {
     "title": "Kaynak listeleriniz",

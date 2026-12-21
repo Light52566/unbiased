@@ -85,8 +85,14 @@ export interface ApiClient {
   /**
    * Add a source by feed or site URL. Returns the new source, or the existing one with the
    * same site or feed. A rejected URL throws ApiError with the API's `code` (e.g. `no_feed`).
+   * Where sign-in is on: `account_required` (401), `plan_limit_reached` (403).
    */
   addSource(request: AddSourceRequest, options?: { signal?: AbortSignal }): Promise<Source>;
+  /**
+   * Take a source off the signed-in reader's own ones (`DELETE /me/sources/{id}`), which frees
+   * its place in their plan. Returns their usage after it; fine to repeat.
+   */
+  removeSource(id: string, options?: { signal?: AbortSignal }): Promise<PlanUsage>;
   /** Recent events, most recently seen first, to pick which events the feed shows. */
   getEvents(request?: EventPageRequest & { signal?: AbortSignal }): Promise<EventPage>;
   /**
@@ -177,14 +183,18 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
       signal,
       body,
       method = 'POST',
-    }: { signal?: AbortSignal; body?: unknown; method?: 'POST' | 'PATCH' } = {},
+    }: { signal?: AbortSignal; body?: unknown; method?: 'POST' | 'PATCH' | 'DELETE' } = {},
   ): Promise<unknown> {
     let response: Response;
     try {
       response = await fetchFn(
         `${root}${path}`,
         body === undefined
-          ? { headers: { accept: 'application/json' }, signal }
+          ? {
+              ...(method === 'DELETE' ? { method } : {}),
+              headers: { accept: 'application/json' },
+              signal,
+            }
           : {
               method,
               headers: { accept: 'application/json', 'content-type': 'application/json' },
@@ -242,6 +252,11 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
     async addSource(request, { signal } = {}) {
       const body = await requestJson('/sources', { signal, body: request });
       return parse(SourceSchema, body, '/sources');
+    },
+
+    async removeSource(id, { signal } = {}) {
+      const path = `/me/sources/${encodeURIComponent(id)}`;
+      return parse(PlanUsageSchema, await requestJson(path, { signal, method: 'DELETE' }), path);
     },
 
     async getEvents({ signal, ...request } = {}) {

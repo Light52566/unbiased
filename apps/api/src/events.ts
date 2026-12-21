@@ -21,6 +21,7 @@ import {
   type ArticleSourceRow,
   type FeedCursor,
 } from './feed.js';
+import { outletCondition, type OutletAccess } from './plans/outlets.js';
 
 export const EVENTS_DEFAULT_LIMIT = 20;
 
@@ -36,8 +37,8 @@ export interface EventQuery {
   limit: number;
   /** Position after the last event of a page: `publishedAt` holds its last_seen_at. */
   cursor?: FeedCursor;
-  /** Only events covered by an outlet every plan includes; the counts still cover all. */
-  freeOnly?: boolean;
+  /** Only events one of these outlets covers; the counts still cover all. */
+  outlets?: OutletAccess;
 }
 
 export type { EventPage };
@@ -96,7 +97,7 @@ interface EventRow {
  * that matches the filter, not only the recent ones.
  */
 export function makeListEvents(sql: Sql): ListEvents {
-  return async ({ countries, languages, limit, cursor, freeOnly }) => {
+  return async ({ countries, languages, limit, cursor, outlets }) => {
     const conditions = [
       sql`e.last_seen_at >= now() - make_interval(days => ${EVENT_LIST_WINDOW_DAYS}::int)`,
       ...feedConditions(sql, { countries, languages }),
@@ -117,7 +118,7 @@ export function makeListEvents(sql: Sql): ListEvents {
       where ${sql` and `.join(conditions)}
       group by e.id
       having count(distinct a.source_id) >= ${EVENT_MIN_SOURCES}::int
-        ${freeOnly ? sql`and bool_or(s.in_free_plan) is true` : sql``}
+        and bool_or(${outletCondition(sql, outlets)})
       order by e.last_seen_at desc, e.id desc
       limit ${limit + 1}
     `;
@@ -150,8 +151,8 @@ export interface EventArticlesQuery {
   limit: number;
   /** Position after the last article of a page, as on GET /feed. */
   cursor?: FeedCursor;
-  /** Page only articles from outlets every plan includes; counts and spread still cover all. */
-  freeOnly?: boolean;
+  /** Page only articles from these outlets; counts and spread still cover all. */
+  outlets?: OutletAccess;
 }
 
 /** An event the nightly merge absorbed: `movedTo` is the id of the event that survives. */
@@ -222,7 +223,7 @@ export function makeGetEvent(sql: Sql): GetEvent {
 async function readEvent(
   sql: Queryable,
   id: string,
-  { languages, limit, cursor, freeOnly }: EventArticlesQuery,
+  { languages, limit, cursor, outlets }: EventArticlesQuery,
 ): Promise<EventDetail | EventMoved | undefined> {
   const [event] = await sql<EventHeadRow[]>`
       select e.id, ${eventTitle(sql, languages)} as title, e.first_seen_at, e.last_seen_at
@@ -235,8 +236,8 @@ async function readEvent(
       `;
     return redirect ? { movedTo: redirect.to_event_id } : undefined;
   }
-  const members = await sql<{ article_id: string; free: boolean }[]>`
-        select ea.article_id, s.in_free_plan is true as free
+  const members = await sql<{ article_id: string; allowed: boolean }[]>`
+        select ea.article_id, ${outletCondition(sql, outlets)} as allowed
         from event_articles ea
         join articles a on a.id = ea.article_id
         join sources s on s.id = a.source_id
@@ -257,7 +258,7 @@ async function readEvent(
       join articles a on a.id = ea.article_id
       join sources s on s.id = a.source_id
       where ea.event_id = ${id}::uuid ${after}
-        ${freeOnly ? sql`and s.in_free_plan is true` : sql``}
+        and ${outletCondition(sql, outlets)}
       order by a.published_at desc, a.id desc
       limit ${limit + 1}
     `;
@@ -288,7 +289,7 @@ async function readEvent(
     id: event.id,
     title: event.title,
     articleCount: memberIds.length,
-    lockedArticleCount: freeOnly ? members.filter((row) => !row.free).length : 0,
+    lockedArticleCount: members.filter((row) => !row.allowed).length,
     firstSeenAt: event.first_seen_at.toISOString(),
     lastSeenAt: event.last_seen_at.toISOString(),
     articles: page.map((row) => toFeedItem(row, blendsOf(row.id))),

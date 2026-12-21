@@ -58,7 +58,14 @@
     "languageRequired": "This feed doesn't say its language. Enter a language code and try again.",
     "rateLimited": "Too many attempts. Wait a minute and try again.",
     "locked": "In Gold and Diamond",
-    "lockedNote": "Your plan includes the free outlets. The others come with Gold and Diamond."
+    "lockedNote": "Your plan includes the free outlets. The others come with Gold and Diamond.",
+    "accountRequired": "Sign in to add your own sources.",
+    "ownNotInPlan": "Your plan doesn't include adding your own sources.",
+    "ownUsed": "Your own sources: {{used}} of {{limit}}.",
+    "ownFull": "Remove one to add another.",
+    "remove": "Remove",
+    "removeNamed": "Remove {{name}}",
+    "removeFailed": "Couldn't remove this source. Try again."
   },
   "sourceLists": {
     "title": "Your source lists",

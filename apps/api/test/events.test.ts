@@ -48,7 +48,7 @@ describe('GET /events', () => {
     const res = await app.request('/events');
     expect(res.status).toBe(200);
     expect(EventPageSchema.parse(await res.json())).toEqual(page);
-    expect(calls).toEqual([{ limit: EVENTS_DEFAULT_LIMIT, cursor: undefined, freeOnly: false }]);
+    expect(calls).toEqual([{ limit: EVENTS_DEFAULT_LIMIT, cursor: undefined, outlets: undefined }]);
   });
 
   it('passes countries and languages, the limit and the cursor', async () => {
@@ -59,7 +59,7 @@ describe('GET /events', () => {
     );
     expect(res.status).toBe(200);
     expect(calls).toEqual([
-      { countries: ['TR', 'US'], languages: ['tr'], limit: 5, cursor, freeOnly: false },
+      { countries: ['TR', 'US'], languages: ['tr'], limit: 5, cursor, outlets: undefined },
     ]);
   });
 
@@ -141,7 +141,7 @@ describe('GET /events/{id}', () => {
     expect(res.status).toBe(200);
     expect(EventDetailSchema.parse(await res.json())).toEqual(detail);
     expect(calls).toEqual([
-      [eventId, { limit: EVENT_ARTICLES_DEFAULT_LIMIT, cursor: undefined, freeOnly: false }],
+      [eventId, { limit: EVENT_ARTICLES_DEFAULT_LIMIT, cursor: undefined, outlets: undefined }],
     ]);
   });
 
@@ -150,7 +150,7 @@ describe('GET /events/{id}', () => {
     const cursor = { publishedAt: '2026-12-08T09:00:00.000000Z', id: eventId };
     const res = await app.request(`/events/${eventId}?limit=5&cursor=${encodeCursor(cursor)}`);
     expect(res.status).toBe(200);
-    expect(calls).toEqual([[eventId, { limit: 5, cursor, freeOnly: false }]]);
+    expect(calls).toEqual([[eventId, { limit: 5, cursor, outlets: undefined }]]);
   });
 
   it('passes the preferred title languages', async () => {
@@ -164,7 +164,7 @@ describe('GET /events/{id}', () => {
           languages: ['tr', 'en'],
           limit: EVENT_ARTICLES_DEFAULT_LIMIT,
           cursor: undefined,
-          freeOnly: false,
+          outlets: undefined,
         },
       ],
     ]);

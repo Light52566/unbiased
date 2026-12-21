@@ -709,6 +709,27 @@ export const entitlements = pgTable(
 );
 
 /**
+ * Sources readers added themselves (`plans.custom_sources` each): only the readers linked here
+ * see them. Oldest first counts, so a smaller plan keeps the first ones added.
+ */
+export const userSources = pgTable(
+  'user_sources',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => sources.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ name: 'user_sources_pkey', columns: [t.userId, t.sourceId] }),
+    index('user_sources_source_idx').on(t.sourceId),
+  ],
+);
+
+/**
  * Words each reader has had scored per calendar month (UTC), checked against
  * `plans.snippet_words_per_month`. Counts only: the text itself is not linked to the reader.
  */

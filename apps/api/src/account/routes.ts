@@ -68,6 +68,7 @@ export const AccountExportSchema = z
       .object({ plan: z.string(), grantedBy: z.string(), since: at, endsAt: at.nullable() })
       .nullable(),
     snippetUsage: z.array(z.object({ month: z.string(), words: z.number().int() })),
+    ownSources: z.array(z.object({ name: z.string(), url: z.string(), addedAt: at })),
   })
   .openapi('AccountExport');
 
@@ -100,7 +101,7 @@ const exportRoute = createRoute({
     'Download everything stored about the signed-in reader (GDPR art. 15 and 20, KVKK art. 11)',
   description:
     'Profile, sign-in methods (without tokens), signed-in devices, lists with their items ' +
-    'and notes, synced settings, paid plan and words scored per month, as one JSON file.',
+    'and notes, synced settings, added sources, paid plan and words scored per month, as one JSON file.',
   responses: { 200: json(AccountExportSchema, 'The reader’s data'), ...errors },
 });
 

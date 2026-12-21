@@ -71,6 +71,7 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     sourceId = source!.id;
     await seedReader(ayse);
     await seedReader(mehmet);
+    await sql`insert into user_sources (user_id, source_id) values (${ayse}, ${sourceId})`;
     app = createApp({
       version: 'test',
       checkDb: async () => 'ok',
@@ -105,6 +106,7 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     ]);
     expect(data.plan).toMatchObject({ plan: 'gold', grantedBy: 'admin', endsAt: null });
     expect(data.snippetUsage).toEqual([{ month: '2026-12', words: 42 }]);
+    expect(data.ownSources).toEqual([expect.objectContaining({ name: 'Örnek Gazete' })]);
     const text = JSON.stringify(data);
     expect(text).not.toContain('secret-token');
     expect(text).not.toContain(`t-${ayse}`); // session token
@@ -155,6 +157,10 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     const [counted] = await sql<{ n: number }[]>`
       select count(*)::int as n from articles where source_id = ${sourceId}`;
     expect(counted!.n).toBe(2);
+    // The source only they had added is no longer fetched.
+    expect(await sql`select active from sources where id = ${sourceId}`).toMatchObject([
+      { active: false },
+    ]);
     // The other reader is untouched.
     const other = await app.request('/me/export', { headers: as(mehmet) });
     const data = AccountExportSchema.parse(await other.json());

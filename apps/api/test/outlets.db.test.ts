@@ -7,6 +7,7 @@ import { makeGetArticle } from '../src/articles.js';
 import { connect, type Sql } from '../src/db.js';
 import { makeGetEvent, makeListEvents } from '../src/events.js';
 import { makeListFeed } from '../src/feed.js';
+import type { OutletAccess } from '../src/plans/outlets.js';
 import type { PlanStore } from '../src/plans/store.js';
 import { createPgSourceStore } from '../src/sources/store.js';
 import { as, bearerAuth } from './lists-fixtures.js';
@@ -28,7 +29,11 @@ describe.skipIf(!url)('outlets by plan on Postgres', () => {
 
   /** The reader's id is their plan; signed out is Free, as in the real store. */
   const plans = {
-    forUser: async (id: PlanId | null) => ({ id: id ?? 'free', allSources: !!id && id !== 'free' }),
+    outlets: async (id: PlanId | null): Promise<OutletAccess> => ({
+      allCurated: !!id && id !== 'free',
+      ownIds: [],
+      overLimitIds: [],
+    }),
   } as unknown as PlanStore;
   const makeApp = (signInOn = true) =>
     createApp({

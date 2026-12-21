@@ -1,5 +1,6 @@
 import { ApiError, CountryCodeSchema, LanguageTagSchema, type Source } from '@unbiased/shared';
 import { getLocales } from 'expo-localization';
+import { Link } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -14,6 +15,7 @@ import {
 } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
+import { usePlanUsage } from '@/account/usePlanUsage';
 import { SourceLists } from '@/components/SourceLists';
 import {
   groupByCountry,
@@ -25,7 +27,7 @@ import {
   toggleSource,
 } from '@/sources/prefs';
 import { countryName } from '@/sources/region';
-import { useAddSource, useDefaultSources } from '@/sources/useSources';
+import { useAddSource, useDefaultSources, useRemoveSource } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
 import { switchColors } from '@/theme/switchColors';
 import { layout } from '@/theme/layout';
@@ -35,6 +37,8 @@ function addErrorKey(error: unknown) {
   if (error instanceof ApiError) {
     if (error.code === 'language_required') return 'sources.languageRequired' as const;
     if (error.code === 'no_feed') return 'sources.noFeed' as const;
+    if (error.code === 'account_required') return 'sources.accountRequired' as const;
+    if (error.code === 'plan_limit_reached') return 'sources.ownFull' as const;
     if (error.status === 429) return 'sources.rateLimited' as const;
   }
   return 'sources.addFailed' as const;
@@ -47,6 +51,10 @@ export default function SourcesScreen() {
   const { colors, spacing, fontSize, radius } = theme;
   const { loaded, prefs, sources, defaults, known } = useDefaultSources();
   const add = useAddSource();
+  const { needsAccount, usage } = usePlanUsage();
+  const own = usage?.customSources;
+  const canAdd = !needsAccount && (!own || own.used < own.limit);
+  const remove = useRemoveSource({ account: !!usage });
 
   const [url, setUrl] = useState('');
   const [country, setCountry] = useState(getLocales()[0]?.regionCode ?? '');
@@ -143,49 +151,72 @@ export default function SourcesScreen() {
       <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.lg }}>
         {t('sources.addTitle')}
       </Text>
-      <TextInput
-        accessibilityLabel={t('sources.urlLabel')}
-        placeholder={t('sources.urlPlaceholder')}
-        placeholderTextColor={colors.textMuted}
-        value={url}
-        onChangeText={setUrl}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="url"
-        style={input}
-      />
-      <TextInput
-        accessibilityLabel={t('sources.countryLabel')}
-        placeholder={t('sources.countryPlaceholder')}
-        placeholderTextColor={colors.textMuted}
-        value={country}
-        onChangeText={setCountry}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        maxLength={2}
-        style={input}
-      />
-      <TextInput
-        accessibilityLabel={t('sources.languageLabel')}
-        placeholder={t('sources.languagePlaceholder')}
-        placeholderTextColor={colors.textMuted}
-        value={language}
-        onChangeText={setLanguage}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={input}
-      />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: add.isPending || !url.trim() }}
-        disabled={add.isPending || !url.trim()}
-        onPress={submit}
-        style={button}
-      >
-        <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
-          {add.isPending ? t('sources.adding') : t('sources.add')}
+      {needsAccount ? (
+        <View style={{ gap: spacing.xs }}>
+          <Text style={text}>{t('sources.accountRequired')}</Text>
+          <Link
+            href="/sign-in"
+            accessibilityRole="link"
+            style={{ color: colors.primary, fontSize: fontSize.md }}
+          >
+            {t('auth.signIn')}
+          </Link>
+        </View>
+      ) : null}
+      {own ? (
+        <Text style={muted}>
+          {own.limit === 0 ? t('sources.ownNotInPlan') : t('sources.ownUsed', own)}
+          {own.limit > 0 && own.used >= own.limit ? ` ${t('sources.ownFull')}` : ''}
         </Text>
-      </Pressable>
+      ) : null}
+      {canAdd ? (
+        <>
+          <TextInput
+            accessibilityLabel={t('sources.urlLabel')}
+            placeholder={t('sources.urlPlaceholder')}
+            placeholderTextColor={colors.textMuted}
+            value={url}
+            onChangeText={setUrl}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            style={input}
+          />
+          <TextInput
+            accessibilityLabel={t('sources.countryLabel')}
+            placeholder={t('sources.countryPlaceholder')}
+            placeholderTextColor={colors.textMuted}
+            value={country}
+            onChangeText={setCountry}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={2}
+            style={input}
+          />
+          <TextInput
+            accessibilityLabel={t('sources.languageLabel')}
+            placeholder={t('sources.languagePlaceholder')}
+            placeholderTextColor={colors.textMuted}
+            value={language}
+            onChangeText={setLanguage}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={input}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: add.isPending || !url.trim() }}
+            disabled={add.isPending || !url.trim()}
+            onPress={submit}
+            style={button}
+          >
+            <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
+              {add.isPending ? t('sources.adding') : t('sources.add')}
+            </Text>
+          </Pressable>
+        </>
+      ) : null}
+      {remove.isError ? <Text style={muted}>{t('sources.removeFailed')}</Text> : null}
       {formError ? (
         <Text style={muted}>{formError}</Text>
       ) : add.isError ? (
@@ -213,6 +244,20 @@ export default function SourcesScreen() {
           ].join(' · ')}
         </Text>
       </View>
+      {item.isCurated ? null : (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('sources.removeNamed', { name: item.name })}
+          disabled={!canToggle || remove.isPending}
+          onPress={() => remove.mutate(item.id)}
+          hitSlop={8}
+          style={{ marginRight: spacing.md }}
+        >
+          <Text style={{ color: colors.primary, fontSize: fontSize.sm }}>
+            {t('sources.remove')}
+          </Text>
+        </Pressable>
+      )}
       <Switch
         {...switchColors(theme)}
         accessibilityLabel={item.locked ? `${item.name}, ${t('sources.locked')}` : item.name}

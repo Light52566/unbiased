@@ -9,8 +9,8 @@ import { accountApi } from '@/settings/api';
 export const usageQueryKey = (userId?: string) => ['usage', ...(userId ? [userId] : [])];
 
 /**
- * The signed-in reader's plan and usage, and whether scoring needs them to sign in first
- * (`needsAccount`): only where the server has a sign-in method on.
+ * The signed-in reader's plan and usage, and whether scoring and adding a source need them
+ * to sign in first (`needsAccount`): only where the server has a sign-in method on.
  */
 export function usePlanUsage() {
   const session = authClient.useSession();

@@ -55,6 +55,11 @@ export const PlanGrantSchema = z
   .strict();
 export type PlanGrant = z.input<typeof PlanGrantSchema>;
 
+const CustomSourcesSchema = z.object({
+  used: z.number().int().nonnegative(),
+  limit: z.number().int().nonnegative(),
+});
+
 /** Answer of GET /me/usage: the reader's plan and what they have used of it. */
 export const PlanUsageSchema = z.object({
   plan: PlanSchema,
@@ -64,6 +69,8 @@ export const PlanUsageSchema = z.object({
     /** Start of the next month (UTC), when `used` goes back to 0. */
     resetsAt: TimestampSchema,
   }),
+  /** Sources the reader added; `used` can be over `limit` after a change to a smaller plan. */
+  customSources: CustomSourcesSchema,
 });
 export type PlanUsage = z.infer<typeof PlanUsageSchema>;
 

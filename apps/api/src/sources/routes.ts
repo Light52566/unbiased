@@ -11,14 +11,21 @@ import {
 } from '@unbiased/shared';
 import { discoverFeed, DiscoveryError, DiscoveryTimeoutError } from './discover.js';
 import { FetchError, type PageFetcher } from './safe-fetch.js';
+import type { OutletAccess } from '../plans/outlets.js';
+import type { PlanStore } from '../plans/store.js';
 import type { SourceStore } from './store.js';
 
 export interface SourceRouteDeps {
   /** Undefined when the database is not configured; routes then answer 503. */
   sources?: SourceStore;
   fetchPage: PageFetcher;
-  /** Whether this reader's plan has only the free outlets; the others are then `locked`. */
-  freeOnly?: (c: Context) => Promise<boolean>;
+  /**
+   * Where own sources are counted. Set = adding one needs a signed-in reader with a place left
+   * in their plan; undefined = open to everyone (no way to sign in on this server).
+   */
+  plans?: Pick<PlanStore, 'ownSources' | 'claimSource' | 'releaseSource'>;
+  /** The outlets this reader may see; undefined for every one. */
+  outlets?: (c: Context) => Promise<OutletAccess | undefined>;
   /** Deadline for one whole feed discovery; defaults to DEFAULT_DISCOVERY_DEADLINE_MS. */
   discoveryDeadlineMs?: number;
 }
@@ -93,7 +100,9 @@ const addRoute = createRoute({
   summary: 'Add a source from a feed or site URL',
   description:
     'Discovers the RSS/Atom feed for the URL, validates it and stores a non-curated source. ' +
-    'Only public http(s) hosts are fetched, with size and time limits.',
+    'Only public http(s) hosts are fetched, with size and time limits. Where sign-in is on it ' +
+    "needs an account and a free place for own sources in the reader's plan, and only readers " +
+    'who added the source see it; a curated outlet takes no place.',
   request: {
     body: { required: true, content: { 'application/json': { schema: AddSourceSchema } } },
   },
@@ -101,6 +110,8 @@ const addRoute = createRoute({
     201: json(SourceOut, 'Source created'),
     200: json(SourceOut, 'A source with this site or feed URL already exists'),
     400: json(ApiErrorSchema, 'Invalid request body'),
+    401: json(ApiErrorSchema, 'Adding a source needs an account'),
+    403: json(ApiErrorSchema, "No place left for own sources in the reader's plan"),
     422: json(ApiErrorSchema, 'URL rejected, unreachable, or has no feed'),
     429: {
       ...json(ApiErrorSchema, 'Too many requests from this client'),
@@ -123,7 +134,7 @@ export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
     if (!deps.sources) return c.json(unconfigured, 503);
     const sources = await deps.sources.list({
       ...c.req.valid('query'),
-      freeOnly: await deps.freeOnly?.(c),
+      outlets: await deps.outlets?.(c),
     });
     return c.json({ sources }, 200);
   });
@@ -131,6 +142,14 @@ export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
   app.openapi(addRoute, async (c) => {
     if (!deps.sources) return c.json(unconfigured, 503);
     const body = c.req.valid('json');
+    const userId = c.get('user')?.id;
+    const slots = deps.plans && userId ? await deps.plans.ownSources(userId) : undefined;
+    if (deps.plans && !slots) {
+      return c.json(apiError('account_required', 'Sign in to add a source'), 401);
+    }
+    const full = apiError('plan_limit_reached', 'Your plan has no place left for own sources');
+    // Not when every place is taken: the URL may be one the reader already has.
+    if (slots?.limit === 0) return c.json(full, 403);
 
     let feed;
     try {
@@ -159,7 +178,13 @@ export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
     }
 
     const existing = await deps.sources.findByUrl(siteUrl, feed.feedUrl);
-    if (existing) return c.json(existing, 200);
+    if (existing) {
+      if (deps.plans && userId && !existing.isCurated) {
+        if (!(await deps.plans.claimSource(userId, existing.id))) return c.json(full, 403);
+      }
+      return c.json(existing, 200);
+    }
+    if (slots && slots.used >= slots.limit) return c.json(full, 403);
 
     const language = body.language ?? feed.language;
     if (!language) {
@@ -177,6 +202,13 @@ export function registerSourceRoutes(app: OpenAPIHono, deps: SourceRouteDeps) {
       country: body.country,
       language,
     });
+    if (deps.plans && userId && !source.isCurated) {
+      if (!(await deps.plans.claimSource(userId, source.id))) {
+        // Another request took the last place meanwhile: don't fetch a source nobody has.
+        await deps.plans.releaseSource(userId, source.id);
+        return c.json(full, 403);
+      }
+    }
     return c.json(source, created ? 201 : 200);
   });
 }
