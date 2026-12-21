@@ -19,6 +19,7 @@ import { makeListFeed } from './feed.js';
 import { Redis } from 'ioredis';
 import { clientAddress, envInt, memoryStore, redisStore } from './rate-limit.js';
 import { createPgListStore } from './lists/store.js';
+import { createPgPlanStore } from './plans/store.js';
 import { createPgSettingsStore } from './settings/store.js';
 import { createPgAccountStore } from './account/store.js';
 import { createPgSourceStore } from './sources/store.js';
@@ -129,6 +130,7 @@ const app = createApp({
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
   },
   lists: listStore,
+  plans: sql ? createPgPlanStore(sql) : undefined,
   settings: sql ? createPgSettingsStore(sql) : undefined,
   account: sql ? createPgAccountStore(sql) : undefined,
 });

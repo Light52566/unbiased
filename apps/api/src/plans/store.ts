@@ -1,0 +1,112 @@
+import {
+  PLAN_IDS,
+  type Plan,
+  type PlanGrant,
+  type PlanReader,
+  type PlanUpdate,
+} from '@unbiased/shared';
+
+import type { Sql } from '../db.js';
+
+/** Most paid readers the dashboard lists, newest grant first. */
+export const MAX_PLAN_READERS = 200;
+
+export interface PlanStore {
+  /** Every plan, in PLAN_IDS order. */
+  list(): Promise<Plan[]>;
+  /** Changes the limits given; the others keep their value. */
+  update(update: PlanUpdate): Promise<void>;
+  /** The plan the reader is on now: Free without an entitlement, or once it has ended. */
+  forUser(userId: string | null): Promise<Plan>;
+  /** Readers with a paid plan that has not ended, newest grant first. */
+  readers(): Promise<PlanReader[]>;
+  /** Gives the account with this email a plan by hand; false when there is no such account. */
+  grant(grant: PlanGrant): Promise<boolean>;
+  /** Puts the sources on the free list or takes them off; returns how many exist. */
+  setInFreePlan(ids: string[], inFreePlan: boolean): Promise<number>;
+}
+
+interface PlanRow {
+  id: Plan['id'];
+  snippet_words_per_month: number;
+  custom_sources: number;
+  all_sources: boolean;
+}
+
+const toPlan = (r: PlanRow): Plan => ({
+  id: r.id,
+  snippetWordsPerMonth: r.snippet_words_per_month,
+  customSources: r.custom_sources,
+  allSources: r.all_sources,
+});
+
+export function createPgPlanStore(sql: Sql): PlanStore {
+  return {
+    async list() {
+      const rows = await sql<PlanRow[]>`select * from plans`;
+      return rows.map(toPlan).sort((a, b) => PLAN_IDS.indexOf(a.id) - PLAN_IDS.indexOf(b.id));
+    },
+
+    async update({ id, snippetWordsPerMonth, customSources, allSources }) {
+      await sql`
+        update plans set
+          snippet_words_per_month =
+            coalesce(${snippetWordsPerMonth ?? null}::int, snippet_words_per_month),
+          custom_sources = coalesce(${customSources ?? null}::int, custom_sources),
+          all_sources = coalesce(${allSources ?? null}::boolean, all_sources),
+          updated_at = now()
+        where id = ${id}`;
+    },
+
+    async forUser(userId) {
+      const [row] = await sql<PlanRow[]>`
+        select p.* from plans p
+        where p.id = coalesce(
+          (select plan_id from entitlements
+            where user_id = ${userId} and (ends_at is null or ends_at > now())),
+          'free')`;
+      if (!row) throw new Error('the plans table has no row for this plan; run the migrations');
+      return toPlan(row);
+    },
+
+    async readers() {
+      const rows = await sql<
+        { email: string; plan_id: Plan['id']; granted_by: string; ends_at: Date | null }[]
+      >`
+        select u.email, e.plan_id, e.granted_by, e.ends_at
+        from entitlements e join "user" u on u.id = e.user_id
+        where e.ends_at is null or e.ends_at > now()
+        order by e.updated_at desc, u.email
+        limit ${MAX_PLAN_READERS}`;
+      return rows.map((r) => ({
+        email: r.email,
+        plan: r.plan_id,
+        grantedBy: r.granted_by,
+        endsAt: r.ends_at?.toISOString() ?? null,
+      }));
+    },
+
+    async grant({ email, plan, endsAt }) {
+      const [reader] = await sql<{ id: string }[]>`
+        select id from "user" where lower(email) = lower(${email})`;
+      if (!reader) return false;
+      if (plan === 'free') {
+        await sql`delete from entitlements where user_id = ${reader.id}`;
+        return true;
+      }
+      await sql`
+        insert into entitlements (user_id, plan_id, granted_by, ends_at)
+        values (${reader.id}, ${plan}, 'admin', ${endsAt ?? null}::timestamptz)
+        on conflict (user_id) do update set plan_id = excluded.plan_id,
+          granted_by = excluded.granted_by, ends_at = excluded.ends_at, updated_at = now()`;
+      return true;
+    },
+
+    async setInFreePlan(ids, inFreePlan) {
+      const rows = await sql`
+        update sources set in_free_plan = ${inFreePlan}
+        where id = any(${ids}::uuid[]) returning id`;
+      return rows.length;
+    },
+  };
+}

@@ -46,6 +46,7 @@ sources:
     kind: public_broadcaster
     country: DE
     language: en
+    free_plan: true
     owner: Deutsche Welle
 
   # ── Centre-right / right ──────────────────────────────────────────────────────────

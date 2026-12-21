@@ -3,9 +3,15 @@
 import {
   AdminSourceListSchema,
   AdminStatsSchema,
+  PlanListSchema,
+  PlanReaderListSchema,
   type AdminSource,
   type AdminStats,
   type LlmControlUpdate,
+  type Plan,
+  type PlanGrant,
+  type PlanReader,
+  type PlanUpdate,
   type StatsPeriod,
 } from '@unbiased/shared';
 import { Platform } from 'react-native';
@@ -76,4 +82,16 @@ export const adminApi = {
   setSourcesActive: async (token: string, ids: string[], active: boolean): Promise<void> => {
     await call(token, '/admin/sources/active', { ids, active });
   },
+  setSourcesFree: async (token: string, ids: string[], inFreePlan: boolean): Promise<void> => {
+    await call(token, '/admin/sources/free-plan', { ids, inFreePlan });
+  },
+  plans: async (token: string): Promise<Plan[]> =>
+    PlanListSchema.parse(await call(token, '/admin/plans')).plans,
+  updatePlan: async (token: string, update: PlanUpdate): Promise<Plan[]> =>
+    PlanListSchema.parse(await call(token, '/admin/plans', update)).plans,
+  planReaders: async (token: string): Promise<PlanReader[]> =>
+    PlanReaderListSchema.parse(await call(token, '/admin/plan-readers')).readers,
+  /** Throws AdminError 404 when no account has the email. */
+  grantPlan: async (token: string, grant: PlanGrant): Promise<PlanReader[]> =>
+    PlanReaderListSchema.parse(await call(token, '/admin/plan-readers', grant)).readers,
 };

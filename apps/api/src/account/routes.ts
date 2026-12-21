@@ -64,6 +64,9 @@ export const AccountExportSchema = z
       }),
     ),
     settings: z.array(z.object({ kind: z.string(), data: z.unknown(), updatedAt: at })),
+    plan: z
+      .object({ plan: z.string(), grantedBy: z.string(), since: at, endsAt: at.nullable() })
+      .nullable(),
   })
   .openapi('AccountExport');
 
@@ -96,7 +99,7 @@ const exportRoute = createRoute({
     'Download everything stored about the signed-in reader (GDPR art. 15 and 20, KVKK art. 11)',
   description:
     'Profile, sign-in methods (without tokens), signed-in devices, lists with their items ' +
-    'and notes, and synced settings, as one JSON file.',
+    'and notes, synced settings and paid plan, as one JSON file.',
   responses: { 200: json(AccountExportSchema, 'The reader’s data'), ...errors },
 });
 
@@ -108,7 +111,7 @@ const deleteRoute = createRoute({
   summary: 'Erase the signed-in reader’s account and all personal data (GDPR art. 17, KVKK art. 7)',
   description:
     'Deletes the account, its sessions and sign-in methods, lists and their items, synced ' +
-    'settings and pending sign-in links, at once and for good. The reader is signed out. ' +
+    'settings, paid plan and pending sign-in links, at once and for good. The reader is signed out. ' +
     'Send `{"confirm": true}`. The reader must have signed in within the last 10 minutes; ' +
     'otherwise the answer is 403 `reauthentication_required` and they should sign in again. ' +
     'Each erasure is logged with its time only, never the user id or email.',

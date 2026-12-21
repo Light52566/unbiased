@@ -68,6 +68,10 @@ export const SourceEntrySchema = z.strictObject({
   /** Store only the feed's title and summary, never full text (publisher does not allow it). */
   summary_only: z.boolean().default(false),
   /**
+   * On the free plan's outlet list when first seeded. After that the admin dashboard decides.
+   */
+  free_plan: z.boolean().default(false),
+  /**
    * Set when feed_url is a plain sitemap (every page of the site, no titles): only URLs
    * containing this path, e.g. "/haber/", are fetched as articles.
    */

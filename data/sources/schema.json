@@ -94,6 +94,10 @@
             "default": false,
             "type": "boolean"
           },
+          "free_plan": {
+            "default": false,
+            "type": "boolean"
+          },
           "article_path": {
             "default": null,
             "anyOf": [

@@ -1,0 +1,56 @@
+import { z } from 'zod';
+
+import { TimestampSchema } from './common.ts';
+
+/** The plans, cheapest first. A reader with no entitlement (or no account) is on `free`. */
+export const PLAN_IDS = ['free', 'gold', 'diamond'] as const;
+export const PlanIdSchema = z.enum(PLAN_IDS);
+export type PlanId = z.infer<typeof PlanIdSchema>;
+
+export const PlanLimitsSchema = z.object({
+  /** Words a reader may have scored per calendar month (UTC). */
+  snippetWordsPerMonth: z.number().int().min(0).max(1_000_000),
+  /** Own news sources a reader may add. */
+  customSources: z.number().int().min(0).max(1000),
+  /** Every curated outlet; false = only the outlets on the free list. */
+  allSources: z.boolean(),
+});
+export type PlanLimits = z.infer<typeof PlanLimitsSchema>;
+
+export const PlanSchema = PlanLimitsSchema.extend({ id: PlanIdSchema });
+export type Plan = z.infer<typeof PlanSchema>;
+
+/** Answer of GET and POST /admin/plans: every plan, in PLAN_IDS order. */
+export const PlanListSchema = z.object({ plans: z.array(PlanSchema) });
+
+/** Body of POST /admin/plans: omitted limits keep their value. */
+export const PlanUpdateSchema = PlanLimitsSchema.partial().extend({ id: PlanIdSchema }).strict();
+export type PlanUpdate = z.infer<typeof PlanUpdateSchema>;
+
+/** Body of POST /admin/sources/free-plan: put these outlets on the free list or take them off. */
+export const SourceFreePlanUpdateSchema = z
+  .object({ ids: z.array(z.uuid()).min(1).max(1000), inFreePlan: z.boolean() })
+  .strict();
+
+/** A reader on a paid plan, as the admin dashboard lists them. */
+export const PlanReaderSchema = z.object({
+  email: z.string(),
+  plan: PlanIdSchema,
+  grantedBy: z.string(),
+  /** Null = until changed. */
+  endsAt: TimestampSchema.nullable(),
+});
+export type PlanReader = z.infer<typeof PlanReaderSchema>;
+
+/** Answer of GET and POST /admin/plan-readers. */
+export const PlanReaderListSchema = z.object({ readers: z.array(PlanReaderSchema) });
+
+/** Body of POST /admin/plan-readers. `free` ends the reader's paid plan. */
+export const PlanGrantSchema = z
+  .object({
+    email: z.email().trim().max(320),
+    plan: PlanIdSchema,
+    endsAt: TimestampSchema.nullable().default(null),
+  })
+  .strict();
+export type PlanGrant = z.input<typeof PlanGrantSchema>;

@@ -53,6 +53,7 @@ sources:
     kind: broadcaster
     country: FR
     language: en
+    free_plan: true
     owner: Alpac Capital
 
   # ── Centre-right / right ──────────────────────────────────────────────────────────

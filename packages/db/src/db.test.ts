@@ -8,7 +8,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { fileURLToPath } from 'node:url';
 
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { createDb } from './client.ts';
 import { runMigrations } from './migrate.ts';
@@ -151,6 +151,27 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
       assert.equal(tr?.priorRatings[0]?.rater, 'Örnek Medya Gözlemevi');
     } finally {
       await conn.db.delete(sources).where(inArray(sources.url, urls));
+    }
+  });
+
+  it('takes the free list from YAML once, then keeps what the dashboard chose', async () => {
+    const sourcesDir = fileURLToPath(new URL('../../../data/sources/', import.meta.url));
+    const sabah = eq(sources.url, 'https://www.sabah.com.tr/'); // free_plan: true
+    const birgun = eq(sources.url, 'https://www.birgun.net/'); // not on the free list
+    const free = async (where: typeof sabah) =>
+      (await conn.db.select({ free: sources.inFreePlan }).from(sources).where(where))[0]?.free;
+    // As on a database from before the column: nothing chosen yet.
+    await conn.db.update(sources).set({ inFreePlan: null }).where(or(sabah, birgun));
+    await seed(url, { sourcesDir });
+    assert.deepEqual([await free(sabah), await free(birgun)], [true, false]);
+    try {
+      await conn.db.update(sources).set({ inFreePlan: false }).where(sabah);
+      await conn.db.update(sources).set({ inFreePlan: true }).where(birgun);
+      await seed(url, { sourcesDir });
+      assert.deepEqual([await free(sabah), await free(birgun)], [false, true]);
+    } finally {
+      await conn.db.update(sources).set({ inFreePlan: null }).where(or(sabah, birgun));
+      await seed(url, { sourcesDir });
     }
   });
 

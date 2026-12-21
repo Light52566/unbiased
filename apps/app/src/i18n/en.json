@@ -562,7 +562,31 @@
       "allOff": "Turn off {{count}}",
       "row": "{{country}} · {{language}} · {{count}} articles in 7 days",
       "noFeed": "no feed",
-      "switch": "Fetch {{name}}"
+      "switch": "Fetch {{name}}",
+      "freeIntro": "{{count}} outlets are on the free list. Press Free or Paid only to move an outlet.",
+      "free": "Free",
+      "paid": "Paid only",
+      "freeSwitch": "{{name}} on the free list"
+    },
+    "plans": {
+      "title": "Plans",
+      "intro": "A saved change applies at once. Pick the free outlets under News sources.",
+      "words": "snippet words per month",
+      "ownSources": "own news sources",
+      "allSources": "All outlets",
+      "freeSources": "Free outlets only",
+      "save": "Save {{plan}}"
+    },
+    "planReaders": {
+      "title": "Readers on a paid plan",
+      "intro": "Give a plan to someone who already has an account. Free ends their paid plan.",
+      "email": "Account email",
+      "ends": "Ends on (optional)",
+      "give": "Give plan",
+      "noAccount": "No account has this email. They need to sign in once first.",
+      "none": "Nobody is on a paid plan.",
+      "until": "until {{day}}",
+      "noEnd": "no end date"
     }
   },
   "names": {
@@ -625,5 +649,10 @@
       "sv": "Swedish",
       "tr": "Turkish"
     }
+  },
+  "plan": {
+    "free": "Free",
+    "gold": "Gold",
+    "diamond": "Diamond"
   }
 }

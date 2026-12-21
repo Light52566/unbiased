@@ -15,6 +15,8 @@ import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-nati
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AdminError, adminApi, readAdminToken, writeAdminToken } from '@/admin/api';
 import { BarChart } from '@/admin/BarChart';
+import { PlanReaders, Plans } from '@/admin/Plans';
+import { Button, Card, Chip } from '@/admin/ui';
 import { layout } from '@/theme/layout';
 import { switchColors } from '@/theme/switchColors';
 import { useTheme } from '@/theme/useTheme';
@@ -148,6 +150,8 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
           <ModelCosts stats={stats.data} period={period} />
         </>
       )}
+      <Plans token={token} />
+      <PlanReaders token={token} />
       <Sources token={token} />
       <Pressable accessibilityRole="button" onPress={() => onSignOut()}>
         <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('admin.signOut')}</Text>
@@ -534,6 +538,11 @@ function Sources({ token }: { token: string }) {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin', 'sources'] }),
   });
+  const freePlan = useMutation({
+    mutationFn: ({ id, inFreePlan }: { id: string; inFreePlan: boolean }) =>
+      adminApi.setSourcesFree(token, [id], inFreePlan),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin', 'sources'] }),
+  });
   const shown = useMemo(() => {
     const q = search.trim().toLocaleLowerCase();
     const all = sources.data ?? [];
@@ -542,12 +551,16 @@ function Sources({ token }: { token: string }) {
       [s.name, s.country, s.language, s.url].some((f) => f.toLocaleLowerCase().includes(q)),
     );
   }, [sources.data, search]);
+  const freeCount = (sources.data ?? []).filter((s) => s.inFreePlan).length;
   const activeCount = (sources.data ?? []).filter((s) => s.active).length;
 
   return (
     <Card title={t('admin.sources.title')}>
       <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
         {t('admin.sources.intro', { active: activeCount, total: sources.data?.length ?? 0 })}
+      </Text>
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+        {t('admin.sources.freeIntro', { count: freeCount })}
       </Text>
       <TextInput
         accessibilityLabel={t('admin.sources.search')}
@@ -603,6 +616,24 @@ function Sources({ token }: { token: string }) {
                 {s.hasFeed ? '' : ` · ${t('admin.sources.noFeed')}`}
               </Text>
             </View>
+            {s.isCurated ? (
+              <Pressable
+                {...toggleA11y('checkbox', s.inFreePlan)}
+                accessibilityLabel={t('admin.sources.freeSwitch', { name: s.name })}
+                disabled={freePlan.isPending}
+                onPress={() => freePlan.mutate({ id: s.id, inFreePlan: !s.inFreePlan })}
+                style={{ padding: spacing.sm }}
+              >
+                <Text
+                  style={{
+                    color: s.inFreePlan ? colors.primary : colors.textMuted,
+                    fontSize: fontSize.sm,
+                  }}
+                >
+                  {t(s.inFreePlan ? 'admin.sources.free' : 'admin.sources.paid')}
+                </Text>
+              </Pressable>
+            ) : null}
             <Switch
               {...switchColors(theme)}
               accessibilityLabel={t('admin.sources.switch', { name: s.name })}
@@ -612,87 +643,9 @@ function Sources({ token }: { token: string }) {
           </View>
         ))
       )}
-      {toggle.isError ? <Text style={{ color: colors.text }}>{t('admin.saveFailed')}</Text> : null}
+      {toggle.isError || freePlan.isError ? (
+        <Text style={{ color: colors.text }}>{t('admin.saveFailed')}</Text>
+      ) : null}
     </Card>
-  );
-}
-
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  const { colors, spacing, fontSize, radius } = useTheme();
-  return (
-    <View
-      style={{
-        gap: spacing.sm,
-        padding: spacing.md,
-        borderRadius: radius.md,
-        borderWidth: 1,
-        borderColor: colors.border,
-      }}
-    >
-      <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.lg }}>
-        {title}
-      </Text>
-      {children}
-    </View>
-  );
-}
-
-function Chip({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const { colors, spacing, fontSize, radius } = useTheme();
-  return (
-    <Pressable
-      {...toggleA11y('radio', selected)}
-      onPress={onPress}
-      style={{
-        paddingVertical: spacing.xs,
-        paddingHorizontal: spacing.sm,
-        borderRadius: radius.lg,
-        borderWidth: 1,
-        borderColor: selected ? colors.primary : colors.border,
-        backgroundColor: colors.surface,
-      }}
-    >
-      <Text style={{ color: selected ? colors.primary : colors.text, fontSize: fontSize.sm }}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function Button({
-  label,
-  onPress,
-  disabled,
-}: {
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-}) {
-  const { colors, spacing, fontSize, radius } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{
-        paddingVertical: spacing.sm,
-        paddingHorizontal: spacing.md,
-        borderRadius: radius.md,
-        borderWidth: 1,
-        borderColor: colors.primary,
-        opacity: disabled ? 0.5 : 1,
-      }}
-    >
-      <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{label}</Text>
-    </Pressable>
   );
 }

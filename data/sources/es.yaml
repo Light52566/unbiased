@@ -29,6 +29,7 @@ sources:
     kind: newspaper
     country: ES
     language: en
+    free_plan: true
     owner: PRISA
 
   # ── Centre ────────────────────────────────────────────────────────────────────────

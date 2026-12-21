@@ -54,6 +54,8 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
       values (${list!.id}, ${article!.id}, ${'Not: ' + id})`;
     await sql`insert into user_settings (user_id, kind, data)
       values (${id}, 'axes', ${sql.json({ axes: ['economic'] })})`;
+    await sql`insert into entitlements (user_id, plan_id, granted_by)
+      values (${id}, 'gold', 'admin')`;
     await sql`insert into verification (id, identifier, value, expires_at)
       values (${'v-' + id}, ${'magic-link-' + run + id},
               ${JSON.stringify({ type: 'magic-link', email: email(id).toUpperCase() })},
@@ -100,6 +102,7 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     expect(data.settings).toEqual([
       expect.objectContaining({ kind: 'axes', data: { axes: ['economic'] } }),
     ]);
+    expect(data.plan).toMatchObject({ plan: 'gold', grantedBy: 'admin', endsAt: null });
     const text = JSON.stringify(data);
     expect(text).not.toContain('secret-token');
     expect(text).not.toContain(`t-${ayse}`); // session token

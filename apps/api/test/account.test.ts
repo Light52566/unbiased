@@ -17,6 +17,7 @@ const exported = (id: string): AccountExport => ({
   sessions: [],
   lists: [],
   settings: [],
+  plan: null,
 });
 
 function fakeStore() {

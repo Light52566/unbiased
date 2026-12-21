@@ -18,7 +18,14 @@ import {
   uuid,
   vector,
 } from 'drizzle-orm/pg-core';
-import type { AxisId, EvidenceSpan, LlmPurpose, LocalizedText, ScoreBasis } from '@unbiased/shared';
+import type {
+  AxisId,
+  EvidenceSpan,
+  LlmPurpose,
+  LocalizedText,
+  PlanId,
+  ScoreBasis,
+} from '@unbiased/shared';
 
 /** Dimension of article embeddings (BGE-M3 dense vectors). */
 export const EMBEDDING_DIMENSIONS = 1024;
@@ -70,6 +77,11 @@ export const sources = pgTable(
     articlePath: text('article_path'),
     /** Fetched by the worker. Switched on the admin dashboard; off keeps old articles. */
     active: boolean('active').notNull().default(true),
+    /**
+     * Free readers get this outlet (`plans.all_sources` = false). Null until chosen: the seed
+     * then takes `free_plan` from the curated list; a choice on the admin dashboard stays.
+     */
+    inFreePlan: boolean('in_free_plan'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -651,6 +663,49 @@ export const userSettings = pgTable(
     // Matches SETTINGS_KINDS in @unbiased/shared.
     check('user_settings_kind_check', sql`${t.kind} IN ('sources', 'axes', 'savedFeeds')`),
   ],
+);
+
+/**
+ * What each plan allows, edited on the admin dashboard. The three rows are inserted by the
+ * migration and never by the seed, so a deploy keeps the owner's numbers.
+ */
+export const plans = pgTable(
+  'plans',
+  {
+    id: text('id').$type<PlanId>().primaryKey(),
+    /** Words a reader may have scored per calendar month (UTC). */
+    snippetWordsPerMonth: integer('snippet_words_per_month').notNull(),
+    /** Own news sources a reader may add. */
+    customSources: integer('custom_sources').notNull(),
+    /** Every curated outlet; false = only those with `sources.in_free_plan`. */
+    allSources: boolean('all_sources').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Matches PLAN_IDS in @unbiased/shared.
+    check('plans_id_check', sql`${t.id} IN ('free', 'gold', 'diamond')`),
+    check('plans_limits_check', sql`${t.snippetWordsPerMonth} >= 0 AND ${t.customSources} >= 0`),
+  ],
+);
+
+/** The paid plan a reader holds. No row, or one past `ends_at`, means Free. */
+export const entitlements = pgTable(
+  'entitlements',
+  {
+    userId: text('user_id')
+      .primaryKey()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    planId: text('plan_id')
+      .$type<PlanId>()
+      .notNull()
+      .references(() => plans.id),
+    /** Who granted it: `admin` (by hand on the dashboard) or, later, a payment provider. */
+    grantedBy: text('granted_by').notNull(),
+    /** When the plan ends; null = until changed. */
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    ...authTimestamps(),
+  },
+  (t) => [check('entitlements_plan_check', sql`${t.planId} <> 'free'`)],
 );
 
 /** An article saved to a list, with the reader's optional note. */
