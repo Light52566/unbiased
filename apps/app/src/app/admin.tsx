@@ -143,6 +143,7 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
           <Totals stats={stats.data} />
           <Charts stats={stats.data} />
           <FetchHealth stats={stats.data} />
+          <Purposes stats={stats.data} />
           <Models stats={stats.data} />
           <ModelCosts stats={stats.data} period={period} />
         </>
@@ -399,6 +400,37 @@ function FetchHealth({ stats }: { stats: AdminStats }) {
           ))}
         </View>
       )}
+    </Card>
+  );
+}
+
+/** What the LLM cost went to: pasted snippets or fetched stories, with each one's share. */
+function Purposes({ stats }: { stats: AdminStats }) {
+  const { t } = useTranslation();
+  const { colors, fontSize } = useTheme();
+  const tracked = stats.purposes.reduce((sum, p) => sum + p.costUsd, 0);
+  // Calls from before the split was tracked; under $0.0001 it is only rounding.
+  const untracked = stats.totals.costUsd - tracked;
+  return (
+    <Card title={t('admin.purposes.title')}>
+      {stats.purposes.map((p) => (
+        <Text key={p.purpose} style={{ color: colors.text, fontSize: fontSize.sm }}>
+          {t('admin.purposes.row', {
+            purpose: t(`admin.purposes.${p.purpose}`),
+            cost: usd(p.costUsd),
+            share: tracked > 0 ? Math.round((p.costUsd / tracked) * 100) : 0,
+            tokens: count(p.inputTokens + p.outputTokens),
+            input: count(p.inputTokens),
+            output: count(p.outputTokens),
+            calls: count(p.calls),
+          })}
+        </Text>
+      ))}
+      {untracked >= 0.0001 ? (
+        <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+          {t('admin.purposes.untracked', { cost: usd(untracked) })}
+        </Text>
+      ) : null}
     </Card>
   );
 }

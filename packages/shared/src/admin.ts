@@ -58,6 +58,16 @@ export const ModelCostsSchema = z.object({
 });
 export type ModelCosts = z.infer<typeof ModelCostsSchema>;
 
+/** What an LLM call scored: a pasted snippet (POST /score) or a fetched story. */
+export const LLM_PURPOSES = ['snippet', 'story'] as const;
+export const LlmPurposeSchema = z.enum(LLM_PURPOSES);
+export type LlmPurpose = z.infer<typeof LlmPurposeSchema>;
+
+export const PurposeUsageSchema = ModelUsageSchema.omit({ model: true }).extend({
+  purpose: LlmPurposeSchema,
+});
+export type PurposeUsage = z.infer<typeof PurposeUsageSchema>;
+
 export const StatsPointSchema = z.object({
   /** First day of the bucket (YYYY-MM-DD). */
   start: z.string(),
@@ -125,6 +135,11 @@ export const AdminStatsSchema = z.object({
     activeUsers: z.number().int(),
   }),
   models: z.array(ModelUsageSchema),
+  /**
+   * Usage per purpose in the window, one entry for each of `LLM_PURPOSES`. Calls from before
+   * the split was tracked are in `totals` only, so the two can sum to less than the total.
+   */
+  purposes: z.array(PurposeUsageSchema),
   /** Cost per model for every period, most expensive (all time) first. */
   modelCosts: z.array(ModelCostsSchema),
   series: z.array(StatsPointSchema),

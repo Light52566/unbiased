@@ -19,7 +19,8 @@ The admin dashboard can switch LLM scoring off and override the budget at runtim
 (`llm_control`). `check` reads that row before every call, so a change applies on the next
 call without a restart. Off raises `LLMDisabled` (a `BudgetExhausted`): articles wait,
 exactly as when the budget is spent. Each recorded call also adds its tokens to
-`llm_usage`, per day and model, for the dashboard.
+`llm_usage`, per day and model, and to `llm_purpose_usage`, per day and purpose (pasted
+snippets or fetched stories), for the dashboard.
 
 With two LLM families the cap is split by model (#583): a `DailyBudget` with a `model`
 stops when that model's own spend (from `llm_usage`) reaches its share, and every budget
@@ -34,9 +35,9 @@ made. Without slots (and always for POST /score) the whole budget is there from 
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from psycopg_pool import AsyncConnectionPool
@@ -44,6 +45,9 @@ from psycopg_pool import AsyncConnectionPool
 from worker.config import Settings, parse_slot_times
 
 log = logging.getLogger(__name__)
+
+#: What a call scored: text a reader pasted (POST /score) or a fetched article.
+Purpose = Literal["snippet", "story"]
 
 
 class BudgetExhausted(RuntimeError):
@@ -73,11 +77,13 @@ class LLMControl:
 
 @dataclass(frozen=True)
 class Usage:
-    """Billed tokens of one call, added to `llm_usage` with its cost."""
+    """Billed tokens of one call, added to `llm_usage` and `llm_purpose_usage` with its cost."""
 
     model: str
     input_tokens: int
     output_tokens: int
+    #: Set by `DailyBudget.record` from the budget's own purpose.
+    purpose: Purpose = "story"
 
 
 class SpendLedger(Protocol):
@@ -94,6 +100,7 @@ class MemorySpendLedger:
         self.days: dict[date, float] = {}
         self.usage: dict[tuple[date, str], tuple[int, int, int]] = {}
         self.model_usd: dict[tuple[date, str], float] = {}
+        self.purpose_usd: dict[tuple[date, Purpose], float] = {}
         self.llm_control = LLMControl()
 
     async def spent(self, day: date) -> float:
@@ -106,6 +113,8 @@ class MemorySpendLedger:
         self.days[day] = self.days.get(day, 0.0) + usd
         if usage is not None:
             self.model_usd[(day, usage.model)] = self.model_usd.get((day, usage.model), 0.0) + usd
+            key = (day, usage.purpose)
+            self.purpose_usd[key] = self.purpose_usd.get(key, 0.0) + usd
             calls, tokens_in, tokens_out = self.usage.get((day, usage.model), (0, 0, 0))
             self.usage[(day, usage.model)] = (
                 calls + 1,
@@ -154,6 +163,16 @@ class PostgresSpendLedger:
                     " usd = llm_usage.usd + EXCLUDED.usd, updated_at = now()",
                     (day, usage.model, usage.input_tokens, usage.output_tokens, usd),
                 )
+                await conn.execute(
+                    "INSERT INTO llm_purpose_usage AS u"
+                    " (day, purpose, calls, input_tokens, output_tokens, usd)"
+                    " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, purpose) DO UPDATE SET"
+                    " calls = u.calls + 1,"
+                    " input_tokens = u.input_tokens + EXCLUDED.input_tokens,"
+                    " output_tokens = u.output_tokens + EXCLUDED.output_tokens,"
+                    " usd = u.usd + EXCLUDED.usd, updated_at = now()",
+                    (day, usage.purpose, usage.input_tokens, usage.output_tokens, usd),
+                )
 
     async def control(self) -> LLMControl:
         async with self.pool.connection() as conn:
@@ -199,7 +218,9 @@ class DailyBudget:
     and else `limit_usd` (LLM_DAILY_BUDGET_USD; None = no cap).
 
     Without `model` the share is measured on the day's total spend. With `model` it is
-    measured on that model's own spend, and the whole budget still caps the total."""
+    measured on that model's own spend, and the whole budget still caps the total.
+
+    `purpose` only labels the recorded usage; both purposes draw on the same budget."""
 
     def __init__(
         self,
@@ -209,6 +230,7 @@ class DailyBudget:
         share: float = 1.0,
         model: str | None = None,
         slots: BudgetSlots | None = None,
+        purpose: Purpose = "story",
         now: Callable[[], datetime] = utc_now,
     ) -> None:
         self.ledger = ledger
@@ -216,6 +238,7 @@ class DailyBudget:
         self.limit_usd = limit_usd
         self.share = share
         self.model = model
+        self.purpose: Purpose = purpose
         self._now = now
         self._capped: tuple[date, float] | None = None
         self._disabled_logged = False
@@ -279,6 +302,8 @@ class DailyBudget:
 
     async def record(self, usd: float, usage: Usage | None = None) -> None:
         if usd > 0 or usage is not None:
+            if usage is not None:
+                usage = replace(usage, purpose=self.purpose)
             await self.ledger.add(self.today(), usd, usage)
 
 
@@ -288,11 +313,15 @@ def score_slots(settings: Settings) -> BudgetSlots | None:
 
 
 def daily_budget(
-    settings: Settings, ledger: SpendLedger, slots: BudgetSlots | None = None
+    settings: Settings,
+    ledger: SpendLedger,
+    slots: BudgetSlots | None = None,
+    *,
+    purpose: Purpose = "story",
 ) -> DailyBudget:
     """The budget from LLM_DAILY_BUDGET_USD (None = no cap unless the dashboard sets one).
     Always built, so the dashboard's on/off switch and budget apply."""
-    return DailyBudget(ledger, settings.llm_daily_budget_usd, slots=slots)
+    return DailyBudget(ledger, settings.llm_daily_budget_usd, slots=slots, purpose=purpose)
 
 
 def secondary_budget(

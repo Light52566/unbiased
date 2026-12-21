@@ -11,6 +11,7 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import ValidationError
 from test_score_step import MemoryScoreStore, tr_article
 
+from worker import api
 from worker.api import app, get_scorers
 from worker.budget import (
     BudgetExhausted,
@@ -311,6 +312,50 @@ async def test_family_shares_apply_within_the_open_part() -> None:
     await gemini.check()
     clock.now = istanbul(19)
     await claude.check()  # 0.25 of its 0.5
+
+
+async def test_postgres_splits_usage_between_snippets_and_stories(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    async with pg_pool.connection() as conn:
+        await conn.execute("TRUNCATE llm_spend, llm_usage, llm_purpose_usage, llm_control")
+    ledger = PostgresSpendLedger(pg_pool)
+    clock = Clock(NOW)
+    story = fake_scorer(budget=DailyBudget(ledger, None, now=clock))
+    snippet = fake_scorer(budget=DailyBudget(ledger, None, purpose="snippet", now=clock))
+    for scorer, axes in ((story, AXIS_IDS[:2]), (snippet, AXIS_IDS[:1])):
+        for axis in axes:
+            await scorer.score("Faiz sabit kaldı.", language="tr", country="TR", axis=axis)
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT purpose, calls, input_tokens, output_tokens, usd FROM llm_purpose_usage"
+            " WHERE day = %s ORDER BY purpose",
+            (NOW.date(),),
+        )
+        rows = [(*r[:4], pytest.approx(float(r[4]))) for r in await cur.fetchall()]
+    assert rows == [("snippet", 1, 1000, 200, CALL_USD), ("story", 2, 2000, 400, 2 * CALL_USD)]
+    # The split is a view of the same money: the budget still counts all of it.
+    assert await ledger.spent(NOW.date()) == pytest.approx(3 * CALL_USD)
+
+
+def test_only_the_score_endpoint_records_snippets(monkeypatch: pytest.MonkeyPatch) -> None:
+    purposes: list[str] = []
+
+    def build(*_: object, budget: DailyBudget, **__: object) -> object:
+        purposes.append(budget.purpose)
+        return fake_scorer()
+
+    monkeypatch.setattr(api, "_spend_pool", lambda: None)
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(anthropic_api_key="test"))
+    monkeypatch.setattr(api, "build_llm_scorer", build)
+    monkeypatch.setattr(api, "build_llm_flagger", build)
+    api._configured_scorers.__wrapped__()
+    api._configured_flagger.__wrapped__()
+    assert purposes == ["snippet", "snippet"]
+    ledger = MemorySpendLedger()
+    settings = Settings()
+    for budget in (daily_budget, primary_budget, secondary_budget):
+        assert budget(settings, ledger).purpose == "story"
 
 
 async def test_postgres_control_and_token_usage(pg_pool: AsyncConnectionPool[Any]) -> None:

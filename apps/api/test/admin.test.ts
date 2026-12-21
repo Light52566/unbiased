@@ -31,6 +31,10 @@ function fakeStore(snapshot: Partial<StatsSnapshot> = {}) {
           activeUsers: 12,
         },
         models: [],
+        purposes: [
+          { purpose: 'snippet', calls: 2, inputTokens: 200, outputTokens: 20, costUsd: 0.1 },
+          { purpose: 'story', calls: 8, inputTokens: 800, outputTokens: 80, costUsd: 0.4 },
+        ],
         modelCosts: [],
         buckets: [
           {

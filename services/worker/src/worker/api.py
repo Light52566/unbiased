@@ -134,7 +134,7 @@ def _configured_scorers() -> ScorerRegistry:
     # No response cache: snippets are arbitrary user text and should not pile up in memory.
     # One daily budget for both scorers, kept in the score_articles job's ledger.
     settings = get_settings()
-    budget = daily_budget(settings, PostgresSpendLedger(_spend_pool()))
+    budget = daily_budget(settings, PostgresSpendLedger(_spend_pool()), purpose="snippet")
     registry = ScorerRegistry()
     if settings.anthropic_api_key:
         registry.enable(build_llm_scorer(settings, budget=budget))
@@ -160,7 +160,7 @@ async def get_scorers() -> ScorerRegistry | None:
 
 @lru_cache
 def _configured_flagger() -> LLMFlagger:
-    budget = daily_budget(get_settings(), PostgresSpendLedger(_spend_pool()))
+    budget = daily_budget(get_settings(), PostgresSpendLedger(_spend_pool()), purpose="snippet")
     return build_llm_flagger(budget=budget)
 
 

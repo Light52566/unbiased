@@ -135,6 +135,7 @@ export async function buildStats(
     },
     totals: snap.totals,
     models: snap.models,
+    purposes: snap.purposes,
     modelCosts: snap.modelCosts,
     series,
     failingSources: snap.failingSources,
