@@ -87,6 +87,26 @@ def test_aggregate_filters() -> None:
     assert [r["id"] for r in ex.aggregate(rows)] == ["a1", "a2", "a3"]
 
 
+def test_exclude_outlets_drops_every_article_from_eval_set_outlets(tmp_path: Path) -> None:
+    eval_set = tmp_path / "eval-tr.jsonl"
+    eval_set.write_text(
+        json.dumps({"id": "e1", "outlet": "www.AA.com.tr", "labels": {}}) + "\n\n",
+        encoding="utf-8",
+    )
+    outlets = ex.load_exclude_outlets([eval_set])
+    assert outlets == frozenset({"aa.com.tr"})
+    rows = [
+        score_row("a1", "economic", "llm-rubric@1", 0.2, 0.9),  # aa.com.tr, not in eval by id
+        score_row("a2", "economic", "llm-rubric@1", 0.2, 0.9, source_url="https://sozcu.com.tr"),
+    ]
+    # --exclude alone (by id) keeps a1: same outlet as the eval set, different article.
+    assert [r["id"] for r in ex.aggregate(rows, exclude=ex.load_exclude([eval_set]))] == [
+        "a1",
+        "a2",
+    ]
+    assert [r["id"] for r in ex.aggregate(rows, exclude_outlets=outlets)] == ["a2"]
+
+
 def test_exported_rows_load_as_an_eval_dataset(tmp_path: Path) -> None:
     from worker.eval import load_dataset
 
