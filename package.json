@@ -18,8 +18,8 @@
     "@types/node": "^26.6.12",
     "@unbiased/config": "workspace:*",
     "eslint": "^10.17.0",
-    "prettier": "^3.10.2",
-    "turbo": "^2.11.14",
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17",
     "typescript": "~6.0.3"
   }
 }
