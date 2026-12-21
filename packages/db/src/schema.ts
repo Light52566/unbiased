@@ -78,6 +78,11 @@ export const sources = pgTable(
     /** Fetched by the worker. Switched on the admin dashboard; off keeps old articles. */
     active: boolean('active').notNull().default(true),
     /**
+     * True once no reader has this reader-added source any more (`user_sources`); the worker
+     * then skips it unless it is curated or free. Apart from `active`, which is the admin's.
+     */
+    orphaned: boolean('orphaned').notNull().default(false),
+    /**
      * Free readers get this outlet (`plans.all_sources` = false). Null until chosen: the seed
      * then takes `free_plan` from the curated list; a choice on the admin dashboard stays.
      */

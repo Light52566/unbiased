@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import { createApp } from '../src/app.js';
+import { createPgAdminStore } from '../src/admin-store.js';
 import { connect, type Sql } from '../src/db.js';
 import { createPgPlanStore, type PlanStore } from '../src/plans/store.js';
 import { createPgSourceStore } from '../src/sources/store.js';
@@ -46,8 +47,12 @@ describe.skipIf(!url)('own sources on Postgres', () => {
     const res = await app.request('/sources?country=TR', reader ? { headers: as(reader) } : {});
     return ((await res.json()) as { sources: Source[] }).sources.filter((s) => s.url.includes(run));
   };
-  const active = async (id: string) =>
-    (await sql<{ active: boolean }[]>`select active from sources where id = ${id}`)[0]?.active;
+  /** Whether the worker fetches it: the condition of `list_sources` in worker/store.py. */
+  const fetched = async (id: string) =>
+    (
+      await sql<{ fetched: boolean }[]>`
+        select active and not orphaned as fetched from sources where id = ${id}`
+    )[0]?.fetched;
 
   beforeAll(async () => {
     sql = connect(url)!;
@@ -100,7 +105,7 @@ describe.skipIf(!url)('own sources on Postgres', () => {
 
     expect(await remove(ayse, own[0]!.id)).toEqual({ used: 4, limit: 5 });
     expect(await remove(ayse, own[0]!.id)).toEqual({ used: 4, limit: 5 });
-    expect(await active(own[0]!.id)).toBe(false);
+    expect(await fetched(own[0]!.id)).toBe(false);
     await added(ayse, 6);
 
     // Only the reader who added them sees them.
@@ -129,7 +134,7 @@ describe.skipIf(!url)('own sources on Postgres', () => {
     // Whatever was stored for a refused request is not fetched.
     const [row] = await sql<{ count: number }[]>`
       select count(*)::int as count from sources
-      where url like ${`%gazete1_-${run}%`} and active`;
+      where url like ${`%gazete1_-${run}%`} and active and not orphaned`;
     expect(row!.count).toBe(5);
   });
 
@@ -141,8 +146,34 @@ describe.skipIf(!url)('own sources on Postgres', () => {
     await remove(ayse, first!);
     expect(await plans.claimSource(ayse, shared)).toBe(true);
     await remove(ayse, shared);
-    expect(await active(shared)).toBe(true);
+    expect(await fetched(shared)).toBe(true);
     await remove(bora, shared);
-    expect(await active(shared)).toBe(false);
+    expect(await fetched(shared)).toBe(false);
+  });
+
+  it('leaves a source fetched when one reader removes it while another adds it', async () => {
+    for (const id of [ayse, bora]) await plans.grant({ email: emailOf(id), plan: 'diamond' });
+    await sql`delete from user_sources where user_id = any(${[ayse, bora]})`;
+    const { id } = await added(ayse, 21);
+    let [owner, other] = [ayse, bora];
+    for (let round = 0; round < 40; round++) {
+      await Promise.all([plans.releaseSource(owner, id), plans.claimSource(other, id)]);
+      expect(await fetched(id)).toBe(true);
+      [owner, other] = [other, owner];
+    }
+  });
+
+  it('keeps a source off that an admin switched off, also when it is added again', async () => {
+    const { id } = await added(ayse, 22);
+    await sql`update sources set active = false where id = ${id}`;
+    const listed = async () =>
+      (await createPgAdminStore(sql).listSources()).find((s) => s.id === id);
+    await remove(ayse, id);
+    expect(await listed()).toMatchObject({ active: false, orphaned: true });
+    await added(ayse, 22);
+    expect(await listed()).toMatchObject({ active: false, orphaned: false });
+    expect(await fetched(id)).toBe(false);
+    await sql`update sources set active = true where id = ${id}`;
+    expect(await fetched(id)).toBe(true);
   });
 });
