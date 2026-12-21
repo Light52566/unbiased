@@ -60,8 +60,8 @@ importers:
         specifier: ^6.2.0
         version: 6.2.0
       nodemailer:
-        specifier: ^7.0.13
-        version: 7.0.13
+        specifier: ^10.6.7
+        version: 10.6.7
       postgres:
         specifier: ^4.3.0
         version: 4.3.0
@@ -5327,9 +5327,9 @@ packages:
   node-sqlite3-wasm@0.8.59:
     resolution: {integrity: sha512-BsVATSCxLzgpdj6Ey6bZ72MzhkXTCPmb9aVCqyptiwRojo/hzCCoXILoU0SiU7av+iiSyLCTLsCrV96yNUf2/w==}
 
-  nodemailer@7.0.13:
-    resolution: {integrity: sha512-PNDFSJdP+KFgdsG3ZzMXCgquO7I6McjY2vlqILjtJd0hy8wEvtugS9xKRF2NWlPNGxvLCXlTNIae4serI7dinw==}
-    engines: {node: '>=6.0.0'}
+  nodemailer@10.6.7:
+    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+    engines: {node: '>=20.0.0'}
 
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
@@ -12609,7 +12609,7 @@ snapshots:
   node-sqlite3-wasm@0.8.59:
     optional: true
 
-  nodemailer@7.0.13: {}
+  nodemailer@10.6.7: {}
 
   normalize-path@3.0.0: {}
 
