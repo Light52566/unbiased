@@ -3,6 +3,9 @@
 // web). It carries no account, device or IP data; the API stores only its SHA-256.
 // Readers can turn the count off in Settings (#672): the stored id is then replaced by `off`
 // and no id is sent until they turn it back on.
+// The id is stored with its creation time and replaced by a fresh, unlinkable one once it is
+// older than MAX_AGE_MS, so it is renewed at least every 13 months (CNIL audience measurement
+// exemption, #732). Ids stored before that (a bare UUID, age unknown) are replaced too.
 import { CLIENT_ID_HEADER } from '@unbiased/shared';
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
@@ -10,6 +13,32 @@ import { Platform } from 'react-native';
 const NAME = 'unbiased.client-id.v1';
 const OFF = 'off';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** 390 days: shorter than any run of 13 calendar months (at least 393 days). */
+export const MAX_AGE_MS = 390 * DAY_MS;
+
+type Stored = { id: string; createdAt: number };
+
+/** The stored id and its creation time, or null for anything else (missing, legacy, corrupt). */
+function parse(text: string): Stored | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null) return null;
+    const { id, createdAt } = value as Partial<Stored>;
+    if (typeof id !== 'string' || !UUID.test(id)) return null;
+    if (typeof createdAt !== 'number' || !Number.isFinite(createdAt)) return null;
+    return { id, createdAt };
+  } catch {
+    return null;
+  }
+}
+
+/** A fresh id, stored with the current time. */
+async function fresh(): Promise<string> {
+  const id = randomId();
+  await write(JSON.stringify({ id, createdAt: Date.now() } satisfies Stored));
+  return id;
+}
 
 /** A random v4 UUID. Not a secret, so Math.random is an acceptable fallback. */
 export function randomId(): string {
@@ -32,15 +61,15 @@ async function read(): Promise<string | null> {
   }
 }
 
-async function write(id: string): Promise<void> {
+async function write(text: string): Promise<void> {
   try {
     if (Platform.OS === 'web') {
-      globalThis.localStorage?.setItem(NAME, id);
+      globalThis.localStorage?.setItem(NAME, text);
       return;
     }
     const file = new File(Paths.document, NAME);
     if (!file.exists) file.create();
-    await file.write(id);
+    await file.write(text);
   } catch {
     // Not stored: this launch counts under a fresh id.
   }
@@ -48,15 +77,19 @@ async function write(id: string): Promise<void> {
 
 let pending: Promise<string | null> | undefined;
 
-/** This install's id, made and stored on first use; null when the reader turned counting off. */
+/**
+ * This install's id, made and stored on first use and renewed once older than MAX_AGE_MS;
+ * null when the reader turned counting off (renewal never turns counting back on).
+ */
 export function clientId(): Promise<string | null> {
   pending ??= (async () => {
-    const stored = (await read())?.trim();
-    if (stored === OFF) return null;
-    if (stored && UUID.test(stored)) return stored;
-    const id = randomId();
-    await write(id);
-    return id;
+    const text = (await read())?.trim();
+    if (text === OFF) return null;
+    const stored = text ? parse(text) : null;
+    const age = stored ? Date.now() - stored.createdAt : NaN;
+    // A creation time in the future (clock moved back) counts as expired too.
+    if (stored && age >= 0 && age < MAX_AGE_MS) return stored.id;
+    return fresh();
   })();
   return pending;
 }
@@ -71,9 +104,14 @@ export async function deviceCounted(): Promise<boolean> {
  * it back on starts a fresh one that can't be linked to the old.
  */
 export async function setDeviceCounted(counted: boolean): Promise<void> {
-  const next = counted ? randomId() : null;
-  pending = Promise.resolve(next);
-  await write(next ?? OFF);
+  if (counted) {
+    const next = fresh();
+    pending = next;
+    await next;
+    return;
+  }
+  pending = Promise.resolve(null);
+  await write(OFF);
 }
 
 /** For tests: forget the id read in this process. */
