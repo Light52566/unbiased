@@ -63,6 +63,8 @@ export type EventAxisSpread = z.infer<typeof EventAxisSpreadSchema>;
 export const EventDetailSchema = EventBaseSchema.extend({
   /** Every member article; 0 for an event the clusterer has emptied. */
   articleCount: z.number().int().nonnegative(),
+  /** Of those, the articles left out of `articles` because the reader's plan lacks the outlet. */
+  lockedArticleCount: z.number().int().nonnegative().optional(),
   /** One page of member articles, newest first, each with its outlet and global score per axis. */
   articles: z.array(FeedItemSchema),
   /** Cursor for the next page of `articles`; null on the last page. */

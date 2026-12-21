@@ -56,7 +56,7 @@ export default function FeedScreen() {
       order={order}
       onOrderChange={(next) => navigate(urlFilter, next)}
       orderUnavailable={demoMode}
-      sources={pickerSources(sources.data ?? [], prefs)}
+      sources={pickerSources(sources.data ?? [], prefs).filter((s) => !s.locked)}
       actions={ready && filter ? <SaveFeed filter={filter} order={order} /> : null}
     />
   );

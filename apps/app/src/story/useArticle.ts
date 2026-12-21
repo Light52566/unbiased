@@ -1,13 +1,18 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { ApiError, articleQueryKey, type FeedFilter } from '@unbiased/shared';
 
-import { api } from '@/api/client';
+import { readerApi } from '@/api/reader';
 import { feedFilterFor } from '@/sources/prefs';
 import { useDefaultSources } from '@/sources/useSources';
 
 /** True when the API said the article does not exist. */
 export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
+}
+
+/** True when the reader's plan does not include the article's outlet. */
+export function isPlanRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'plan_required';
 }
 
 /**
@@ -23,7 +28,7 @@ function useFeedFilter(): FeedFilter | undefined {
 }
 
 /**
- * One article with its source. A 404 is final, so it is not retried.
+ * One article with its source. A 404 or an outlet outside the plan is final, so it is not retried.
  * With no id the query is skipped and stays pending; the caller shows not-found.
  * The story does not wait for the sources: it loads without a filter first, and once the
  * feed filter is known it is fetched again with it while the first result stays on screen.
@@ -32,8 +37,9 @@ export function useArticle(id: string | undefined) {
   const filter = useFeedFilter();
   return useQuery({
     queryKey: articleQueryKey(id ?? '', filter),
-    queryFn: id ? ({ signal }) => api.getArticle(id, { filter, signal }) : skipToken,
-    retry: (failureCount, error) => !isNotFound(error) && failureCount < 1,
+    queryFn: id ? ({ signal }) => readerApi.getArticle(id, { filter, signal }) : skipToken,
+    retry: (failureCount, error) =>
+      !isNotFound(error) && !isPlanRequired(error) && failureCount < 1,
     // Keep showing the same story (never another one) while the filtered request runs.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === id ? previous : undefined,

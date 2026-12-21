@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { eventsQueryKey, type EventPageRequest } from '@unbiased/shared';
 
-import { api } from '@/api/client';
+import { readerApi } from '@/api/reader';
 
 export const EVENTS_PAGE_SIZE = 20;
 /** Events the filter sheet shows before "More events". */
@@ -19,7 +19,8 @@ export function useEvents(
   const request = { countries, languages, limit: pageSize };
   return useInfiniteQuery({
     queryKey: eventsQueryKey(JSON.parse(JSON.stringify(request)) as typeof request),
-    queryFn: ({ pageParam, signal }) => api.getEvents({ ...request, cursor: pageParam, signal }),
+    queryFn: ({ pageParam, signal }) =>
+      readerApi.getEvents({ ...request, cursor: pageParam, signal }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 5 * 60 * 1000,

@@ -146,6 +146,11 @@ export default function EventScreen() {
           {title}
         </Text>
         <Text style={muted}>{t('events.articleCount', { count: data.articleCount })}</Text>
+        {data.lockedArticleCount ? (
+          <Text testID="event-locked" style={muted}>
+            {t('events.locked', { count: data.lockedArticleCount })}
+          </Text>
+        ) : null}
         <Text testID="event-countries" style={muted}>
           {t('events.compare.countries', { list: countries.join(', ') })}
         </Text>
@@ -187,7 +192,10 @@ export default function EventScreen() {
       {event.hasNextPage ? (
         <View testID="event-more" style={{ alignItems: 'center', gap: spacing.sm }}>
           <Text style={muted}>
-            {t('events.shownOf', { shown: data.articles.length, count: data.articleCount })}
+            {t('events.shownOf', {
+              shown: data.articles.length,
+              count: data.articleCount - (data.lockedArticleCount ?? 0),
+            })}
           </Text>
           {event.isFetchingNextPage ? (
             <ActivityIndicator

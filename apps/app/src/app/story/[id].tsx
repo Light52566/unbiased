@@ -1,10 +1,11 @@
 import { formatPublishedAt } from '@unbiased/ui';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Link, Stack, useLocalSearchParams } from 'expo-router';
 import type { GenerateMetadataFunction } from 'expo-router/server';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
+import { authClient } from '@/auth/client';
 import { HomeBackButton, useHomeBackOptions } from '@/components/HomeBack';
 import { SaveButton } from '@/components/SaveButton';
 import { StoryScores } from '@/components/StoryScores';
@@ -12,7 +13,7 @@ import { isWebUrl, openStory } from '@/feed/openStory';
 import { toSavedArticle } from '@/lists/model';
 import { genericMetadata, loadStoryMetadata, storyMetadataCache } from '@/story/metadata';
 import { firstParam, isStoryId } from '@/story/params';
-import { isNotFound, useArticle } from '@/story/useArticle';
+import { isNotFound, isPlanRequired, useArticle } from '@/story/useArticle';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
@@ -39,7 +40,13 @@ export default function StoryScreen() {
   const article = useArticle(id);
   const backOptions = useHomeBackOptions('feed');
   const notFound = id === undefined || (article.isError && isNotFound(article.error));
-  const unavailable = notFound ? t('story.unavailableTitle') : undefined;
+  const locked = article.isError && isPlanRequired(article.error);
+  const signedIn = !!authClient.useSession().data;
+  const unavailable = notFound
+    ? t('story.unavailableTitle')
+    : locked
+      ? t('story.lockedTitle')
+      : undefined;
   // Matches the server-rendered title, and keeps it right after in-app navigation.
   useDocumentTitle(article.data?.title ?? unavailable);
 
@@ -59,7 +66,7 @@ export default function StoryScreen() {
         ]}
       >
         {header}
-        {notFound ? (
+        {unavailable ? (
           <Text
             accessibilityRole="header"
             style={{ color: colors.text, fontSize: fontSize.lg, fontWeight: '700' }}
@@ -68,9 +75,18 @@ export default function StoryScreen() {
           </Text>
         ) : null}
         <Text style={{ color: colors.textMuted, fontSize: fontSize.md, textAlign: 'center' }}>
-          {notFound ? t('story.notFound') : t('story.error')}
+          {notFound ? t('story.notFound') : locked ? t('story.locked') : t('story.error')}
         </Text>
-        {notFound ? (
+        {locked && !signedIn ? (
+          <Link
+            href="/sign-in"
+            accessibilityRole="link"
+            style={{ color: colors.primary, fontSize: fontSize.md }}
+          >
+            {t('auth.signIn')}
+          </Link>
+        ) : null}
+        {notFound || locked ? (
           <HomeBackButton tab="feed" inline />
         ) : (
           <Pressable

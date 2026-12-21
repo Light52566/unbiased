@@ -273,6 +273,12 @@ describe('event compare screen', () => {
     expect(axis.getByText('1 story is not scored on this axis yet.')).toBeTruthy();
   });
 
+  it('says how many articles come from outlets outside the plan', async () => {
+    mockApi({ detail: { ...DETAIL, articles: ARTICLES.slice(0, 1), lockedArticleCount: 2 } });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+    expect(await screen.findByText(/^2 more articles are from outlets in Gold/)).toBeTruthy();
+  });
+
   it('draws one dot per outlet and stacks outlets with the same score', async () => {
     const same = outlet(3, 'Yeni Örnek', { language: 'tr', country: 'TR' }, 0.1);
     mockApi({ detail: { ...DETAIL, articles: [ARTICLES[0]!, ARTICLES[1]!, same] } });

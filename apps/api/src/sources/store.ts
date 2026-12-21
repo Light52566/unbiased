@@ -4,6 +4,8 @@ import type { Sql } from '../db.js';
 export interface SourceQuery {
   country?: string;
   language?: string;
+  /** Marks as `locked` every outlet that not every plan includes. */
+  freeOnly?: boolean;
 }
 
 export interface NewUserSource {
@@ -45,14 +47,14 @@ const toSource = (r: SourceRow): Source => ({
 /** SourceStore backed by the `sources` table (see packages/db/src/schema.ts). */
 export function createPgSourceStore(sql: Sql): SourceStore {
   return {
-    async list({ country, language }) {
-      const rows = await sql<SourceRow[]>`
-        select id, name, url, country, language, ownership, is_curated
+    async list({ country, language, freeOnly }) {
+      const rows = await sql<(SourceRow & { in_free_plan: boolean | null })[]>`
+        select id, name, url, country, language, ownership, is_curated, in_free_plan
         from sources
         where (${country ?? null}::text is null or country = ${country ?? null})
           and (${language ?? null}::text is null or language = ${language ?? null})
         order by is_curated desc, name asc`;
-      return rows.map(toSource);
+      return rows.map((r) => ({ ...toSource(r), locked: !!freeOnly && !r.in_free_plan }));
     },
 
     async findByUrl(url, feedUrl) {

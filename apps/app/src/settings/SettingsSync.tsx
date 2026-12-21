@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
+import { useRefetchOnAccountChange } from '@/account/useRefetchOnAccountChange';
 import { demoMode } from '@/api/client';
 import { authClient } from '@/auth/client';
 import { useSourcePrefs } from '@/sources/useSourcePrefs';
@@ -21,6 +22,7 @@ import {
  * in demo mode it does nothing at all.
  */
 export function SettingsSync() {
+  useRefetchOnAccountChange();
   const session = authClient.useSession();
   const userId = session.data?.user.id;
   // Only a settled answer with no session counts: not while loading or after a failed check.

@@ -137,6 +137,24 @@ describe('Story screen', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('explains a story outside the plan and offers sign-in, without retrying', async () => {
+    const answer = jest.fn(
+      async () =>
+        ({ ok: false, status: 403, json: async () => ({ error: 'plan_required' }) }) as Response,
+    );
+    mockArticle(404);
+    const others = global.fetch;
+    global.fetch = ((url: string) =>
+      url.includes('/articles/') ? answer() : others(url)) as unknown as typeof fetch;
+    await renderRouter(routes, { initialUrl: storyUrl(9) });
+
+    expect(await screen.findByText(en.locked)).toBeTruthy();
+    expect(screen.getByRole('link', { name: resources.en.auth.signIn })).toBeTruthy();
+    expect(screen.getByTestId('go-to-feed')).toBeTruthy();
+    expect(screen.queryByText(en.retry)).toBeNull();
+    expect(answer).toHaveBeenCalledTimes(1);
+  });
+
   describe('opened by link, with no history', () => {
     it('offers a way back to the feed in the header', async () => {
       mockFeedPages({ items: [makeArticle(1)], nextCursor: null });

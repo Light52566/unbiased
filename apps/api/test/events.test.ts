@@ -48,7 +48,7 @@ describe('GET /events', () => {
     const res = await app.request('/events');
     expect(res.status).toBe(200);
     expect(EventPageSchema.parse(await res.json())).toEqual(page);
-    expect(calls).toEqual([{ limit: EVENTS_DEFAULT_LIMIT, cursor: undefined }]);
+    expect(calls).toEqual([{ limit: EVENTS_DEFAULT_LIMIT, cursor: undefined, freeOnly: false }]);
   });
 
   it('passes countries and languages, the limit and the cursor', async () => {
@@ -58,7 +58,9 @@ describe('GET /events', () => {
       `/events?countries=TR,US&languages=tr&limit=5&cursor=${encodeCursor(cursor)}`,
     );
     expect(res.status).toBe(200);
-    expect(calls).toEqual([{ countries: ['TR', 'US'], languages: ['tr'], limit: 5, cursor }]);
+    expect(calls).toEqual([
+      { countries: ['TR', 'US'], languages: ['tr'], limit: 5, cursor, freeOnly: false },
+    ]);
   });
 
   it.each(['countries=tr', 'languages=TR', 'languages=', 'limit=0', 'limit=101', 'cursor=nope'])(
@@ -138,7 +140,9 @@ describe('GET /events/{id}', () => {
     const res = await app.request(`/events/${eventId}`);
     expect(res.status).toBe(200);
     expect(EventDetailSchema.parse(await res.json())).toEqual(detail);
-    expect(calls).toEqual([[eventId, { limit: EVENT_ARTICLES_DEFAULT_LIMIT, cursor: undefined }]]);
+    expect(calls).toEqual([
+      [eventId, { limit: EVENT_ARTICLES_DEFAULT_LIMIT, cursor: undefined, freeOnly: false }],
+    ]);
   });
 
   it('passes the article limit and cursor', async () => {
@@ -146,7 +150,7 @@ describe('GET /events/{id}', () => {
     const cursor = { publishedAt: '2026-12-08T09:00:00.000000Z', id: eventId };
     const res = await app.request(`/events/${eventId}?limit=5&cursor=${encodeCursor(cursor)}`);
     expect(res.status).toBe(200);
-    expect(calls).toEqual([[eventId, { limit: 5, cursor }]]);
+    expect(calls).toEqual([[eventId, { limit: 5, cursor, freeOnly: false }]]);
   });
 
   it('passes the preferred title languages', async () => {
@@ -156,7 +160,12 @@ describe('GET /events/{id}', () => {
     expect(calls).toEqual([
       [
         eventId,
-        { languages: ['tr', 'en'], limit: EVENT_ARTICLES_DEFAULT_LIMIT, cursor: undefined },
+        {
+          languages: ['tr', 'en'],
+          limit: EVENT_ARTICLES_DEFAULT_LIMIT,
+          cursor: undefined,
+          freeOnly: false,
+        },
       ],
     ]);
   });

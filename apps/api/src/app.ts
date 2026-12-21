@@ -150,7 +150,7 @@ async function magicLinkEmail(c: Context): Promise<string> {
 
 export const ErrorSchema = z
   .object({
-    error: z.enum(['invalid_request', 'not_found', 'unauthorized', 'unavailable']),
+    error: z.enum(['invalid_request', 'not_found', 'plan_required', 'unauthorized', 'unavailable']),
     message: z.string(),
     issues: z
       .array(z.object({ path: z.array(z.union([z.string(), z.number()])), message: z.string() }))
@@ -201,6 +201,10 @@ const healthRoute = createRoute({
   },
 });
 
+const PLAN_NOTE =
+  'Where sign-in is on, readers whose plan lacks all outlets (and signed-out ones) get only ' +
+  'stories from the free outlets.';
+
 const feedRoute = createRoute({
   method: 'get',
   path: '/feed',
@@ -209,7 +213,8 @@ const feedRoute = createRoute({
   description:
     'Each item carries its global score per axis (null when unscored). ' +
     'Filters combine with AND; the values inside one list combine with OR. ' +
-    'Page by passing the previous `nextCursor` as `cursor` until it is null.',
+    'Page by passing the previous `nextCursor` as `cursor` until it is null. ' +
+    PLAN_NOTE,
   request: { query: FeedQuerySchema },
   responses: {
     200: {
@@ -236,7 +241,8 @@ const eventsRoute = createRoute({
     `Only events with a new story in the last ${EVENT_LIST_WINDOW_DAYS} days whose articles ` +
     'matching `countries` and `languages` (as on GET /feed) come from at least ' +
     `${EVENT_MIN_SOURCES} sources; \`articleCount\` counts those ` +
-    'articles and `sourceCount` their sources. Most recently seen first; page with `nextCursor`.',
+    'articles and `sourceCount` their sources. Most recently seen first; page with `nextCursor`. ' +
+    'A reader limited to the free outlets gets only events one of them covers.',
   request: { query: EventQuerySchema },
   responses: {
     200: {
@@ -266,7 +272,8 @@ const eventRoute = createRoute({
     'the page. `spread` gives, per axis, ' +
     'the share of scored articles in each fifth from -1 to 1; `blindspot` names a side (the ' +
     'two outer fifths) holding under 10% of them, and is null on an axis with fewer than ' +
-    `${BLINDSPOT_MIN_SCORED} scored articles.`,
+    `${BLINDSPOT_MIN_SCORED} scored articles. For a reader limited to the free outlets, ` +
+    '`articles` leaves out the others and `lockedArticleCount` says how many.',
   request: { params: EventParamsSchema, query: EventArticlesQuerySchema },
   responses: {
     200: {
@@ -316,6 +323,10 @@ const articleRoute = createRoute({
     },
     400: {
       description: 'The id is not a uuid, or the feed filter is invalid',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: "`plan_required`: the reader's plan does not include this outlet",
       content: { 'application/json': { schema: ErrorSchema } },
     },
     404: {
@@ -442,6 +453,13 @@ export function createApp(deps: AppDeps) {
     );
   });
 
+  // Plans apply only where readers can sign in; elsewhere everything stays open.
+  const canSignIn = Object.values(deps.auth?.methods ?? NO_AUTH_METHODS).some(Boolean);
+  const plans = canSignIn ? deps.plans : undefined;
+  /** True when this reader (signed out counts as Free) may only see the free outlets. */
+  const freeOnly = async (c: Context) =>
+    plans !== undefined && !(await plans.forUser(c.get('user')?.id ?? null)).allSources;
+
   if (deps.recordClient) app.use('/feed', trackActiveClients(deps.recordClient));
 
   app.openapi(feedRoute, async (c) => {
@@ -466,7 +484,12 @@ export function createApp(deps: AppDeps) {
     if (!deps.listFeed) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
-    const page = await deps.listFeed({ filter: filter.data, limit: params.limit, cursor });
+    const page = await deps.listFeed({
+      filter: filter.data,
+      limit: params.limit,
+      cursor,
+      freeOnly: await freeOnly(c),
+    });
     if (order.data.sort !== 'balanced') return c.json(page, 200);
     // Each page is re-ranked on its own, so the cursor (the oldest article of the page) holds.
     const target = balanceTargets(order.data);
@@ -493,7 +516,8 @@ export function createApp(deps: AppDeps) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
     // Only countries and languages were parsed, so the filter holds nothing else.
-    return c.json(await deps.listEvents({ ...filter.data, limit, cursor }), 200);
+    const query = { ...filter.data, limit, cursor, freeOnly: await freeOnly(c) };
+    return c.json(await deps.listEvents(query), 200);
   });
 
   app.openapi(eventRoute, async (c) => {
@@ -517,7 +541,12 @@ export function createApp(deps: AppDeps) {
     if (!deps.getEvent) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
-    const event = await deps.getEvent(id, { languages, limit, cursor });
+    const event = await deps.getEvent(id, {
+      languages,
+      limit,
+      cursor,
+      freeOnly: await freeOnly(c),
+    });
     if (!event) {
       return c.json({ error: 'not_found' as const, message: 'No event has this id' }, 404);
     }
@@ -537,9 +566,15 @@ export function createApp(deps: AppDeps) {
     if (!deps.getArticle) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
-    const article = await deps.getArticle(id, filter.data);
+    const article = await deps.getArticle(id, filter.data, { freeOnly: await freeOnly(c) });
     if (!article) {
       return c.json({ error: 'not_found' as const, message: 'No article has this id' }, 404);
+    }
+    if ('locked' in article) {
+      return c.json(
+        { error: 'plan_required' as const, message: 'Your plan does not include this outlet' },
+        403,
+      );
     }
     return c.json(article, 200);
   });
@@ -579,6 +614,7 @@ export function createApp(deps: AppDeps) {
     sources: deps.sources,
     fetchPage: deps.fetchPage ?? createSafeFetcher(),
     discoveryDeadlineMs: deps.discoveryDeadlineMs,
+    freeOnly,
   });
 
   // Each POST /score makes paid LLM calls in the worker, so it is rate limited per client
@@ -599,9 +635,7 @@ export function createApp(deps: AppDeps) {
   });
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScore(c, next) : next()));
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScorePerUser(c, next) : next()));
-  // Only ask for an account where readers can make one.
-  const canSignIn = Object.values(deps.auth?.methods ?? NO_AUTH_METHODS).some(Boolean);
-  registerScoreRoute(app, { ...deps.score, plans: canSignIn ? deps.plans : undefined });
+  registerScoreRoute(app, { ...deps.score, plans });
   registerUsageRoute(app, deps.plans);
   registerListRoutes(app, { lists: deps.lists });
   registerSettingsRoutes(app, { settings: deps.settings });
