@@ -2,7 +2,6 @@ import { CLIENT_ID_HEADER } from '@unbiased/shared';
 import { Directory } from 'expo-file-system';
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
-import { exportFileName } from '@/account/api';
 import { apiBaseUrl } from '@/api/client';
 import { resetClientId, setDeviceCounted, withClientId } from '@/api/clientId';
 import RootLayout from '@/app/_layout';
@@ -81,14 +80,20 @@ async function openSettingsSignedIn() {
 describe('download my data', () => {
   it('saves the JSON from GET /me/export into the folder the reader picks', async () => {
     const fetchMock = mockApi();
-    pickDirectory.mockResolvedValue({ createFile: mockCreateFile } as unknown as Directory);
+    pickDirectory.mockResolvedValue({
+      list: () => [],
+      createFile: mockCreateFile,
+    } as unknown as Directory);
     await openSettingsSignedIn();
 
     await fireEvent.press(screen.getByText(tr.auth.export));
 
     expect(await screen.findByText(tr.auth.exported)).toBeOnTheScreen();
     expect(callsTo(fetchMock, '/me/export')).toHaveLength(1);
-    expect(mockCreateFile).toHaveBeenCalledWith(exportFileName(), 'application/json');
+    expect(mockCreateFile).toHaveBeenCalledWith(
+      expect.stringMatching(/^unbiased-account-\d{4}-\d{2}-\d{2}-\d{6}\.json$/),
+      'application/json',
+    );
     expect(mockWrite).toHaveBeenCalledWith(EXPORT);
   });
 

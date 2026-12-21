@@ -32,7 +32,12 @@ export async function deleteAccount(): Promise<void> {
   });
 }
 
-/** File name for the export, dated so repeated downloads don't overwrite each other. */
+/**
+ * File name for the export, with the UTC date and time (to the second) so repeated
+ * downloads, even on the same day, don't collide: `unbiased-account-2026-12-21-221530.json`.
+ */
 export function exportFileName(now = new Date()): string {
-  return `unbiased-account-${now.toISOString().slice(0, 10)}.json`;
+  const iso = now.toISOString();
+  const time = iso.slice(11, 19).replaceAll(':', '');
+  return `unbiased-account-${iso.slice(0, 10)}-${time}.json`;
 }
