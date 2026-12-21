@@ -10,6 +10,10 @@ freed this way is in no event again, so the cluster step may put it in a new one
 
 The same nightly job deletes `fetch_outcomes` rows (daily fetch counts per source and
 status, for the admin dashboard) older than `FETCH_OUTCOME_RETENTION` (90 days).
+
+It also enforces the retention periods in the privacy policy (#733): `client_activity`
+rows (a hashed install id per day) older than CLIENT_ACTIVITY_RETENTION_DAYS (12 months)
+and pasted `snippets` older than SNIPPET_RETENTION_DAYS (30 days) are deleted.
 """
 
 import logging
@@ -24,6 +28,9 @@ log = logging.getLogger(__name__)
 EVENT_RETENTION = CLUSTER_WINDOW
 #: How long daily fetch outcomes are kept for the dashboard's success rate.
 FETCH_OUTCOME_RETENTION = timedelta(days=90)
+#: Defaults agreed for the privacy policy (#733); configurable in `worker.config`.
+CLIENT_ACTIVITY_RETENTION = timedelta(days=365)
+SNIPPET_RETENTION = timedelta(days=30)
 
 
 class PruneStore(Protocol):
@@ -34,6 +41,14 @@ class PruneStore(Protocol):
 
     async def delete_fetch_outcomes_before(self, day: date) -> int:
         """Delete `fetch_outcomes` rows of days before `day`; return how many."""
+        ...
+
+    async def delete_client_activity_before(self, day: date) -> int:
+        """Delete `client_activity` rows of days before `day`; return how many."""
+        ...
+
+    async def delete_snippets_created_before(self, cutoff: datetime) -> int:
+        """Delete `snippets` created before `cutoff`; return how many."""
         ...
 
 
@@ -53,4 +68,23 @@ async def prune_fetch_outcomes(
     cutoff = (now.astimezone(UTC) - retention).date()
     deleted = await store.delete_fetch_outcomes_before(cutoff)
     log.info("deleted %d fetch outcome rows of days before %s", deleted, cutoff)
+    return deleted
+
+
+async def prune_client_activity(
+    store: PruneStore, *, now: datetime, retention: timedelta = CLIENT_ACTIVITY_RETENTION
+) -> int:
+    """Delete the client activity of UTC days more than `retention` before `now`."""
+    cutoff = (now.astimezone(UTC) - retention).date()
+    deleted = await store.delete_client_activity_before(cutoff)
+    log.info("deleted %d client activity rows of days before %s", deleted, cutoff)
+    return deleted
+
+
+async def prune_snippets(
+    store: PruneStore, *, now: datetime, retention: timedelta = SNIPPET_RETENTION
+) -> int:
+    """Delete the pasted snippets created more than `retention` before `now`."""
+    deleted = await store.delete_snippets_created_before(now - retention)
+    log.info("deleted %d snippets older than %s", deleted, retention)
     return deleted

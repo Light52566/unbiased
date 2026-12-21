@@ -17,10 +17,18 @@ import pytest
 from psycopg_pool import AsyncConnectionPool
 
 from worker.cluster import CLUSTER_WINDOW, ClusterResult, cluster_pending
-from worker.config import Settings
+from worker.config import Settings, get_settings
 from worker.embed import MODEL_VERSION
 from worker.jobs import cluster_articles, delete_quiet_events
-from worker.prune import EVENT_RETENTION, prune_fetch_outcomes, prune_quiet_events
+from worker.prune import (
+    CLIENT_ACTIVITY_RETENTION,
+    EVENT_RETENTION,
+    SNIPPET_RETENTION,
+    prune_client_activity,
+    prune_fetch_outcomes,
+    prune_quiet_events,
+    prune_snippets,
+)
 from worker.store import PostgresClusterStore, PostgresPruneStore, _vector
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/embeddings/bge_m3.json").read_text())
@@ -37,6 +45,8 @@ class RecordingStore:
     def __init__(self) -> None:
         self.cutoffs: list[datetime] = []
         self.days: list[date] = []
+        self.activity_days: list[date] = []
+        self.snippet_cutoffs: list[datetime] = []
 
     async def delete_events_last_seen_before(self, cutoff: datetime) -> int:
         self.cutoffs.append(cutoff)
@@ -45,6 +55,52 @@ class RecordingStore:
     async def delete_fetch_outcomes_before(self, day: date) -> int:
         self.days.append(day)
         return 5
+
+    async def delete_client_activity_before(self, day: date) -> int:
+        self.activity_days.append(day)
+        return 7
+
+    async def delete_snippets_created_before(self, cutoff: datetime) -> int:
+        self.snippet_cutoffs.append(cutoff)
+        return 2
+
+
+def test_retention_defaults_match_the_privacy_policy() -> None:
+    # Agreed by the maintainer (#733): 12 months of client activity, 30 days of snippets.
+    settings = Settings()
+    activity = timedelta(days=settings.client_activity_retention_days)
+    assert activity == CLIENT_ACTIVITY_RETENTION == timedelta(days=365)
+    snippets = timedelta(days=settings.snippet_retention_days)
+    assert snippets == SNIPPET_RETENTION == timedelta(days=30)
+
+
+def test_retention_is_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLIENT_ACTIVITY_RETENTION_DAYS", "90")
+    monkeypatch.setenv("SNIPPET_RETENTION_DAYS", "7")
+    settings = Settings()
+    assert (settings.client_activity_retention_days, settings.snippet_retention_days) == (90, 7)
+
+
+async def test_prune_deletes_client_activity_older_than_12_months(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = RecordingStore()
+    with caplog.at_level(logging.INFO, logger="worker.prune"):
+        assert await prune_client_activity(store, now=NOW) == 7
+    # 2026-12-12 minus 365 days: rows of 2025-12-12 stay, earlier ones go.
+    assert store.activity_days == [date(2025, 12, 12)]
+    assert "deleted 7 client activity rows" in caplog.text
+
+
+async def test_prune_deletes_snippets_older_than_30_days(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = RecordingStore()
+    with caplog.at_level(logging.INFO, logger="worker.prune"):
+        assert await prune_snippets(store, now=NOW) == 2
+        assert await prune_snippets(store, now=NOW, retention=timedelta(days=7)) == 2
+    assert store.snippet_cutoffs == [NOW - timedelta(days=30), NOW - timedelta(days=7)]
+    assert "deleted 2 snippets" in caplog.text
 
 
 async def test_prune_deletes_fetch_outcomes_older_than_90_days(
@@ -123,7 +179,7 @@ class Db:
 async def db(pg_pool: AsyncConnectionPool[Any]) -> Db:
     source = str(uuid.uuid4())
     async with pg_pool.connection() as conn:
-        await conn.execute("TRUNCATE events CASCADE")
+        await conn.execute("TRUNCATE events, client_activity, snippets CASCADE")
         await conn.execute(
             "INSERT INTO sources (id, name, url, country, language)"
             " VALUES (%s, 'haber', 'https://haber.example/', 'TR', 'tr')",
@@ -210,6 +266,8 @@ async def test_job_returns_the_number_deleted(db: Db) -> None:
     assert await delete_quiet_events({"pool": db.pool}) == {
         "deleted": 1,
         "fetch_outcomes_deleted": 0,
+        "client_activity_deleted": 0,
+        "snippets_deleted": 0,
     }
     assert await db.event_of("tr_quake") is None
     assert await db.event_of("en_derby") is not None
@@ -248,5 +306,77 @@ async def test_job_also_deletes_old_fetch_outcomes(db: Db) -> None:
     assert await delete_quiet_events({"pool": db.pool}) == {
         "deleted": 0,
         "fetch_outcomes_deleted": 1,
+        "client_activity_deleted": 0,
+        "snippets_deleted": 0,
     }
     assert await db.one("SELECT count(*) FROM fetch_outcomes") == 1
+
+
+async def add_activity(db: Db, day: date) -> None:
+    async with db.pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO client_activity (day, client_hash) VALUES (%s, %s)",
+            (day, uuid.uuid4().hex * 2),
+        )
+
+
+async def add_snippet(db: Db, text: str, language: str, created_at: datetime) -> None:
+    async with db.pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO snippets (text, language, created_at) VALUES (%s, %s, %s)",
+            (text, language, created_at),
+        )
+
+
+async def test_client_activity_older_than_12_months_is_deleted(db: Db) -> None:
+    today = NOW.date()
+    await add_activity(db, today)
+    await add_activity(db, today - timedelta(days=365))
+    await add_activity(db, today - timedelta(days=366))
+    await add_activity(db, today - timedelta(days=500))
+
+    assert await prune_client_activity(PostgresPruneStore(db.pool), now=NOW) == 2
+
+    async with db.pool.connection() as conn:
+        cur = await conn.execute("SELECT day FROM client_activity ORDER BY day")
+        rows = await cur.fetchall()
+    assert rows == [(today - timedelta(days=365),), (today,)]
+
+
+async def test_snippets_older_than_30_days_are_deleted(db: Db) -> None:
+    # Turkish and English snippets on each side of the cutoff.
+    await add_snippet(db, "Merkez Bankası faizi yine artırdı.", "tr", NOW - timedelta(days=2))
+    await add_snippet(db, "Rates rose again.", "en", NOW - timedelta(days=30))
+    await add_snippet(db, "Deprem bölgesinde konutlar.", "tr", NOW - timedelta(days=31))
+    await add_snippet(db, "Old news.", "en", NOW - timedelta(days=30, seconds=1))
+
+    assert await prune_snippets(PostgresPruneStore(db.pool), now=NOW) == 2
+
+    async with db.pool.connection() as conn:
+        cur = await conn.execute("SELECT language, text FROM snippets ORDER BY created_at")
+        rows = await cur.fetchall()
+    assert rows == [("en", "Rates rose again."), ("tr", "Merkez Bankası faizi yine artırdı.")]
+
+
+async def test_job_deletes_activity_and_snippets_past_the_configured_retention(
+    db: Db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLIENT_ACTIVITY_RETENTION_DAYS", "10")
+    monkeypatch.setenv("SNIPPET_RETENTION_DAYS", "3")
+    get_settings.cache_clear()
+    try:
+        now = datetime.now(UTC)
+        await add_activity(db, now.date() - timedelta(days=5))
+        await add_activity(db, now.date() - timedelta(days=11))
+        await add_snippet(db, "Yeni metin.", "tr", now - timedelta(days=1))
+        await add_snippet(db, "Eski metin.", "tr", now - timedelta(days=4))
+        assert await delete_quiet_events({"pool": db.pool}) == {
+            "deleted": 0,
+            "fetch_outcomes_deleted": 0,
+            "client_activity_deleted": 1,
+            "snippets_deleted": 1,
+        }
+    finally:
+        get_settings.cache_clear()
+    assert await db.one("SELECT count(*) FROM client_activity") == 1
+    assert await db.one("SELECT text FROM snippets") == "Yeni metin."
