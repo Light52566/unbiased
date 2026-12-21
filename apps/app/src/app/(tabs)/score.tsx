@@ -1,6 +1,7 @@
-import { useMutation } from '@tanstack/react-query';
-import { ApiError, type Axis, MAX_SNIPPET_CHARS } from '@unbiased/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ApiError, type Axis, countSnippetWords, MAX_SNIPPET_CHARS } from '@unbiased/shared';
 import { BiasMeter } from '@unbiased/ui';
+import { Link } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -14,7 +15,8 @@ import {
 } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
-import { api } from '@/api/client';
+import { usageQueryKey, usePlanUsage } from '@/account/usePlanUsage';
+import { readerApi } from '@/api/reader';
 import { useAxes } from '@/axes/useAxisPrefs';
 import { highlightSegments } from '@/score/highlight';
 import { layout } from '@/theme/layout';
@@ -32,6 +34,8 @@ export default function ScoreScreen() {
           ? t('score.rateLimited')
           : t('score.rateLimitedIn', { count: error.retryAfter });
       }
+      if (error.code === 'account_required') return t('score.accountRequired');
+      if (error.code === 'plan_limit_reached') return t('score.limitReached');
       if (error.status === 503) return t('score.unavailable');
       if (error.status === 400) return t('score.invalid');
     }
@@ -39,12 +43,19 @@ export default function ScoreScreen() {
   };
   const { colors, spacing, fontSize, radius } = useTheme();
   const [text, setText] = useState('');
+  const queryClient = useQueryClient();
+  const { needsAccount, usage } = usePlanUsage();
   const score = useMutation({
-    mutationFn: (snippet: string) => api.scoreSnippet({ text: snippet }),
+    mutationFn: (snippet: string) => readerApi.scoreSnippet({ text: snippet }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: usageQueryKey() }),
   });
   const axes = useAxes({ enabled: score.isSuccess });
 
   const blank = text.trim().length === 0;
+  const words = usage?.snippetWords;
+  const left = words ? Math.max(0, words.limit - words.used) : Infinity;
+  const count = countSnippetWords(text);
+  const disabled = blank || score.isPending || needsAccount || count > left;
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
   const meterColors = {
     track: colors.surface,
@@ -88,15 +99,50 @@ export default function ScoreScreen() {
           },
         ]}
       />
+      {needsAccount ? (
+        <View style={{ gap: spacing.xs }}>
+          <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+            {t('score.accountRequired')}
+          </Text>
+          <Link
+            href="/sign-in"
+            accessibilityRole="link"
+            style={{ color: colors.primary, fontSize: fontSize.md }}
+          >
+            {t('auth.signIn')}
+          </Link>
+        </View>
+      ) : null}
+      {words && usage ? (
+        <Text accessibilityLiveRegion="polite" style={muted}>
+          {t('score.wordsLeft', {
+            plan: t(`plan.${usage.plan.id}`),
+            left: left.toLocaleString(i18n.language),
+            limit: words.limit.toLocaleString(i18n.language),
+            count: count.toLocaleString(i18n.language),
+          })}
+        </Text>
+      ) : null}
+      {words && count > left ? (
+        <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.md }}>
+          {t('score.tooLong', {
+            day: new Date(words.resetsAt).toLocaleDateString(i18n.language, {
+              day: 'numeric',
+              month: 'long',
+              timeZone: 'UTC',
+            }),
+          })}
+        </Text>
+      ) : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ disabled: blank || score.isPending }}
-        disabled={blank || score.isPending}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
         onPress={() => score.mutate(text)}
         style={[
           styles.button,
           { backgroundColor: colors.primary, borderRadius: radius.md, padding: spacing.sm },
-          blank || score.isPending ? styles.disabled : null,
+          disabled ? styles.disabled : null,
         ]}
       >
         <Text style={{ color: colors.background, fontSize: fontSize.md, fontWeight: '600' }}>

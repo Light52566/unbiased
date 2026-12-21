@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { buildOpenApiDocument, createApp, type AppDeps } from '../src/app.js';
 import { SCORE_ERROR_CODES, ScoreSnippetResponseSchema } from '@unbiased/shared';
 import { ScoreErrorSchema } from '../src/score.js';
+import type { PlanStore } from '../src/plans/store.js';
+import { as, bearerAuth } from './lists-fixtures.js';
 
 const WORKER_URL = 'http://worker.test:8000';
 
@@ -245,11 +247,91 @@ describe('POST /score', () => {
   });
 });
 
+describe('POST /score with accounts', () => {
+  /** Everyone may have `limit` words; `used` counts them. */
+  function wordStore(limit: number) {
+    const state = { used: 0 };
+    const plans = {
+      reserveWords: async (_user: string, words: number) => {
+        if (state.used + words > limit) return null;
+        state.used += words;
+        return async () => {
+          state.used -= words;
+        };
+      },
+    } as unknown as PlanStore;
+    return { plans, state };
+  }
+  const auth = { ...bearerAuth(), methods: { emailLink: true, apple: false, google: false } };
+  const text = TURKISH_TEXT; // 8 words
+
+  it('needs a signed-in reader', async () => {
+    const worker = stubWorker(() => jsonResponse(workerAnswer));
+    const app = makeApp(worker.fetch, { auth, plans: wordStore(100).plans });
+    const res = await post(app, { text });
+    expect(res.status).toBe(401);
+    expect(ScoreErrorSchema.parse(await res.json()).error).toBe('account_required');
+    expect(worker.calls).toHaveLength(0);
+  });
+
+  it('counts the words and stops at the limit without calling the worker', async () => {
+    const worker = stubWorker(() => jsonResponse(workerAnswer));
+    const { plans, state } = wordStore(15);
+    const app = makeApp(worker.fetch, { auth, plans });
+    expect((await post(app, { text }, as('ayse'))).status).toBe(200);
+    expect(state.used).toBe(8);
+    const over = await post(app, { text }, as('ayse'));
+    expect(over.status).toBe(403);
+    expect(ScoreErrorSchema.parse(await over.json()).error).toBe('plan_limit_reached');
+    expect(worker.calls).toHaveLength(1);
+  });
+
+  it('costs no words when scoring fails', async () => {
+    const worker = stubWorker(() => jsonResponse({ detail: 'x' }, 502));
+    const { plans, state } = wordStore(100);
+    const app = makeApp(worker.fetch, { auth, plans });
+    expect((await post(app, { text }, as('ayse'))).status).toBe(502);
+    expect(state.used).toBe(0);
+  });
+
+  it('stays open where no sign-in method is on', async () => {
+    const worker = stubWorker(() => jsonResponse(workerAnswer));
+    const app = makeApp(worker.fetch, { auth: bearerAuth(), plans: wordStore(0).plans });
+    expect((await post(app, { text })).status).toBe(200);
+  });
+});
+
+describe('GET /me/usage', () => {
+  it('answers 401 signed out, and the usage of the reader who asks', async () => {
+    const usage = {
+      plan: { id: 'gold', snippetWordsPerMonth: 1000, customSources: 0, allSources: true },
+      snippetWords: { used: 8, limit: 1000, resetsAt: '2027-01-01T00:00:00.000Z' },
+    };
+    const asked: string[] = [];
+    const plans = {
+      usage: async (id: string) => (asked.push(id), usage),
+    } as unknown as PlanStore;
+    const app = createApp({ version: 'x', checkDb: async () => 'ok', auth: bearerAuth(), plans });
+    expect((await app.request('/me/usage')).status).toBe(401);
+    const res = await app.request('/me/usage', { headers: as('ayse') });
+    expect(await res.json()).toEqual(usage);
+    expect(asked).toEqual(['ayse']);
+  });
+});
+
 describe('POST /score in the OpenAPI document', () => {
   it('documents the request, response and error codes', () => {
     const doc = buildOpenApiDocument();
     const op = doc.paths?.['/score']?.post;
-    expect(Object.keys(op?.responses ?? {}).sort()).toEqual(['200', '400', '429', '502', '503']);
+    expect(Object.keys(op?.responses ?? {}).sort()).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '429',
+      '502',
+      '503',
+    ]);
     const schemas = doc.components?.schemas ?? {};
     expect(schemas).toHaveProperty('ScoreRequest');
     expect(schemas).toHaveProperty('ScoreResponse');

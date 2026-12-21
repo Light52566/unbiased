@@ -1,5 +1,6 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import {
+  countSnippetWords,
   ScoreErrorCodeSchema,
   ScoreSnippetRequestSchema,
   ScoreSnippetResponseSchema,
@@ -8,6 +9,8 @@ import {
   type ScoreSnippetRequest,
   type ScoreSnippetResponse,
 } from '@unbiased/shared';
+
+import type { PlanStore } from './plans/store.js';
 
 /** How long one worker call may take, body included, before the API answers 502. */
 export const DEFAULT_SCORE_TIMEOUT_MS = 15_000;
@@ -19,6 +22,11 @@ export interface ScoreRouteDeps {
   fetch?: typeof fetch;
   /** Deadline for one worker call; defaults to DEFAULT_SCORE_TIMEOUT_MS. */
   timeoutMs?: number;
+  /**
+   * Where the words are counted. Set = scoring needs a signed-in reader and stops at their
+   * plan's monthly words; undefined = open to everyone (no way to sign in on this server).
+   */
+  plans?: Pick<PlanStore, 'reserveWords'>;
 }
 
 export const ScoreErrorSchema = z
@@ -28,7 +36,9 @@ export const ScoreErrorSchema = z
         'Machine-readable code. `rate_limited` (429): wait for Retry-After. ' +
         '`scorer_failed`, `scorer_timeout` (502): retrying may succeed. ' +
         '`unavailable` (503): scoring is not configured. ' +
-        "`llm_budget_exhausted` (503): today's LLM budget is spent; retry the next UTC day.",
+        "`llm_budget_exhausted` (503): today's LLM budget is spent; retry the next UTC day. " +
+        '`account_required` (401): sign in first. `plan_limit_reached` (403): the text has more ' +
+        'words than the plan has left this month; see GET /me/usage.',
       example: 'scorer_timeout',
     }),
     message: z.string(),
@@ -61,13 +71,16 @@ const scoreRoute = createRoute({
   description:
     'Scores the text with the LLM rubric scorer. Each axis score comes with a `low`/`high` ' +
     'band (wider for low confidence and short text) and evidence spans: character offsets ' +
-    'into `text`. Rate limited per client.',
+    'into `text`. Rate limited per client. Where sign-in is on it needs an account, and the ' +
+    "words count towards the reader's plan for the month; a failed scoring costs none.",
   request: {
     body: { required: true, content: { 'application/json': { schema: ScoreRequestOut } } },
   },
   responses: {
     200: json(ScoreResponseOut, 'Scores on every axis'),
     400: json(ScoreErrorSchema, 'Invalid request body'),
+    401: json(ScoreErrorSchema, 'Scoring needs an account'),
+    403: json(ScoreErrorSchema, "More words than the reader's plan has left this month"),
     429: {
       ...json(ScoreErrorSchema, 'Too many requests from this client'),
       headers: z.object({
@@ -215,7 +228,21 @@ export function registerScoreRoute(app: OpenAPIHono, deps: ScoreRouteDeps) {
     if (!deps.workerUrl) {
       return c.json(scoreError('unavailable', 'Scoring is unavailable: no worker'), 503);
     }
-    const outcome = await callWorker(c.req.valid('json'), deps.workerUrl, fetchImpl, timeoutMs);
+    const body = c.req.valid('json');
+    let giveBack: (() => Promise<void>) | null = null;
+    if (deps.plans) {
+      const user = c.get('user');
+      if (!user) return c.json(scoreError('account_required', 'Sign in to score text'), 401);
+      giveBack = await deps.plans.reserveWords(user.id, countSnippetWords(body.text));
+      if (!giveBack) {
+        return c.json(scoreError('plan_limit_reached', 'Not enough words left this month'), 403);
+      }
+    }
+    const outcome = await callWorker(body, deps.workerUrl, fetchImpl, timeoutMs);
+    if (!outcome.ok && giveBack) {
+      // The reader should still learn why scoring failed if this write fails too.
+      await giveBack().catch((err: unknown) => console.warn('could not give words back', err));
+    }
     if (outcome.ok) return c.json(outcome.body, 200);
     return c.json(scoreError(outcome.code, outcome.message), outcome.status);
   });

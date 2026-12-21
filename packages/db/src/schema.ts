@@ -708,6 +708,27 @@ export const entitlements = pgTable(
   (t) => [check('entitlements_plan_check', sql`${t.planId} <> 'free'`)],
 );
 
+/**
+ * Words each reader has had scored per calendar month (UTC), checked against
+ * `plans.snippet_words_per_month`. Counts only: the text itself is not linked to the reader.
+ */
+export const snippetUsage = pgTable(
+  'snippet_usage',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** First day of the month. */
+    month: date('month').notNull(),
+    words: integer('words').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'snippet_usage_pkey', columns: [t.userId, t.month] }),
+    check('snippet_usage_words_check', sql`${t.words} >= 0`),
+  ],
+);
+
 /** An article saved to a list, with the reader's optional note. */
 export const listItems = pgTable(
   'list_items',
