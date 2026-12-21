@@ -4,6 +4,7 @@ import {
   type PlanGrant,
   type PlanReader,
   type PlanUpdate,
+  type PlanUsage,
 } from '@unbiased/shared';
 
 import type { Sql } from '../db.js';
@@ -18,6 +19,14 @@ export interface PlanStore {
   update(update: PlanUpdate): Promise<void>;
   /** The plan the reader is on now: Free without an entitlement, or once it has ended. */
   forUser(userId: string | null): Promise<Plan>;
+  /** The reader's plan and the words scored in the month of `now` (UTC). */
+  usage(userId: string, now?: Date): Promise<PlanUsage>;
+  /**
+   * Takes `words` off the month's allowance if that many are left. Atomic, so requests at the
+   * same time cannot go over together. Returns a function that gives the words back (for a
+   * scoring that failed), or null when too few are left.
+   */
+  reserveWords(userId: string, words: number, now?: Date): Promise<(() => Promise<void>) | null>;
   /** Readers with a paid plan that has not ended, newest grant first. */
   readers(): Promise<PlanReader[]>;
   /** Gives the account with this email a plan by hand; false when there is no such account. */
@@ -39,6 +48,11 @@ const toPlan = (r: PlanRow): Plan => ({
   customSources: r.custom_sources,
   allSources: r.all_sources,
 });
+
+/** Start of the UTC month `offset` months after `now`'s. */
+const monthStart = (now: Date, offset = 0) =>
+  new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+const day = (date: Date) => date.toISOString().slice(0, 10);
 
 export function createPgPlanStore(sql: Sql): PlanStore {
   return {
@@ -67,6 +81,40 @@ export function createPgPlanStore(sql: Sql): PlanStore {
           'free')`;
       if (!row) throw new Error('the plans table has no row for this plan; run the migrations');
       return toPlan(row);
+    },
+
+    async usage(userId, now = new Date()) {
+      const plan = await this.forUser(userId);
+      const [row] = await sql<{ words: number }[]>`
+        select words from snippet_usage
+        where user_id = ${userId} and month = ${day(monthStart(now))}::date`;
+      return {
+        plan,
+        snippetWords: {
+          used: row?.words ?? 0,
+          limit: plan.snippetWordsPerMonth,
+          resetsAt: monthStart(now, 1).toISOString(),
+        },
+      };
+    },
+
+    async reserveWords(userId, words, now = new Date()) {
+      const limit = (await this.forUser(userId)).snippetWordsPerMonth;
+      if (words > limit) return null;
+      const month = day(monthStart(now));
+      const taken = await sql`
+        insert into snippet_usage as u (user_id, month, words)
+        values (${userId}, ${month}::date, ${words})
+        on conflict (user_id, month) do update
+          set words = u.words + excluded.words, updated_at = now()
+          where u.words + excluded.words <= ${limit}
+        returning 1`;
+      if (taken.length === 0) return null;
+      return async () => {
+        await sql`
+          update snippet_usage set words = greatest(words - ${words}, 0), updated_at = now()
+          where user_id = ${userId} and month = ${month}::date`;
+      };
     },
 
     async readers() {

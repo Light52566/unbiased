@@ -54,3 +54,29 @@ export const PlanGrantSchema = z
   })
   .strict();
 export type PlanGrant = z.input<typeof PlanGrantSchema>;
+
+/** Answer of GET /me/usage: the reader's plan and what they have used of it. */
+export const PlanUsageSchema = z.object({
+  plan: PlanSchema,
+  snippetWords: z.object({
+    used: z.number().int().nonnegative(),
+    limit: z.number().int().nonnegative(),
+    /** Start of the next month (UTC), when `used` goes back to 0. */
+    resetsAt: TimestampSchema,
+  }),
+});
+export type PlanUsage = z.infer<typeof PlanUsageSchema>;
+
+/** At least one word per this many characters, for scripts written without spaces. */
+const MAX_CHARS_PER_WORD = 20;
+
+/**
+ * Words a snippet uses of the monthly allowance, in any language. The app shows this count
+ * and the API charges it, so both must use this function.
+ */
+export function countSnippetWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  const words = trimmed.match(/[\p{L}\p{M}\p{N}_]+/gu)?.length ?? 0;
+  return Math.max(words, Math.ceil(trimmed.length / MAX_CHARS_PER_WORD));
+}

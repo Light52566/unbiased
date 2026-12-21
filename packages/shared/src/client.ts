@@ -20,6 +20,7 @@ import {
   type FeedPageRequest,
 } from './feed.ts';
 import { SharedListSchema, type SharedList } from './list.ts';
+import { PlanUsageSchema, type PlanUsage } from './plan.ts';
 import {
   ScoreSnippetResponseSchema,
   type ScoreSnippetRequest,
@@ -101,7 +102,9 @@ export interface ApiClient {
   getAxes(options?: { signal?: AbortSignal }): Promise<Axis[]>;
   /**
    * Score a pasted snippet on every axis. Over the rate limit this throws ApiError with
-   * status 429 and `retryAfter`; without a scorer configured, status 503.
+   * status 429 and `retryAfter`; without a scorer configured, status 503. Where sign-in is on
+   * it needs a `fetch` that sends the session: codes `account_required` (401) and
+   * `plan_limit_reached` (403).
    */
   scoreSnippet(
     request: ScoreSnippetRequest,
@@ -112,6 +115,8 @@ export interface ApiClient {
    * with status 404.
    */
   getSharedList(token: string, options?: { signal?: AbortSignal }): Promise<SharedList>;
+  /** The signed-in reader's plan and usage (`GET /me/usage`); signed out, ApiError 401. */
+  getUsage(options?: { signal?: AbortSignal }): Promise<PlanUsage>;
   /**
    * The signed-in reader's synced settings (`GET /me/settings`); each kind is null until
    * saved. Needs a `fetch` that sends the session; signed out this throws ApiError 401.
@@ -264,6 +269,11 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
     async getSharedList(token, { signal } = {}) {
       const path = `/shared/lists/${encodeURIComponent(token)}`;
       return parse(SharedListSchema, await requestJson(path, { signal }), path);
+    },
+
+    async getUsage({ signal } = {}) {
+      const path = '/me/usage';
+      return parse(PlanUsageSchema, await requestJson(path, { signal }), path);
     },
 
     async getSettings({ signal } = {}) {

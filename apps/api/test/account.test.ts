@@ -18,6 +18,7 @@ const exported = (id: string): AccountExport => ({
   lists: [],
   settings: [],
   plan: null,
+  snippetUsage: [],
 });
 
 function fakeStore() {

@@ -6,6 +6,7 @@ import { DEMO_AXES } from '@/api/demo';
 import RootLayout from '@/app/_layout';
 import ScoreScreen from '@/app/(tabs)/score';
 import { resources, setLocale } from '@/i18n';
+import { fakeAuth } from '@/test-utils/fakeAuth';
 import { highlightSegments, locateSpan } from '@/score/highlight';
 
 jest.mock('expo-localization', () => ({
@@ -63,6 +64,27 @@ async function scoreText(text: string, strings: typeof en) {
   await renderRouter(routes, { initialUrl: '/score' });
   await fireEvent.changeText(await screen.findByLabelText(strings.inputLabel), text);
   await fireEvent.press(screen.getByRole('button', { name: strings.submit }));
+}
+
+/** The API of a server with sign-in on: `used` of 100 free words are spent. */
+function mockAccounts(used: number, scoreStatus = 200) {
+  const respond = (json: unknown, status = 200) =>
+    ({ ok: status < 400, status, headers: new Headers(), json: async () => json }) as Response;
+  const fetchMock = jest.fn(async (url: string, _init?: RequestInit) => {
+    if (url.endsWith('/auth/providers')) {
+      return respond({ emailLink: true, apple: false, google: false });
+    }
+    if (url.endsWith('/me/usage')) {
+      return respond({
+        plan: { id: 'free', snippetWordsPerMonth: 100, customSources: 0, allSources: false },
+        snippetWords: { used, limit: 100, resetsAt: '2027-01-01T00:00:00.000Z' },
+      });
+    }
+    if (url.endsWith('/score')) return respond({ error: 'plan_limit_reached' }, scoreStatus);
+    return respond({}, 404);
+  });
+  global.fetch = fetchMock as unknown as typeof fetch;
+  return fetchMock;
 }
 
 afterEach(async () => {
@@ -159,6 +181,42 @@ describe('score screen', () => {
     await scoreText('Vergiler düşecek.', tr);
 
     expect(await screen.findByText(tr.unavailable)).toBeTruthy();
+  });
+
+  it('asks a signed-out reader to sign in where accounts are on', async () => {
+    mockAccounts(0);
+    await renderRouter(routes, { initialUrl: '/score' });
+    expect(await screen.findByText(en.accountRequired)).toBeTruthy();
+    expect(screen.getByRole('link', { name: resources.en.auth.signIn })).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText(en.inputLabel), 'Taxes will be cut.');
+    const button = screen.getByRole('button', { name: en.submit });
+    expect(button.props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('shows the words left and stops a text that is too long for them', async () => {
+    fakeAuth.signIn('ayse@example.org');
+    mockAccounts(97);
+    await renderRouter(routes, { initialUrl: '/score' });
+    expect(
+      await screen.findByText('Free plan: 3 of 100 words left this month. This text: 0.'),
+    ).toBeTruthy();
+    const input = screen.getByLabelText(en.inputLabel);
+    const disabled = () =>
+      screen.getByRole('button', { name: en.submit }).props.accessibilityState.disabled;
+    await fireEvent.changeText(input, 'Taxes will fall.');
+    expect(disabled()).toBe(false);
+    await fireEvent.changeText(input, 'Taxes will be cut.');
+    expect(disabled()).toBe(true);
+    expect(screen.getByText(/new words on January 1\./)).toBeTruthy();
+  });
+
+  it('explains a limit reached on another device, sending the session', async () => {
+    fakeAuth.signIn('ayse@example.org');
+    const fetchMock = mockAccounts(0, 403);
+    await scoreText('Taxes will be cut.', en);
+    expect(await screen.findByText(en.limitReached)).toBeTruthy();
+    const [, init] = fetchMock.mock.calls.find(([url]) => url.endsWith('/score'))!;
+    expect(new Headers(init?.headers).get('cookie')).toContain('session_token');
   });
 
   const scoredOnce = { language: 'en', country: 'ZZ', words: 4, scores: [axisScore('economic')] };

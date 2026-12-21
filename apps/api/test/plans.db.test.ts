@@ -116,6 +116,41 @@ describe.skipIf(!url)('plans on Postgres', () => {
     expect(await planOf()).toBe('free');
   });
 
+  it('counts words per month up to the plan, also after an upgrade mid-month', async () => {
+    await reset();
+    const december = new Date('2026-12-21T22:00:00Z');
+    const used = async (now = december) => (await plans.usage(reader, now)).snippetWords;
+    expect(await used()).toEqual({ used: 0, limit: 100, resetsAt: '2027-01-01T00:00:00.000Z' });
+    expect(await plans.reserveWords(reader, 101, december)).toBeNull();
+    expect(await plans.reserveWords(reader, 60, december)).toBeTypeOf('function');
+    expect(await plans.reserveWords(reader, 41, december)).toBeNull();
+    const giveBack = await plans.reserveWords(reader, 40, december);
+    expect((await used()).used).toBe(100);
+    expect(await plans.reserveWords(reader, 1, december)).toBeNull();
+    await giveBack!();
+    expect((await used()).used).toBe(60);
+
+    await plans.grant({ email, plan: 'gold' });
+    expect(await plans.reserveWords(reader, 900, december)).toBeTypeOf('function');
+    expect(await used()).toMatchObject({ used: 960, limit: 1000 });
+    await plans.grant({ email, plan: 'free' });
+    expect(await plans.reserveWords(reader, 1, december)).toBeNull();
+
+    const january = new Date('2027-01-01T00:00:00Z');
+    expect((await used(january)).used).toBe(0);
+    expect(await plans.reserveWords(reader, 100, january)).toBeTypeOf('function');
+  });
+
+  it('never lets requests at the same time go over the limit together', async () => {
+    await reset();
+    const now = new Date('2027-03-05T00:00:00Z');
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => plans.reserveWords(reader, 30, now)),
+    );
+    expect(results.filter(Boolean)).toHaveLength(3);
+    expect((await plans.usage(reader, now)).snippetWords.used).toBe(90);
+  });
+
   it('answers 404 for an email without an account and 401 without the token', async () => {
     const body = { email: 'nobody@example.org', plan: 'gold' };
     expect((await call('POST', '/admin/plan-readers', body)).status).toBe(404);

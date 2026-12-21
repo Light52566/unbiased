@@ -228,7 +228,11 @@
     "invalid": "This text couldn't be scored. Try a shorter passage.",
     "error": "Couldn't score this text. Check your connection and try again.",
     "axesLoading": "Loading the bias axes",
-    "axesError": "Your text was scored, but the bias axes couldn't load. Check your connection and try again."
+    "axesError": "Your text was scored, but the bias axes couldn't load. Check your connection and try again.",
+    "accountRequired": "Sign in to score text. A free account includes a monthly number of words.",
+    "limitReached": "You don't have enough words left this month for this text.",
+    "wordsLeft": "{{plan}} plan: {{left}} of {{limit}} words left this month. This text: {{count}}.",
+    "tooLong": "This text is longer than the words you have left. Shorten it, or wait for your new words on {{day}}."
   },
   "settings": {
     "title": "Settings",
@@ -266,7 +270,7 @@
     "continue": "Continue",
     "export": "Download my data",
     "exporting": "Preparing your data",
-    "exportHint": "A JSON file with your account, sign-in methods, signed-in devices, lists and settings.",
+    "exportHint": "A JSON file with your account, sign-in methods, signed-in devices, lists, settings, plan and words scored per month.",
     "exported": "Your data was saved.",
     "exportError": "Couldn't download your data. Try again.",
     "delete": "Delete my account",
@@ -293,7 +297,7 @@
       },
       {
         "title": "What we store and why",
-        "body": "Reading needs no account, and we store nothing that identifies you while you read.\n\nIf you make an account: your email address and name, how you sign in (email link, Apple or Google), your lists with their bookmarks and notes, and your synced settings (sources, bias axes, saved feeds). We keep these to provide the account you asked for (GDPR art. 6(1)(b)).\n\nFor each signed-in device: the session's IP address and browser or app user agent, to keep you signed in and to protect accounts from abuse (art. 6(1)(f), legitimate interest).\n\nUsage count: the app makes a random id on first launch and sends it with feed requests. We store only its SHA-256 hash and the day, never with your account, IP or device details, to count active devices (art. 6(1)(f)). The app replaces the id with a new, unconnected one at least every 13 months. You can turn this off in Settings.\n\nPasted snippets: text you paste into Score is stored with its detected language when you score it [purpose to confirm]. It is not linked to you or your account, so don't paste personal data."
+        "body": "Reading needs no account, and we store nothing that identifies you while you read.\n\nIf you make an account: your email address and name, how you sign in (email link, Apple or Google), your lists with their bookmarks and notes, and your synced settings (sources, bias axes, saved feeds), your plan, and how many words you had scored each month. We keep these to provide the account you asked for (GDPR art. 6(1)(b)).\n\nFor each signed-in device: the session's IP address and browser or app user agent, to keep you signed in and to protect accounts from abuse (art. 6(1)(f), legitimate interest).\n\nUsage count: the app makes a random id on first launch and sends it with feed requests. We store only its SHA-256 hash and the day, never with your account, IP or device details, to count active devices (art. 6(1)(f)). The app replaces the id with a new, unconnected one at least every 13 months. You can turn this off in Settings.\n\nPasted snippets: text you paste into Score is stored with its detected language when you score it [purpose to confirm]. It is not linked to you or your account, so don't paste personal data."
       },
       {
         "title": "How long we keep it",

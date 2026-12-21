@@ -228,7 +228,11 @@
     "invalid": "Bu metin puanlanamadı. Daha kısa bir metin deneyin.",
     "error": "Metin puanlanamadı. Bağlantınızı kontrol edip tekrar deneyin.",
     "axesLoading": "Yanlılık eksenleri yükleniyor",
-    "axesError": "Metin puanlandı ama yanlılık eksenleri yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin."
+    "axesError": "Metin puanlandı ama yanlılık eksenleri yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+    "accountRequired": "Metin puanlamak için giriş yapın. Ücretsiz hesap her ay belirli sayıda kelime içerir.",
+    "limitReached": "Bu ay bu metne yetecek kelimeniz kalmadı.",
+    "wordsLeft": "{{plan}} plan: bu ay {{limit}} kelimeden {{left}} kaldı. Bu metin: {{count}}.",
+    "tooLong": "Bu metin kalan kelimelerinizden uzun. Kısaltın ya da {{day}} günü yenilenecek kelimelerinizi bekleyin."
   },
   "settings": {
     "title": "Ayarlar",
@@ -266,7 +270,7 @@
     "continue": "Devam et",
     "export": "Verilerimi indir",
     "exporting": "Verileriniz hazırlanıyor",
-    "exportHint": "Hesabınız, giriş yöntemleriniz, giriş yapılmış cihazlarınız, listeleriniz ve ayarlarınızı içeren bir JSON dosyası.",
+    "exportHint": "Hesabınız, giriş yöntemleriniz, giriş yapılmış cihazlarınız, listeleriniz, ayarlarınız, planınız ve aylık puanlanan kelime sayınızı içeren bir JSON dosyası.",
     "exported": "Verileriniz kaydedildi.",
     "exportError": "Verileriniz indirilemedi. Tekrar deneyin.",
     "delete": "Hesabımı sil",
@@ -293,7 +297,7 @@
       },
       {
         "title": "Neleri ve neden saklıyoruz",
-        "body": "Okumak için hesap gerekmez ve okurken sizi tanımlayan hiçbir şey saklamayız.\n\nHesap açarsanız: e-posta adresiniz ve adınız, nasıl giriş yaptığınız (e-posta bağlantısı, Apple veya Google), yer imleri ve notlarıyla listeleriniz ve eşitlenen ayarlarınız (kaynaklar, yanlılık eksenleri, kayıtlı akışlar). Bunları istediğiniz hesabı sunmak için saklarız (GDPR md. 6(1)(b)).\n\nGiriş yapılan her cihaz için: oturumun IP adresi ve tarayıcı ya da uygulama kullanıcı aracısı (user agent); oturumunuzu açık tutmak ve hesapları kötüye kullanıma karşı korumak için (md. 6(1)(f), meşru menfaat).\n\nKullanım sayısı: uygulama ilk açılışta rastgele bir kimlik oluşturur ve akış isteklerinde gönderir. Yalnızca SHA-256 özetini ve günü saklarız; hesabınız, IP adresiniz ya da cihaz bilgilerinizle asla birlikte saklanmaz. Amaç etkin cihazları saymaktır (md. 6(1)(f)). Uygulama bu kimliği en geç 13 ayda bir, eskisiyle bağlantısı olmayan yeni bir kimlikle değiştirir. Ayarlar'dan kapatabilirsiniz.\n\nYapıştırılan metinler: Puan sekmesine yapıştırdığınız metin, puanladığınızda algılanan diliyle birlikte saklanır [amaç teyit edilecek]. Size ya da hesabınıza bağlanmaz; bu yüzden kişisel veri yapıştırmayın."
+        "body": "Okumak için hesap gerekmez ve okurken sizi tanımlayan hiçbir şey saklamayız.\n\nHesap açarsanız: e-posta adresiniz ve adınız, nasıl giriş yaptığınız (e-posta bağlantısı, Apple veya Google), yer imleri ve notlarıyla listeleriniz ve eşitlenen ayarlarınız (kaynaklar, yanlılık eksenleri, kayıtlı akışlar), planınız ve her ay kaç kelime puanlattığınız. Bunları istediğiniz hesabı sunmak için saklarız (GDPR md. 6(1)(b)).\n\nGiriş yapılan her cihaz için: oturumun IP adresi ve tarayıcı ya da uygulama kullanıcı aracısı (user agent); oturumunuzu açık tutmak ve hesapları kötüye kullanıma karşı korumak için (md. 6(1)(f), meşru menfaat).\n\nKullanım sayısı: uygulama ilk açılışta rastgele bir kimlik oluşturur ve akış isteklerinde gönderir. Yalnızca SHA-256 özetini ve günü saklarız; hesabınız, IP adresiniz ya da cihaz bilgilerinizle asla birlikte saklanmaz. Amaç etkin cihazları saymaktır (md. 6(1)(f)). Uygulama bu kimliği en geç 13 ayda bir, eskisiyle bağlantısı olmayan yeni bir kimlikle değiştirir. Ayarlar'dan kapatabilirsiniz.\n\nYapıştırılan metinler: Puan sekmesine yapıştırdığınız metin, puanladığınızda algılanan diliyle birlikte saklanır [amaç teyit edilecek]. Size ya da hesabınıza bağlanmaz; bu yüzden kişisel veri yapıştırmayın."
       },
       {
         "title": "Ne kadar süre saklıyoruz",

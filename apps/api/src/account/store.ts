@@ -29,6 +29,8 @@ export interface AccountExport {
   settings: { kind: string; data: unknown; updatedAt: string }[];
   /** The paid plan on record, ended or not; null when there never was one. */
   plan: { plan: string; grantedBy: string; since: string; endsAt: string | null } | null;
+  /** Words scored per month. */
+  snippetUsage: { month: string; words: number }[];
 }
 
 /**
@@ -55,7 +57,7 @@ export function createPgAccountStore(sql: Sql): AccountStore {
         { id: string; name: string; email: string; email_verified: boolean; created_at: Date }[]
       >`select id, name, email, email_verified, created_at from "user" where id = ${userId}`;
       if (!u) return null;
-      const [accounts, sessions, lists, items, settings, [entitlement]] = await Promise.all([
+      const [accounts, sessions, lists, items, settings, [entitlement], usage] = await Promise.all([
         sql<{ provider_id: string; created_at: Date }[]>`
           select provider_id, created_at from account where user_id = ${userId}
           order by created_at`,
@@ -100,6 +102,9 @@ export function createPgAccountStore(sql: Sql): AccountStore {
         sql<{ plan_id: string; granted_by: string; created_at: Date; ends_at: Date | null }[]>`
           select plan_id, granted_by, created_at, ends_at from entitlements
           where user_id = ${userId}`,
+        sql<{ month: string; words: number }[]>`
+          select to_char(month, 'YYYY-MM') as month, words from snippet_usage
+          where user_id = ${userId} order by month`,
       ]);
       return {
         exportedAt: new Date().toISOString(),
@@ -148,6 +153,7 @@ export function createPgAccountStore(sql: Sql): AccountStore {
               endsAt: entitlement.ends_at && iso(entitlement.ends_at),
             }
           : null,
+        snippetUsage: usage.map(({ month, words }) => ({ month, words })),
       };
     },
 
