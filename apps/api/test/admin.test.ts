@@ -69,6 +69,7 @@ function fakeStore(snapshot: Partial<StatsSnapshot> = {}) {
         hasFeed: true,
         active,
         isCurated: true,
+        inFreePlan: true,
         articlesLast7Days: 4,
         lastFetchedAt: null,
       }));

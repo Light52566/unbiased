@@ -1,9 +1,10 @@
-import type { AdminSource, AdminStats } from '@unbiased/shared';
+import type { AdminSource, AdminStats, Plan, PlanReader } from '@unbiased/shared';
 import { CLIENT_ID_HEADER } from '@unbiased/shared';
 import { fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 
 import { writeAdminToken } from '@/admin/api';
 import { apiBaseUrl } from '@/api/client';
+import { endOfDay } from '@/admin/Plans';
 import { randomId, withClientId } from '@/api/clientId';
 import AdminScreen from '@/app/admin';
 import RootLayout from '@/app/_layout';
@@ -97,6 +98,7 @@ const haber: AdminSource = {
   hasFeed: true,
   active: true,
   isCurated: true,
+  inFreePlan: true,
   articlesLast7Days: 14,
   lastFetchedAt: null,
 };
@@ -107,6 +109,11 @@ const respond = (body: unknown, status = 200) =>
 function mockAdminApi({ status = 200 } = {}) {
   let current = stats();
   let source = haber;
+  let plans: Plan[] = [
+    { id: 'free', snippetWordsPerMonth: 100, customSources: 0, allSources: false },
+    { id: 'gold', snippetWordsPerMonth: 1000, customSources: 0, allSources: true },
+    { id: 'diamond', snippetWordsPerMonth: 5000, customSources: 5, allSources: true },
+  ];
   const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
     if (status !== 200) return respond({ error: 'unauthorized' }, status);
     if (url.startsWith(`${apiBaseUrl}/admin/llm-control`)) {
@@ -121,6 +128,19 @@ function mockAdminApi({ status = 200 } = {}) {
         active: (JSON.parse(String(init?.body)) as { active: boolean }).active,
       };
       return respond({ updated: 1 });
+    }
+    if (url.endsWith('/admin/plans')) {
+      if (init?.body) {
+        const update = JSON.parse(String(init.body)) as Plan;
+        plans = plans.map((p) => (p.id === update.id ? { ...p, ...update } : p));
+      }
+      return respond({ plans });
+    }
+    if (url.endsWith('/admin/plan-readers')) {
+      if (!init?.body) return respond({ readers: [] });
+      const grant = JSON.parse(String(init.body)) as PlanReader;
+      if (grant.email !== 'ayse@example.org') return respond({ error: 'not_found' }, 404);
+      return respond({ readers: [{ ...grant, grantedBy: 'admin' }] });
     }
     if (url.startsWith(`${apiBaseUrl}/admin/sources`)) return respond({ sources: [source] });
     return respond({}, 404);
@@ -239,6 +259,69 @@ describe('Admin dashboard', () => {
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ ids: [haber.id], active: false });
     expect(await screen.findByText(/0 of 1 are on/)).toBeTruthy();
     expect(screen.getByRole('switch', { name }).props.value).toBe(false);
+  });
+
+  const sent = (fetchMock: ReturnType<typeof mockAdminApi>, path: string) =>
+    fetchMock.mock.calls
+      .filter(([u, init]) => u.endsWith(path) && init?.body)
+      .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
+
+  it('saves the limits of one plan', async () => {
+    writeAdminToken(TOKEN);
+    const fetchMock = mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    const words = await screen.findByLabelText(`Free: ${en.plans.words}`);
+    const save = () => screen.getByRole('button', { name: 'Save Free' });
+    expect(save().props.accessibilityState.disabled).toBe(true);
+
+    await fireEvent.changeText(words, 'many');
+    expect(save().props.accessibilityState.disabled).toBe(true);
+    await fireEvent.changeText(words, '250');
+    await fireEvent.press(save());
+    expect(sent(fetchMock, '/admin/plans')).toEqual([
+      { id: 'free', snippetWordsPerMonth: 250, customSources: 0, allSources: false },
+    ]);
+  });
+
+  it('gives a reader a plan until a day, and says when nobody has the email', async () => {
+    writeAdminToken(TOKEN);
+    const fetchMock = mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText(en.planReaders.none);
+
+    const email = screen.getByLabelText(en.planReaders.email);
+    await fireEvent.changeText(email, 'nobody@example.org');
+    await fireEvent.press(screen.getByText(en.planReaders.give));
+    expect(await screen.findByText(en.planReaders.noAccount)).toBeTruthy();
+
+    await fireEvent.changeText(email, 'ayse@example.org');
+    await fireEvent.changeText(screen.getByLabelText(en.planReaders.ends), '2027-06-30');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Diamond' }));
+    await fireEvent.press(screen.getByText(en.planReaders.give));
+    expect(await screen.findByText('ayse@example.org · Diamond · until 2027-06-30')).toBeTruthy();
+    expect(sent(fetchMock, '/admin/plan-readers')[1]).toEqual({
+      email: 'ayse@example.org',
+      plan: 'diamond',
+      endsAt: '2027-06-30T23:59:59.000Z',
+    });
+  });
+
+  it('reads the end day strictly', () => {
+    expect(endOfDay(' ')).toBeNull();
+    for (const bad of ['2027-02-30', '30.06.2027', '2027-6-3']) {
+      expect(endOfDay(bad)).toBeUndefined();
+    }
+  });
+
+  it('takes an outlet off the free list', async () => {
+    writeAdminToken(TOKEN);
+    const fetchMock = mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    const name = en.sources.freeSwitch.replace('{{name}}', haber.name);
+    await fireEvent.press(await screen.findByRole('checkbox', { name }));
+    expect(sent(fetchMock, '/admin/sources/free-plan')).toEqual([
+      { ids: [haber.id], inFreePlan: false },
+    ]);
   });
 
   it('forgets a wrong token and asks again', async () => {

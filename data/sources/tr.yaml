@@ -18,6 +18,7 @@ sources:
     kind: newspaper
     country: TR
     language: tr
+    free_plan: true
     owner: Turkuvaz Medya Grubu
   - name: Daily Sabah
     homepage: https://www.dailysabah.com/
@@ -32,6 +33,7 @@ sources:
     kind: newspaper
     country: TR
     language: tr
+    free_plan: true
     owner: Demirören Medya
   - name: Hürriyet Daily News
     homepage: https://www.hurriyetdailynews.com/
@@ -53,6 +55,7 @@ sources:
     kind: public_broadcaster
     country: TR
     language: tr
+    free_plan: true
     # TRT, the state public broadcaster.
     owner: Türkiye Radyo ve Televizyon Kurumu
   - name: Anadolu Ajansı
@@ -79,6 +82,7 @@ sources:
     kind: newspaper
     country: TR
     language: tr
+    free_plan: true
     owner: Sözcü Gazetecilik
   - name: Cumhuriyet
     homepage: https://www.cumhuriyet.com.tr/
@@ -86,6 +90,7 @@ sources:
     kind: newspaper
     country: TR
     language: tr
+    free_plan: true
     owner: Cumhuriyet Vakfı
   - name: BirGün
     homepage: https://www.birgun.net/

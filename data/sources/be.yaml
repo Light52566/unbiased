@@ -13,6 +13,7 @@ sources:
     kind: digital
     country: BE
     language: en
+    free_plan: true
     owner: Axel Springer
   # Formerly Euractiv: bought by Mediahuis and relaunched as Rapporteur in September
   # 2026 (#289). https://www.euractiv.com/feed/ now redirects to the feed below
@@ -33,6 +34,7 @@ sources:
     kind: digital
     country: BE
     language: en
+    free_plan: true
     owner: EUobserver
   - name: The Brussels Times
     homepage: https://www.brusselstimes.com/

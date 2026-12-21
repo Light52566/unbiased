@@ -16,6 +16,7 @@ sources:
     country: US # must match the file name
     language: en # BCP 47 tag of the publishing language (en, tr, pt-BR, …)
     owner: Example Holdings # name of the owning entity, or null when unknown; context such as "state-owned" goes in a comment
+    free_plan: false # optional; true = free readers get it from the first seed; later the admin board decides
     summary_only: false # optional; true = store only the feed's title and summary, never full text
     article_path: null # optional; for a plain sitemap feed_url (no RSS, no news sitemap): only URLs containing this path, e.g. /haber/, are articles; titles come from the pages
     previous_homepages: [] # optional; old homepages of this outlet, see "Changing an outlet's homepage"

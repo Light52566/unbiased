@@ -8,6 +8,7 @@ export * from './event.ts';
 export * from './feed.ts';
 export * from './filter.ts';
 export * from './list.ts';
+export * from './plan.ts';
 export * from './savedFeed.ts';
 export * from './score.ts';
 export * from './settings.ts';

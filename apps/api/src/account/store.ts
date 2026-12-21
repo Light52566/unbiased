@@ -27,6 +27,8 @@ export interface AccountExport {
     }[];
   }[];
   settings: { kind: string; data: unknown; updatedAt: string }[];
+  /** The paid plan on record, ended or not; null when there never was one. */
+  plan: { plan: string; grantedBy: string; since: string; endsAt: string | null } | null;
 }
 
 /**
@@ -53,7 +55,7 @@ export function createPgAccountStore(sql: Sql): AccountStore {
         { id: string; name: string; email: string; email_verified: boolean; created_at: Date }[]
       >`select id, name, email, email_verified, created_at from "user" where id = ${userId}`;
       if (!u) return null;
-      const [accounts, sessions, lists, items, settings] = await Promise.all([
+      const [accounts, sessions, lists, items, settings, [entitlement]] = await Promise.all([
         sql<{ provider_id: string; created_at: Date }[]>`
           select provider_id, created_at from account where user_id = ${userId}
           order by created_at`,
@@ -95,6 +97,9 @@ export function createPgAccountStore(sql: Sql): AccountStore {
         sql<{ kind: string; data: unknown; updated_at: Date }[]>`
           select kind, data, updated_at from user_settings where user_id = ${userId}
           order by kind`,
+        sql<{ plan_id: string; granted_by: string; created_at: Date; ends_at: Date | null }[]>`
+          select plan_id, granted_by, created_at, ends_at from entitlements
+          where user_id = ${userId}`,
       ]);
       return {
         exportedAt: new Date().toISOString(),
@@ -135,6 +140,14 @@ export function createPgAccountStore(sql: Sql): AccountStore {
           data: s.data,
           updatedAt: iso(s.updated_at),
         })),
+        plan: entitlement
+          ? {
+              plan: entitlement.plan_id,
+              grantedBy: entitlement.granted_by,
+              since: iso(entitlement.created_at),
+              endsAt: entitlement.ends_at && iso(entitlement.ends_at),
+            }
+          : null,
       };
     },
 

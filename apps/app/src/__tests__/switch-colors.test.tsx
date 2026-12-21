@@ -35,6 +35,7 @@ const adminHaber: AdminSource = {
   hasFeed: true,
   active: true,
   isCurated: true,
+  inFreePlan: true,
   articlesLast7Days: 3,
   lastFetchedAt: null,
 };

@@ -63,6 +63,7 @@ export function sourceRow(entry: SourceEntry): SourceRow {
     priorRatings: entry.prior_ratings,
     summaryOnly: entry.summary_only,
     articlePath: entry.article_path,
+    inFreePlan: entry.free_plan,
     isCurated: true,
   };
 }
@@ -209,6 +210,8 @@ async function upsert(tx: Tx, rows: SourceRow[]): Promise<void> {
         priorRatings: sql`excluded.prior_ratings`,
         summaryOnly: sql`excluded.summary_only`,
         articlePath: sql`excluded.article_path`,
+        // Only until it is first set: the admin dashboard owns it afterwards.
+        inFreePlan: sql`coalesce(${sources.inFreePlan}, excluded.in_free_plan)`,
         isCurated: sql`excluded.is_curated`,
       },
     });

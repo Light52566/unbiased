@@ -13,6 +13,7 @@ sources:
     kind: newspaper
     country: IT
     language: it
+    free_plan: true
     owner: Società Editoriale Il Fatto
   - name: la Repubblica
     homepage: https://www.repubblica.it/
@@ -29,6 +30,7 @@ sources:
     kind: news_agency
     country: IT
     language: it
+    free_plan: true
     # A cooperative owned by Italian newspaper publishers.
     owner: ANSA Società Cooperativa
   - name: Corriere della Sera
@@ -37,6 +39,7 @@ sources:
     kind: newspaper
     country: IT
     language: it
+    free_plan: true
     # RCS MediaGroup is controlled by Cairo Communication.
     owner: RCS MediaGroup
 

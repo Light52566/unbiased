@@ -13,6 +13,7 @@ sources:
     kind: digital
     country: US
     language: en
+    free_plan: true
     owner: BuzzFeed, Inc.
 
   - name: Mother Jones
@@ -54,6 +55,7 @@ sources:
     kind: public_broadcaster
     country: US
     language: en
+    free_plan: true
     owner: National Public Radio, Inc.
 
   - name: CBS News
@@ -113,6 +115,7 @@ sources:
     kind: digital
     country: US
     language: en
+    free_plan: true
     owner: Nexstar Media Group
 
   - name: The Wall Street Journal (news)
@@ -139,6 +142,7 @@ sources:
     kind: newspaper
     country: US
     language: en
+    free_plan: true
     owner: News Corp
 
   - name: Washington Examiner
@@ -155,6 +159,7 @@ sources:
     kind: broadcaster
     country: US
     language: en
+    free_plan: true
     owner: Fox Corporation
 
   # --- Right ---

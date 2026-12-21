@@ -174,6 +174,8 @@ export const AdminSourceSchema = z.object({
   /** Fetched by the worker. Off keeps the source's old articles. */
   active: z.boolean(),
   isCurated: z.boolean(),
+  /** On the free list: readers on a plan without every outlet still get it. */
+  inFreePlan: z.boolean(),
   /** Articles fetched in the last 7 days. */
   articlesLast7Days: z.number().int(),
   lastFetchedAt: z.string().nullable(),

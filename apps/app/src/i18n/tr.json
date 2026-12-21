@@ -562,7 +562,31 @@
       "allOff": "{{count}} kaynağı kapat",
       "row": "{{country}} · {{language}} · 7 günde {{count}} haber",
       "noFeed": "akış yok",
-      "switch": "{{name}} kaynağını çek"
+      "switch": "{{name}} kaynağını çek",
+      "freeIntro": "Ücretsiz listede {{count}} yayın var. Bir yayını taşımak için Ücretsiz ya da Yalnızca ücretli yazısına basın.",
+      "free": "Ücretsiz",
+      "paid": "Yalnızca ücretli",
+      "freeSwitch": "{{name}} ücretsiz listede"
+    },
+    "plans": {
+      "title": "Planlar",
+      "intro": "Kaydedilen değişiklik hemen geçerli olur. Ücretsiz yayınları Haber kaynakları bölümünden seçin.",
+      "words": "aylık metin kelimesi",
+      "ownSources": "kendi haber kaynağı",
+      "allSources": "Tüm yayınlar",
+      "freeSources": "Yalnızca ücretsiz yayınlar",
+      "save": "{{plan}} planını kaydet"
+    },
+    "planReaders": {
+      "title": "Ücretli plandaki okurlar",
+      "intro": "Hesabı olan birine plan verin. Ücretsiz seçeneği ücretli planı bitirir.",
+      "email": "Hesap e-postası",
+      "ends": "Bitiş günü (isteğe bağlı)",
+      "give": "Planı ver",
+      "noAccount": "Bu e-postayla hesap yok. Önce bir kez giriş yapması gerekir.",
+      "none": "Ücretli planda kimse yok.",
+      "until": "{{day}} gününe kadar",
+      "noEnd": "bitiş günü yok"
     }
   },
   "names": {
@@ -625,5 +649,10 @@
       "sv": "İsveççe",
       "tr": "Türkçe"
     }
+  },
+  "plan": {
+    "free": "Ücretsiz",
+    "gold": "Altın",
+    "diamond": "Elmas"
   }
 }

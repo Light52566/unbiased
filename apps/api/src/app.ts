@@ -37,6 +37,8 @@ import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
 import { registerSettingsRoutes } from './settings/routes.js';
 import { registerAccountRoutes } from './account/routes.js';
 import type { AccountStore } from './account/store.js';
+import { registerPlanAdminRoutes } from './plans/admin-routes.js';
+import type { PlanStore } from './plans/store.js';
 import type { SettingsStore } from './settings/store.js';
 import { registerSourceRoutes } from './sources/routes.js';
 import { createSafeFetcher, type PageFetcher } from './sources/safe-fetch.js';
@@ -117,6 +119,8 @@ export interface AppDeps {
   settings?: SettingsStore;
   /** Readers' data export and erasure; omit when there is no database (then 503). */
   account?: AccountStore;
+  /** Plans and who holds one; omit when there is no database. */
+  plans?: PlanStore;
   /** Reports unhandled errors (Sentry when SENTRY_DSN is set, see monitoring.ts). */
   reportError?: ReportError;
 }
@@ -606,6 +610,8 @@ export function createApp(deps: AppDeps) {
       providers: { anthropic: false, gemini: false },
     },
   );
+
+  if (deps.plans) registerPlanAdminRoutes(app, deps.plans);
 
   app.doc31('/openapi.json', OPENAPI_CONFIG);
 

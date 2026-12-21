@@ -325,7 +325,7 @@ export function createPgAdminStore(sql: Sql): AdminStore {
     async listSources() {
       const rows = await sql`
         select s.id, s.name, s.url, s.country, s.language, s.feed_url is not null as has_feed,
-          s.active, s.is_curated, f.last_fetched_at,
+          s.active, s.is_curated, s.in_free_plan, f.last_fetched_at,
           (select count(*) from articles a
             where a.source_id = s.id and a.fetched_at >= now() - interval '7 days') as recent
         from sources s left join source_fetch_state f on f.source_id = s.id
@@ -339,6 +339,7 @@ export function createPgAdminStore(sql: Sql): AdminStore {
         hasFeed: Boolean(r.has_feed),
         active: Boolean(r.active),
         isCurated: Boolean(r.is_curated),
+        inFreePlan: Boolean(r.in_free_plan),
         articlesLast7Days: num(r.recent),
         lastFetchedAt: r.last_fetched_at
           ? new Date(r.last_fetched_at as string).toISOString()
