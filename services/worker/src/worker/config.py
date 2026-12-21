@@ -84,6 +84,11 @@ class Settings(BaseSettings):
     #: Comma-separated topics (from data/topics/topics.yaml) whose stories the extract
     #: step drops before they are stored or scored (#605). Empty = keep everything.
     skip_topics: str = "sports,magazine,horoscope"
+    #: Days the nightly prune keeps `client_activity` rows (hashed install id per day, for
+    #: the admin's active-device count) before deleting them (#733). Default 12 months.
+    client_activity_retention_days: int = Field(default=365, ge=1)
+    #: Days the nightly prune keeps pasted `snippets` before deleting them (#733).
+    snippet_retention_days: int = Field(default=30, ge=1)
 
     @field_validator("llm_daily_budget_usd", "gemini_api_key", mode="before")
     @classmethod

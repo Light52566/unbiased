@@ -593,7 +593,8 @@ class PostgresMergeStore:
 
 
 class PostgresPruneStore:
-    """`worker.prune.PruneStore` on `events` and `fetch_outcomes`."""
+    """`worker.prune.PruneStore` on `events`, `fetch_outcomes`, `client_activity` and
+    `snippets`."""
 
     def __init__(self, pool: Pool) -> None:
         self.pool = pool
@@ -608,6 +609,16 @@ class PostgresPruneStore:
     async def delete_fetch_outcomes_before(self, day: date) -> int:
         async with self.pool.connection() as conn:
             cur = await conn.execute("DELETE FROM fetch_outcomes WHERE day < %s", (day,))
+            return max(cur.rowcount, 0)
+
+    async def delete_client_activity_before(self, day: date) -> int:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("DELETE FROM client_activity WHERE day < %s", (day,))
+            return max(cur.rowcount, 0)
+
+    async def delete_snippets_created_before(self, cutoff: datetime) -> int:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("DELETE FROM snippets WHERE created_at < %s", (cutoff,))
             return max(cur.rowcount, 0)
 
 

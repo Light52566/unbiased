@@ -40,7 +40,12 @@ from worker.merge import merge_events
 from worker.monitoring import init_monitoring
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
-from worker.prune import prune_fetch_outcomes, prune_quiet_events
+from worker.prune import (
+    prune_client_activity,
+    prune_fetch_outcomes,
+    prune_quiet_events,
+    prune_snippets,
+)
 from worker.response_cache import RedisCache, RedisLike
 from worker.score_step import SCORE_WINDOW, score_pending
 from worker.scoring import DummyScorer, ScorerRegistry
@@ -231,11 +236,24 @@ async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:
 async def delete_quiet_events(ctx: dict[str, Any]) -> dict[str, int]:
     """Nightly cron job: delete events last seen more than CLUSTER_WINDOW ago, with their
     `event_articles` rows and the redirects into them; articles stay (`worker.prune`).
-    Also deletes daily fetch outcomes older than 90 days."""
+    Also deletes daily fetch outcomes older than 90 days, and client activity and pasted
+    snippets older than their retention periods in the privacy policy (#733)."""
+    settings = get_settings()
     store, now = PostgresPruneStore(ctx["pool"]), datetime.now(UTC)
     deleted = await prune_quiet_events(store, now=now)
     outcomes = await prune_fetch_outcomes(store, now=now)
-    return {"deleted": deleted, "fetch_outcomes_deleted": outcomes}
+    activity = await prune_client_activity(
+        store, now=now, retention=timedelta(days=settings.client_activity_retention_days)
+    )
+    snippets = await prune_snippets(
+        store, now=now, retention=timedelta(days=settings.snippet_retention_days)
+    )
+    return {
+        "deleted": deleted,
+        "fetch_outcomes_deleted": outcomes,
+        "client_activity_deleted": activity,
+        "snippets_deleted": snippets,
+    }
 
 
 def build_scorers(

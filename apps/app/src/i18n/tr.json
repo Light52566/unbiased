@@ -297,7 +297,7 @@
       },
       {
         "title": "Ne kadar süre saklıyoruz",
-        "body": "Hesap verileri: hesabınızı silene kadar. Oturumlar: süresi dolana ya da çıkış yapana kadar. Giriş bağlantıları: kullanılana ya da süresi dolana kadar. Kullanım sayıları: [saklama süresi]. Yapıştırılan metinler: [saklama süresi]. Veritabanı yedekleri 14 gün saklanır; silinen veriler 14 gün içinde yedeklerden de kalkar."
+        "body": "Hesap verileri: hesabınızı silene kadar. Oturumlar: süresi dolana ya da çıkış yapana kadar. Giriş bağlantıları: kullanılana ya da süresi dolana kadar. Kullanım sayıları: 12 ay. Yapıştırılan metinler: 30 gün. Veritabanı yedekleri 14 gün saklanır; silinen veriler 14 gün içinde yedeklerden de kalkar."
       },
       {
         "title": "Verileri bizim için kim işliyor",

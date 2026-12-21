@@ -297,7 +297,7 @@
       },
       {
         "title": "How long we keep it",
-        "body": "Account data: until you delete your account. Sessions: until they expire or you sign out. Sign-in links: until used or expired. Usage counts: [retention period]. Pasted snippets: [retention period]. Database backups are kept for 14 days, so deleted data is gone from them within 14 days."
+        "body": "Account data: until you delete your account. Sessions: until they expire or you sign out. Sign-in links: until used or expired. Usage counts: 12 months. Pasted snippets: 30 days. Database backups are kept for 14 days, so deleted data is gone from them within 14 days."
       },
       {
         "title": "Who processes it for us",
