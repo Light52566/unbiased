@@ -1,4 +1,4 @@
-import { useNavigation, useRouter, type Href } from 'expo-router';
+import { useCanGoBack, useRouter, type Href } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text } from 'react-native';
 
@@ -9,15 +9,14 @@ export type HomeTab = 'feed' | 'events';
 const HREF: Record<HomeTab, Href> = { feed: '/', events: '/events' };
 
 /**
- * Header options for a screen that can be opened from a link. With history the stack shows
- * its own back button; without it (a shared link, a reload on web) there is nothing to go
- * back to, so the header gets a control that opens the tab the screen belongs to.
+ * Header options for a screen that can be opened from a link, or for a whole stack. With
+ * history the stack shows its own back button; without it (a shared link, a reload on web)
+ * there is nothing to go back to, so the header gets a control that opens the given tab.
  */
 export function useHomeBackOptions(tab: HomeTab) {
-  const navigation = useNavigation();
-  // Right after a push the first render can still see the old history, and screen options
-  // merge, so the default back button has to be restored explicitly once history shows up.
-  if (navigation.canGoBack()) return { headerLeft: undefined };
+  const canGoBack = useCanGoBack();
+  // Screen options merge, so the default back button has to be restored explicitly.
+  if (canGoBack) return { headerLeft: undefined };
   return { headerLeft: () => <HomeBackButton tab={tab} /> };
 }
 

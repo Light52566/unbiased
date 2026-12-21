@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { makeQueryClient } from '@/api/queryClient';
+import { useHomeBackOptions } from '@/components/HomeBack';
 import { WebFooter } from '@/components/WebFooter';
 import { useDeviceLocale } from '@/i18n';
 import { useListSyncOnSignIn } from '@/lists/useLists';
@@ -21,6 +22,9 @@ export default function RootLayout() {
   const { t } = useTranslation();
   useDeviceLocale();
   useListSyncOnSignIn();
+  // Any screen can be the first one (the sign-in link opens settings), so every header needs
+  // a way out when there is no history. Event pages override this to lead to Events.
+  const backOptions = useHomeBackOptions('feed');
   const base = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navTheme = {
     ...base,
@@ -38,7 +42,7 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <SettingsSync />
       <ThemeProvider value={navTheme}>
-        <Stack screenOptions={{ headerShown: false }}>
+        <Stack screenOptions={{ headerShown: false, ...backOptions }}>
           <Stack.Screen
             name="settings"
             options={{

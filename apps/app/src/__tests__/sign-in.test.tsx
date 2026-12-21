@@ -1,5 +1,8 @@
 import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
+import { Link } from 'expo-router';
+import { Text } from 'react-native';
+
 import { DEMO_AXES } from '@/api/demo';
 import type { AuthMethods } from '@unbiased/shared';
 
@@ -21,6 +24,16 @@ const routes = {
   settings: SettingsScreen,
   'sign-in': SignInScreen,
   'auth-callback': AuthCallbackScreen,
+};
+/** The real screens plus a stand-in feed, to follow the way out of a screen opened by a link. */
+const routesWithFeed = {
+  ...routes,
+  index: () => (
+    <>
+      <Text>feed</Text>
+      <Link href="/settings">open settings</Link>
+    </>
+  ),
 };
 const tr = resources.tr.auth;
 const EMAIL = 'okur@example.org';
@@ -142,6 +155,31 @@ describe('auth callback', () => {
       expect(fakeAuth.storeSessionCookie).toHaveBeenCalledWith('better-auth.session_token=abc'),
     );
     expect(await screen.findByText(tr.account)).toBeOnTheScreen();
+  });
+
+  it('leaves a way to the feed from settings, which has no history behind it', async () => {
+    mockApi(EMAIL_ONLY);
+    await renderRouter(routesWithFeed, { initialUrl: '/auth-callback?cookie=a%3Db' });
+    expect(await screen.findByText(tr.account)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('header-home-back'));
+    expect(await screen.findByText('feed')).toBeOnTheScreen();
+    expect(screen).toHavePathname('/');
+  });
+
+  it('leaves a way to the feed from sign-in after a bad link', async () => {
+    mockApi(EMAIL_ONLY);
+    await renderRouter(routesWithFeed, { initialUrl: '/auth-callback?error=INVALID_TOKEN' });
+    await fireEvent.press(await screen.findByText(tr.backToSignIn));
+    await fireEvent.press(await screen.findByTestId('header-home-back'));
+    expect(await screen.findByText('feed')).toBeOnTheScreen();
+  });
+
+  it('keeps the normal back button when settings is opened from the feed', async () => {
+    mockApi(EMAIL_ONLY);
+    await renderRouter(routesWithFeed, { initialUrl: '/' });
+    await fireEvent.press(await screen.findByText('open settings'));
+    expect(await screen.findByText(tr.account)).toBeOnTheScreen();
+    expect(screen.queryByTestId('header-home-back')).toBeNull();
   });
 
   it('explains a bad or expired link and leads back to sign-in', async () => {
