@@ -37,6 +37,11 @@ export function EventAxisCompare({
   colorOf: (sourceId: string) => string;
   /** Source id of the highlighted outlet, if any. */
   highlighted: string | null;
+  /**
+   * The outlet this axis holds a trigger on, or null when it holds none. Reports only this
+   * axis's own triggers; the parent combines axes, so one axis letting go or unmounting does
+   * not clear an outlet another axis still holds.
+   */
   onHighlight: (sourceId: string | null) => void;
 }) {
   const { t, i18n } = useTranslation();

@@ -435,6 +435,51 @@ describe('event compare screen', () => {
     }
   });
 
+  it('keeps the highlight another axis holds when an axis is turned off mid-hover', async () => {
+    const both = (n: number, name: string, a: number, b: number) =>
+      makeArticle(n, {
+        source: { id: `00000000-0000-4000-9000-00000000000${n}`, name, url: 'https://x.test' },
+        language: 'tr',
+        country: 'TR',
+        scores: [score('economic', a), score('social', null), score('government_alignment', b)],
+      });
+    const [a, b] = [both(1, 'Hürriyet Örnek', 0.4, 0.7), both(2, 'Sözcü Örnek', -0.2, -0.5)];
+    mockApi({ detail: { ...DETAIL, articles: [a, b] } });
+    await renderRouter(routes, { initialUrl: `/event/${EVENT_ID}` });
+
+    const hidden = { includeHiddenElements: true };
+    for (const axis of ['economic', 'government_alignment']) {
+      const track = await screen.findByTestId(`track-${axis}`, hidden);
+      await fireEvent(track, 'layout', { nativeEvent: { layout: { width: 300, height: 8 } } });
+    }
+    const opacity = (id: string) =>
+      StyleSheet.flatten(screen.getAllByTestId(id, hidden)[0]!.props.style).opacity;
+    const economic = within(screen.getByTestId('compare-economic'));
+    const gov = within(screen.getByTestId('compare-government_alignment'));
+    // Pointer on outlet a on one axis, keyboard focus on outlet b on the other.
+    const dotA = economic.getByTestId(`dot-${a.id}`, hidden);
+    await fireEvent(dotA, 'hoverIn');
+    await fireEvent(gov.getByTestId(`row-${b.id}`), 'focus');
+    expect(opacity(`dot-${b.id}`)).toBe(1);
+    // Focus leaving b falls back to a, which the pointer still holds.
+    await fireEvent(gov.getByTestId(`row-${b.id}`), 'blur');
+    expect(opacity(`dot-${a.id}`)).toBe(1);
+    await fireEvent(gov.getByTestId(`row-${b.id}`), 'focus');
+
+    // The focused axis unmounts without a blur: the hovered outlet stays highlighted.
+    await act(() => updateAxisPrefs(() => ({ hidden: ['government_alignment'] })));
+    expect(screen.queryByTestId('compare-government_alignment')).toBeNull();
+    expect(opacity(`dot-${a.id}`)).toBe(1);
+    expect(opacity(`dot-${b.id}`)).toBe(0.3);
+    expect(StyleSheet.flatten(screen.getByTestId(`row-${a.id}`).props.style).backgroundColor).toBe(
+      themes.light.colors.surface,
+    );
+
+    // Leaving the dot clears it.
+    await fireEvent(dotA, 'hoverOut');
+    expect(opacity(`dot-${b.id}`)).toBe(0.85);
+  });
+
   it('drops the triggers of a dot or row that unmounts while its axis stays', async () => {
     const axis = DEMO_AXES.find((x) => x.id === 'government_alignment')!;
     const [a, b] = [ARTICLES[0]!, ARTICLES[1]!];

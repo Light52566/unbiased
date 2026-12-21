@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -40,8 +40,23 @@ export default function EventScreen() {
   useDocumentTitle(title);
   const header = <Stack.Screen options={{ ...backOptions, title }} />;
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
-  // The outlet whose dots and rows are highlighted, on every axis at once.
-  const [highlighted, setHighlighted] = useState<string | null>(null);
+  // The outlet each axis holds a trigger on, by axis id, most recent last. The highlighted
+  // outlet, on every axis at once, is the most recent; an axis letting go or unmounting
+  // only drops its own entry, so another axis still holding an outlet keeps it highlighted.
+  const [held, setHeld] = useState<ReadonlyMap<string, string>>(new Map());
+  const highlighted = [...held.values()].at(-1) ?? null;
+  const hold = useCallback((axisId: string, sourceId: string | null) => {
+    setHeld((prev) => {
+      const last = [...prev].at(-1);
+      const unchanged =
+        sourceId === null ? !prev.has(axisId) : last?.[0] === axisId && last[1] === sourceId;
+      if (unchanged) return prev;
+      const next = new Map(prev);
+      next.delete(axisId);
+      if (sourceId !== null) next.set(axisId, sourceId);
+      return next;
+    });
+  }, []);
   const articles = event.data?.articles;
   const colorIndex = useMemo(
     () => outletColorIndex(articles ?? [], colors.outlets.length),
@@ -183,7 +198,7 @@ export default function EventScreen() {
           event={data}
           colorOf={colorOf}
           highlighted={highlighted}
-          onHighlight={setHighlighted}
+          onHighlight={(sourceId) => hold(axis.id, sourceId)}
         />
       ))}
       {data.articles.some((a) => a.scores.some((s) => s.score !== null && !s.calibrated)) ? (
