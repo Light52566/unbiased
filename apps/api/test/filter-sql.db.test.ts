@@ -1,7 +1,7 @@
 // Axis-range, event and topic filters against a real Postgres, plus the property that every parsed
 // Filter runs as valid SQL. Skipped when DATABASE_URL is not set. Rows live on a random
 // day no other suite uses, and every query is limited to that day.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // Load feed first: it extends zod with `.openapi()` before the shared schemas are built.
 import { feedConditions, FeedPageSchema, makeListFeed, type FeedFilter } from '../src/feed.js';

@@ -1,6 +1,6 @@
 // fast-check arbitrary for feed cursors. The Filter arbitrary is shared with
 // packages/shared and lives in `@unbiased/shared/testing`.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { timestampArb } from '@unbiased/shared/testing';
 
 import type { FeedCursor } from '../src/feed.js';
