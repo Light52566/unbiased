@@ -370,6 +370,7 @@ function FetchHealth({ stats }: { stats: AdminStats }) {
           points={stats.series}
           label={title}
           value={(p) => successRate(p.fetchesOk, p.fetchesFailed) ?? 0}
+          empty={(p) => successRate(p.fetchesOk, p.fetchesFailed) === null}
           format={(_, p) =>
             detail(successRate(p.fetchesOk, p.fetchesFailed), {
               ok: p.fetchesOk,
