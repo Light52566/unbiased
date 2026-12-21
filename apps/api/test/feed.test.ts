@@ -65,7 +65,7 @@ describe('GET /feed', () => {
     expect(res.status).toBe(200);
     expect(FeedPageSchema.parse(await res.json())).toEqual({ items: [article], nextCursor: null });
     expect(calls).toEqual([
-      { filter: {}, limit: FEED_DEFAULT_LIMIT, cursor: undefined, freeOnly: false },
+      { filter: {}, limit: FEED_DEFAULT_LIMIT, cursor: undefined, outlets: undefined },
     ]);
   });
 
@@ -128,7 +128,7 @@ describe('GET /feed', () => {
       filter: { countries: ['TR'], languages: ['tr'] },
       limit: 5,
       cursor: { publishedAt: '2026-12-01T06:00:00.123456Z', id: article.id },
-      freeOnly: false,
+      outlets: undefined,
     });
   });
 

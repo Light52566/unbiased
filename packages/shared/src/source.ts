@@ -46,6 +46,10 @@ export const sourcesQueryKey = (query: SourceQuery = {}) => ['sources', query] a
 export const SOURCE_ERROR_CODES = [
   // 400
   'invalid_request',
+  // 401: adding a source needs an account
+  'account_required',
+  // 403: every slot for own sources in the reader's plan is taken
+  'plan_limit_reached',
   // 422: the URL was refused or could not be fetched
   'invalid_url',
   'blocked_address',

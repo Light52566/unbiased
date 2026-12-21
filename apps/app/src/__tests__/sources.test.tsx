@@ -10,6 +10,7 @@ import SourcesScreen from '@/app/sources';
 import { resources } from '@/i18n';
 import { parsePrefs, serializePrefs, sourceLists, type SourcePrefs } from '@/sources/prefs';
 import { readStored, writeStored } from '@/sources/storage';
+import { fakeAuth } from '@/test-utils/fakeAuth';
 import { makeArticle } from '@/test-utils/mockFeed';
 
 jest.mock('expo-localization', () => ({
@@ -266,6 +267,61 @@ describe('Source picker', () => {
       await fireEvent.press(screen.getByRole('button', { name: en.sources.add }));
     });
     expect(await screen.findByText(en.sources.noFeed)).toBeTruthy();
+  });
+
+  describe('with accounts on', () => {
+    /** Adds sign-in and a plan with `used` of `limit` own sources to the fake API. */
+    function mockPlan(used: number, limit: number) {
+      const base = mockApi(undefined, [daily, haber, { ...added, locked: false }]);
+      const usage = (n: number) => ({
+        plan: { id: 'diamond', snippetWordsPerMonth: 5000, customSources: limit, allSources: true },
+        customSources: { used: n, limit },
+        snippetWords: { used: 0, limit: 5000, resetsAt: '2027-01-01T00:00:00.000Z' },
+      });
+      let count = used;
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/auth/providers')) {
+          return respond({ emailLink: true, apple: false, google: false });
+        }
+        if (url.endsWith('/me/usage')) return respond(usage(count));
+        if (init?.method === 'DELETE') return respond(usage(--count));
+        return base(url, init);
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      return fetchMock;
+    }
+
+    it('asks a signed-out reader to sign in instead of showing the form', async () => {
+      mockPlan(0, 5);
+      await renderRouter(routes, { initialUrl: '/sources' });
+      expect(await screen.findByText(en.sources.accountRequired)).toBeTruthy();
+      expect(screen.queryByLabelText(en.sources.urlLabel)).toBeNull();
+    });
+
+    it('says when the plan has no own sources', async () => {
+      fakeAuth.signIn('ayse@example.org');
+      mockPlan(0, 0);
+      await renderRouter(routes, { initialUrl: '/sources' });
+      expect(await screen.findByText(en.sources.ownNotInPlan)).toBeTruthy();
+      expect(screen.queryByLabelText(en.sources.urlLabel)).toBeNull();
+    });
+
+    it('explains a full plan, and removing a source brings the form back', async () => {
+      fakeAuth.signIn('ayse@example.org');
+      await save({ off: [], on: [], custom: [added] });
+      const fetchMock = mockPlan(5, 5);
+      await renderRouter(routes, { initialUrl: '/sources' });
+      expect(await screen.findByText(/^Your own sources: 5 of 5\. Remove one/)).toBeTruthy();
+      expect(screen.queryByLabelText(en.sources.urlLabel)).toBeNull();
+
+      await fireEvent.press(screen.getByRole('button', { name: 'Remove Yeni Gazete' }));
+      expect(await screen.findByText('Your own sources: 4 of 5.')).toBeTruthy();
+      expect(screen.getByLabelText(en.sources.urlLabel)).toBeTruthy();
+      expect(screen.queryByText('Yeni Gazete')).toBeNull();
+      expect((await saved()).custom).toEqual([]);
+      const deleted = fetchMock.mock.calls.find(([, init]) => init?.method === 'DELETE')!;
+      expect(deleted[0]).toBe(`${apiBaseUrl}/me/sources/${added.id}`);
+    });
   });
 
   it('checks the country code before calling the API', async () => {

@@ -1,11 +1,15 @@
 import type { Source } from '@unbiased/shared';
 import type { Sql } from '../db.js';
+import { outletCondition, type OutletAccess } from '../plans/outlets.js';
 
 export interface SourceQuery {
   country?: string;
   language?: string;
-  /** Marks as `locked` every outlet that not every plan includes. */
-  freeOnly?: boolean;
+  /**
+   * What the reader may see: other curated outlets are marked `locked`, and sources that other
+   * readers added are left out.
+   */
+  outlets?: OutletAccess;
 }
 
 export interface NewUserSource {
@@ -47,14 +51,17 @@ const toSource = (r: SourceRow): Source => ({
 /** SourceStore backed by the `sources` table (see packages/db/src/schema.ts). */
 export function createPgSourceStore(sql: Sql): SourceStore {
   return {
-    async list({ country, language, freeOnly }) {
-      const rows = await sql<(SourceRow & { in_free_plan: boolean | null })[]>`
-        select id, name, url, country, language, ownership, is_curated, in_free_plan
-        from sources
+    async list({ country, language, outlets }) {
+      const rows = await sql<(SourceRow & { allowed: boolean })[]>`
+        select id, name, url, country, language, ownership, is_curated,
+          ${outletCondition(sql, outlets)} as allowed
+        from sources s
         where (${country ?? null}::text is null or country = ${country ?? null})
           and (${language ?? null}::text is null or language = ${language ?? null})
+          and (is_curated or ${outletCondition(sql, outlets)}
+            or id = any(${outlets?.overLimitIds ?? []}::uuid[]))
         order by is_curated desc, name asc`;
-      return rows.map((r) => ({ ...toSource(r), locked: !!freeOnly && !r.in_free_plan }));
+      return rows.map((r) => ({ ...toSource(r), locked: !r.allowed }));
     },
 
     async findByUrl(url, feedUrl) {

@@ -456,9 +456,8 @@ export function createApp(deps: AppDeps) {
   // Plans apply only where readers can sign in; elsewhere everything stays open.
   const canSignIn = Object.values(deps.auth?.methods ?? NO_AUTH_METHODS).some(Boolean);
   const plans = canSignIn ? deps.plans : undefined;
-  /** True when this reader (signed out counts as Free) may only see the free outlets. */
-  const freeOnly = async (c: Context) =>
-    plans !== undefined && !(await plans.forUser(c.get('user')?.id ?? null)).allSources;
+  /** The outlets this reader may see (signed out counts as Free); undefined for every one. */
+  const outlets = async (c: Context) => plans?.outlets(c.get('user')?.id ?? null);
 
   if (deps.recordClient) app.use('/feed', trackActiveClients(deps.recordClient));
 
@@ -488,7 +487,7 @@ export function createApp(deps: AppDeps) {
       filter: filter.data,
       limit: params.limit,
       cursor,
-      freeOnly: await freeOnly(c),
+      outlets: await outlets(c),
     });
     if (order.data.sort !== 'balanced') return c.json(page, 200);
     // Each page is re-ranked on its own, so the cursor (the oldest article of the page) holds.
@@ -516,7 +515,7 @@ export function createApp(deps: AppDeps) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
     // Only countries and languages were parsed, so the filter holds nothing else.
-    const query = { ...filter.data, limit, cursor, freeOnly: await freeOnly(c) };
+    const query = { ...filter.data, limit, cursor, outlets: await outlets(c) };
     return c.json(await deps.listEvents(query), 200);
   });
 
@@ -545,7 +544,7 @@ export function createApp(deps: AppDeps) {
       languages,
       limit,
       cursor,
-      freeOnly: await freeOnly(c),
+      outlets: await outlets(c),
     });
     if (!event) {
       return c.json({ error: 'not_found' as const, message: 'No event has this id' }, 404);
@@ -566,7 +565,7 @@ export function createApp(deps: AppDeps) {
     if (!deps.getArticle) {
       return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
     }
-    const article = await deps.getArticle(id, filter.data, { freeOnly: await freeOnly(c) });
+    const article = await deps.getArticle(id, filter.data, { outlets: await outlets(c) });
     if (!article) {
       return c.json({ error: 'not_found' as const, message: 'No article has this id' }, 404);
     }
@@ -614,7 +613,8 @@ export function createApp(deps: AppDeps) {
     sources: deps.sources,
     fetchPage: deps.fetchPage ?? createSafeFetcher(),
     discoveryDeadlineMs: deps.discoveryDeadlineMs,
-    freeOnly,
+    plans,
+    outlets,
   });
 
   // Each POST /score makes paid LLM calls in the worker, so it is rate limited per client

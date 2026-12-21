@@ -13,17 +13,18 @@ import {
 import { globalScore, latestBlends, type BlendRow } from './blend.js';
 import type { Sql } from './db.js';
 import { feedConditions, FeedQuerySchema, type FeedFilter } from './feed.js';
+import { outletCondition, type OutletAccess } from './plans/outlets.js';
 import { relativeScores, type PeerSets } from './relative.js';
 
 /**
  * Reads one article with its source and scores; undefined when no article has this id.
- * `feed` is the reader's feed filter, the peer set for `relative.feed`. With `freeOnly`, an
- * article from an outlet that not every plan includes gives only `{ locked: true }`.
+ * `feed` is the reader's feed filter, the peer set for `relative.feed`. An
+ * article from an outlet outside `outlets` gives only `{ locked: true }`.
  */
 export type GetArticle = (
   id: string,
   feed?: FeedFilter,
-  options?: { freeOnly?: boolean },
+  options?: { outlets?: OutletAccess },
 ) => Promise<ArticleDetail | { locked: true } | undefined>;
 
 export const ArticleParamsSchema = z.object({
@@ -60,7 +61,7 @@ interface ArticleRow {
   published_at: Date;
   source_name: string;
   source_url: string;
-  in_free_plan: boolean | null;
+  allowed: boolean;
 }
 
 interface PeerRow {
@@ -221,16 +222,17 @@ export function makeGetArticle(
   sql: Sql,
   { feedPeerLimit = FEED_PEER_LIMIT_DEFAULT }: GetArticleOptions = {},
 ): GetArticle {
-  return async (id, feed, { freeOnly = false } = {}) => {
+  return async (id, feed, { outlets } = {}) => {
     const [row] = await sql<ArticleRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
-        s.name as source_name, s.url as source_url, s.in_free_plan
+        s.name as source_name, s.url as source_url,
+        ${outletCondition(sql, outlets)} as allowed
       from articles a
       join sources s on s.id = a.source_id
       where a.id = ${id}::uuid
     `;
     if (!row) return undefined;
-    if (freeOnly && !row.in_free_plan) return { locked: true };
+    if (!row.allowed) return { locked: true };
     return {
       id: row.id,
       sourceId: row.source_id,

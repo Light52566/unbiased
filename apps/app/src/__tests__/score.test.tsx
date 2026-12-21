@@ -77,6 +77,7 @@ function mockAccounts(used: number, scoreStatus = 200) {
     if (url.endsWith('/me/usage')) {
       return respond({
         plan: { id: 'free', snippetWordsPerMonth: 100, customSources: 0, allSources: false },
+        customSources: { used: 0, limit: 0 },
         snippetWords: { used, limit: 100, resetsAt: '2027-01-01T00:00:00.000Z' },
       });
     }

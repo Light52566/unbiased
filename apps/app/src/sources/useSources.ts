@@ -1,11 +1,20 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { sourcesQueryKey, type AddSourceRequest } from '@unbiased/shared';
 import { getLocales } from 'expo-localization';
 import { useEffect } from 'react';
 
+import { usageQueryKey } from '@/account/usePlanUsage';
 import { readerApi } from '@/api/reader';
+import { accountApi } from '@/settings/api';
 
-import { addCustomSource, fromLegacy, pickerSources, pruneChoice, type SourcePrefs } from './prefs';
+import {
+  addCustomSource,
+  fromLegacy,
+  pickerSources,
+  pruneChoice,
+  removeCustomSource,
+  type SourcePrefs,
+} from './prefs';
 import { defaultSourceIds, detectRegion } from './region';
 import { updateSourcePrefs, useSourcePrefs } from './useSourcePrefs';
 
@@ -74,8 +83,36 @@ export function useDefaultSources() {
 
 /** POST /sources, then remember the source on this device and switch it on. */
 export function useAddSource() {
+  const refresh = useRefreshSources();
   return useMutation({
     mutationFn: (request: AddSourceRequest) => readerApi.addSource(request),
-    onSuccess: (source) => updateSourcePrefs((prefs) => addCustomSource(prefs, source)),
+    onSuccess: (source) => {
+      updateSourcePrefs((prefs) => addCustomSource(prefs, source));
+      refresh();
+    },
   });
+}
+
+/**
+ * Forget a source the reader added, on this device and, with `account`, in their account,
+ * where that frees its place in the plan.
+ */
+export function useRemoveSource({ account }: { account: boolean }) {
+  const refresh = useRefreshSources();
+  return useMutation({
+    mutationFn: async (id: string) => void (account && (await accountApi.removeSource(id))),
+    onSuccess: (_, id) => {
+      updateSourcePrefs((prefs) => removeCustomSource(prefs, id));
+      refresh();
+    },
+  });
+}
+
+/** After a change to the reader's own sources: the list, and the places left. */
+function useRefreshSources() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: sourcesQueryKey() });
+    void queryClient.invalidateQueries({ queryKey: usageQueryKey() });
+  };
 }

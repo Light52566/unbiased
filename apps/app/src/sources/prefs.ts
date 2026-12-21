@@ -358,6 +358,19 @@ export function addCustomSource(prefs: SourcePrefs, source: Source): SourcePrefs
   return next;
 }
 
+/** Forget a source the reader added. */
+export function removeCustomSource(prefs: SourcePrefs, id: string): SourcePrefs {
+  const without = (ids: string[]) => ids.filter((other) => other !== id);
+  const next: SourcePrefs = {
+    ...prefs,
+    custom: prefs.custom.filter((s) => s.id !== id),
+    off: without(prefs.off),
+    on: without(prefs.on),
+  };
+  if (prefs.legacySelectedIds) next.legacySelectedIds = without(prefs.legacySelectedIds);
+  return next;
+}
+
 /** Back to the predefined list; added sources are kept for later. */
 export function resetToPredefined(prefs: SourcePrefs): SourcePrefs {
   const next: SourcePrefs = { ...prefs, off: [], on: [] };

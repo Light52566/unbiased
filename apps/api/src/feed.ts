@@ -12,6 +12,7 @@ import {
 
 import { globalScore, latestBlends, type BlendRow } from './blend.js';
 import type { Queryable, Sql } from './db.js';
+import { outletCondition, type OutletAccess } from './plans/outlets.js';
 
 export const FEED_DEFAULT_LIMIT = 20;
 export const FEED_MAX_LIMIT = 100;
@@ -30,8 +31,8 @@ export interface FeedQuery {
   filter: FeedFilter;
   limit: number;
   cursor?: FeedCursor;
-  /** Only articles from outlets every plan includes (`sources.in_free_plan`). */
-  freeOnly?: boolean;
+  /** Only articles from these outlets. */
+  outlets?: OutletAccess;
 }
 
 export interface FeedPage {
@@ -289,9 +290,9 @@ export function toFeedItem(
 
 /** Feed backed by Postgres: newest first, keyset paging on (published_at, id). */
 export function makeListFeed(sql: Sql): ListFeed {
-  return async ({ filter, limit, cursor, freeOnly }) => {
+  return async ({ filter, limit, cursor, outlets }) => {
     const where = sql` and `.join([
-      freeOnly ? sql`s.in_free_plan is true` : sql`true`,
+      outletCondition(sql, outlets),
       ...feedConditions(sql, filter, cursor),
     ]);
     // One extra row tells us whether another page exists.

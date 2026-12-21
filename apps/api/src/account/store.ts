@@ -1,4 +1,5 @@
 import type { Sql } from '../db.js';
+import { stopOrphanSources } from '../plans/store.js';
 
 /** Everything the service holds about one reader (GDPR art. 15 and 20, KVKK art. 11). */
 export interface AccountExport {
@@ -31,6 +32,8 @@ export interface AccountExport {
   plan: { plan: string; grantedBy: string; since: string; endsAt: string | null } | null;
   /** Words scored per month. */
   snippetUsage: { month: string; words: number }[];
+  /** Sources the reader added. */
+  ownSources: { name: string; url: string; addedAt: string }[];
 }
 
 /**
@@ -57,55 +60,60 @@ export function createPgAccountStore(sql: Sql): AccountStore {
         { id: string; name: string; email: string; email_verified: boolean; created_at: Date }[]
       >`select id, name, email, email_verified, created_at from "user" where id = ${userId}`;
       if (!u) return null;
-      const [accounts, sessions, lists, items, settings, [entitlement], usage] = await Promise.all([
-        sql<{ provider_id: string; created_at: Date }[]>`
+      const [accounts, sessions, lists, items, settings, [entitlement], usage, own] =
+        await Promise.all([
+          sql<{ provider_id: string; created_at: Date }[]>`
           select provider_id, created_at from account where user_id = ${userId}
           order by created_at`,
-        sql<
-          {
-            created_at: Date;
-            expires_at: Date;
-            ip_address: string | null;
-            user_agent: string | null;
-          }[]
-        >`
+          sql<
+            {
+              created_at: Date;
+              expires_at: Date;
+              ip_address: string | null;
+              user_agent: string | null;
+            }[]
+          >`
           select created_at, expires_at, ip_address, user_agent from session
           where user_id = ${userId} order by created_at`,
-        sql<
-          {
-            id: string;
-            name: string;
-            is_default: boolean;
-            share_token: string | null;
-            created_at: Date;
-          }[]
-        >`
+          sql<
+            {
+              id: string;
+              name: string;
+              is_default: boolean;
+              share_token: string | null;
+              created_at: Date;
+            }[]
+          >`
           select id, name, is_default, share_token, created_at from lists
           where user_id = ${userId} order by created_at`,
-        sql<
-          {
-            list_id: string;
-            article_id: string;
-            url: string | null;
-            title: string | null;
-            note: string | null;
-            added_at: Date;
-          }[]
-        >`
+          sql<
+            {
+              list_id: string;
+              article_id: string;
+              url: string | null;
+              title: string | null;
+              note: string | null;
+              added_at: Date;
+            }[]
+          >`
           select i.list_id, i.article_id, a.url, a.title, i.note, i.created_at as added_at
           from list_items i join lists l on l.id = i.list_id
           left join articles a on a.id = i.article_id
           where l.user_id = ${userId} order by i.created_at`,
-        sql<{ kind: string; data: unknown; updated_at: Date }[]>`
+          sql<{ kind: string; data: unknown; updated_at: Date }[]>`
           select kind, data, updated_at from user_settings where user_id = ${userId}
           order by kind`,
-        sql<{ plan_id: string; granted_by: string; created_at: Date; ends_at: Date | null }[]>`
+          sql<{ plan_id: string; granted_by: string; created_at: Date; ends_at: Date | null }[]>`
           select plan_id, granted_by, created_at, ends_at from entitlements
           where user_id = ${userId}`,
-        sql<{ month: string; words: number }[]>`
+          sql<{ month: string; words: number }[]>`
           select to_char(month, 'YYYY-MM') as month, words from snippet_usage
           where user_id = ${userId} order by month`,
-      ]);
+          sql<{ name: string; url: string; created_at: Date }[]>`
+          select s.name, s.url, u.created_at from user_sources u
+          join sources s on s.id = u.source_id
+          where u.user_id = ${userId} order by u.created_at`,
+        ]);
       return {
         exportedAt: new Date().toISOString(),
         user: {
@@ -154,14 +162,21 @@ export function createPgAccountStore(sql: Sql): AccountStore {
             }
           : null,
         snippetUsage: usage.map(({ month, words }) => ({ month, words })),
+        ownSources: own.map((s) => ({ name: s.name, url: s.url, addedAt: iso(s.created_at) })),
       };
     },
 
     async delete(userId) {
       return sql.begin(async (tx) => {
+        const own = await tx<{ source_id: string }[]>`
+          select source_id from user_sources where user_id = ${userId}`;
         const [u] = await tx<{ email: string }[]>`
           delete from "user" where id = ${userId} returning email`;
         if (!u) return false;
+        await stopOrphanSources(
+          tx,
+          own.map((row) => row.source_id),
+        );
         // Sessions, sign-in methods, lists (with their items) and settings go with the user
         // (on delete cascade). Pending sign-in links name the email, not the user id: as the
         // identifier, or inside the JSON value (magic links).

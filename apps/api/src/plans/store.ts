@@ -7,7 +7,8 @@ import {
   type PlanUsage,
 } from '@unbiased/shared';
 
-import type { Sql } from '../db.js';
+import type { Queryable, Sql } from '../db.js';
+import type { OutletAccess } from './outlets.js';
 
 /** Most paid readers the dashboard lists, newest grant first. */
 export const MAX_PLAN_READERS = 200;
@@ -27,6 +28,17 @@ export interface PlanStore {
    * scoring that failed), or null when too few are left.
    */
   reserveWords(userId: string, words: number, now?: Date): Promise<(() => Promise<void>) | null>;
+  /** The outlets a reader may see; null is a signed-out reader (Free). */
+  outlets(userId: string | null): Promise<OutletAccess>;
+  /** How many sources the reader added, and how many their plan allows. */
+  ownSources(userId: string): Promise<PlanUsage['customSources']>;
+  /**
+   * Makes a source one of the reader's own if their plan has a place left (true too when it
+   * already is one). Atomic per reader. A source nobody had is fetched again.
+   */
+  claimSource(userId: string, sourceId: string): Promise<boolean>;
+  /** Takes a source off the reader's own ones; one nobody has any more is no longer fetched. */
+  releaseSource(userId: string, sourceId: string): Promise<void>;
   /** Readers with a paid plan that has not ended, newest grant first. */
   readers(): Promise<PlanReader[]>;
   /** Gives the account with this email a plan by hand; false when there is no such account. */
@@ -53,6 +65,14 @@ const toPlan = (r: PlanRow): Plan => ({
 const monthStart = (now: Date, offset = 0) =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
 const day = (date: Date) => date.toISOString().slice(0, 10);
+
+/** Stops fetching those of `ids` that readers added and no reader has any more. */
+export async function stopOrphanSources(sql: Queryable, ids: readonly string[]) {
+  await sql`
+    update sources s set active = false
+    where s.id = any(${ids}::uuid[]) and not s.is_curated and s.in_free_plan is not true
+      and not exists (select 1 from user_sources u where u.source_id = s.id)`;
+}
 
 export function createPgPlanStore(sql: Sql): PlanStore {
   return {
@@ -90,6 +110,7 @@ export function createPgPlanStore(sql: Sql): PlanStore {
         where user_id = ${userId} and month = ${day(monthStart(now))}::date`;
       return {
         plan,
+        customSources: await this.ownSources(userId),
         snippetWords: {
           used: row?.words ?? 0,
           limit: plan.snippetWordsPerMonth,
@@ -115,6 +136,54 @@ export function createPgPlanStore(sql: Sql): PlanStore {
           update snippet_usage set words = greatest(words - ${words}, 0), updated_at = now()
           where user_id = ${userId} and month = ${month}::date`;
       };
+    },
+
+    async outlets(userId) {
+      const plan = await this.forUser(userId);
+      const own = userId
+        ? await sql<{ source_id: string }[]>`
+            select source_id from user_sources where user_id = ${userId}
+            order by created_at, source_id`
+        : [];
+      const ids = own.map((row) => row.source_id);
+      return {
+        allCurated: plan.allSources,
+        ownIds: ids.slice(0, plan.customSources),
+        overLimitIds: ids.slice(plan.customSources),
+      };
+    },
+
+    async ownSources(userId) {
+      const { customSources: limit } = await this.forUser(userId);
+      const [row] = await sql<{ used: number }[]>`
+        select count(*)::int as used from user_sources where user_id = ${userId}`;
+      return { used: row!.used, limit };
+    },
+
+    async claimSource(userId, sourceId) {
+      const { customSources: limit } = await this.forUser(userId);
+      return sql.begin(async (tx) => {
+        // One claim at a time per reader, so two together cannot take one place.
+        await tx`select 1 from "user" where id = ${userId} for update`;
+        const own = await tx<{ source_id: string }[]>`
+          select source_id from user_sources where user_id = ${userId}`;
+        if (own.some((row) => row.source_id === sourceId)) return true;
+        if (own.length >= limit) return false;
+        await tx`
+          update sources s set active = true
+          where s.id = ${sourceId} and not s.is_curated
+            and not exists (select 1 from user_sources u where u.source_id = s.id)`;
+        await tx`insert into user_sources (user_id, source_id) values (${userId}, ${sourceId})`;
+        return true;
+      });
+    },
+
+    async releaseSource(userId, sourceId) {
+      await sql.begin(async (tx) => {
+        await tx`
+          delete from user_sources where user_id = ${userId} and source_id = ${sourceId}`;
+        await stopOrphanSources(tx, [sourceId]);
+      });
     },
 
     async readers() {
