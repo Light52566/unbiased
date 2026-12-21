@@ -40,7 +40,6 @@ sources:
     kind: public_broadcaster
     country: DE
     language: de
-    free_plan: true
     owner: ARD
   - name: DW
     homepage: https://www.dw.com/en/
@@ -64,5 +63,4 @@ sources:
     kind: newspaper
     country: DE
     language: de
-    free_plan: true
     owner: Axel Springer

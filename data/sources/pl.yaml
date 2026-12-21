@@ -14,7 +14,6 @@ sources:
     kind: newspaper
     country: PL
     language: pl
-    free_plan: true
     owner: Agora SA
   - name: TVN24
     homepage: https://tvn24.pl/
@@ -22,7 +21,6 @@ sources:
     kind: broadcaster
     country: PL
     language: pl
-    free_plan: true
     owner: Warner Bros. Discovery
 
   # ── Centre ────────────────────────────────────────────────────────────────────────

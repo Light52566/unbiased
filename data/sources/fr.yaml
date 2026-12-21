@@ -15,7 +15,6 @@ sources:
     kind: newspaper
     country: FR
     language: fr
-    free_plan: true
     owner: Fonds de dotation pour une presse indépendante
   - name: Le Monde
     homepage: https://www.lemonde.fr/
@@ -32,7 +31,6 @@ sources:
     kind: public_broadcaster
     country: FR
     language: fr
-    free_plan: true
     owner: France Télévisions
   - name: France 24
     homepage: https://www.france24.com/fr/

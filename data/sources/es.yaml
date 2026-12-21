@@ -15,7 +15,6 @@ sources:
     kind: digital
     country: ES
     language: es
-    free_plan: true
     owner: Diario de Prensa Digital S.L.
   - name: El País
     homepage: https://elpais.com/
@@ -57,5 +56,4 @@ sources:
     kind: newspaper
     country: ES
     language: es
-    free_plan: true
     owner: Vocento
