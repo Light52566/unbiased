@@ -29,9 +29,24 @@ It logs how many articles each language has. Useful options:
 | `--languages tr` | keep only these languages |
 | `--min-confidence 0.5` | drop axis labels whose judges' summed confidence is lower |
 | `--exclude eval.jsonl …` | skip articles whose `id` is in a human evaluation set, so it stays unseen |
+| `--exclude-outlets eval.jsonl …` | skip every article from an outlet named in the set's `outlet` field |
+
+`--exclude` matches by **article id only**. The eval set's own articles never reach
+training, but other articles from the same outlets still do, so the model learns those
+outlets' house style and an eval run on that set overstates how well it does on unseen
+outlets. To hold the outlets out as well, pass the eval set to `--exclude-outlets` too
+(both options can take the same files):
+
+```bash
+... --out /tmp/train.jsonl --exclude /tmp/eval-tr.jsonl --exclude-outlets /tmp/eval-tr.jsonl
+```
+
+Outlets match on web host, ignoring case and a leading `www.` (`aa.com.tr`), so the eval
+set must name outlets the same way for this to drop anything. Holding outlets out costs
+training data: every article from them is gone, not only the evaluated ones.
 
 Each line follows [eval-dataset.md](eval-dataset.md), with the article text as the
-scorers read it, the source id as `outlet` and an extra `weights` object (judges'
+scorers read it, the outlet's web host as `outlet` and an extra `weights` object (judges'
 summed confidence per axis). An axis no judge scored has no label: it is left out,
 not set to 0.
 

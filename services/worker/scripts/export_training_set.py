@@ -13,7 +13,10 @@ The text is exactly what the scorers read (`worker.score_step.score_text`). `out
 the source's web host (`aa.com.tr`), so the training script can hold out whole outlets
 and rows labelled elsewhere (in-thread files) name the same outlet the same way. Rows
 whose id is in an `--exclude` file (eval-set JSONL, one object per line with `id`) are
-skipped so a human evaluation set never leaks into training. The output holds publisher
+skipped so a human evaluation set never leaks into training. That match is by article id
+only: other articles from the same outlets are still exported. To hold those outlets out
+too, pass the eval set to `--exclude-outlets`, which drops every article whose outlet is
+named in an `outlet` field there. The output holds publisher
 text: upload it to Kaggle only as a **private** dataset (docs/classifier-training.md).
 """
 
@@ -92,12 +95,14 @@ def aggregate(
     languages: frozenset[str] | None = None,
     min_confidence: float = 0.0,
     exclude: frozenset[str] = frozenset(),
+    exclude_outlets: frozenset[str] = frozenset(),
 ) -> Iterator[dict[str, object]]:
     """One training row per article, from its LLM score rows (any order).
 
     Each axis label is the confidence-weighted mean of the judges' scores; its weight is
     their summed confidence. An axis whose summed confidence is below `min_confidence`
     is left out; an article with no axis left is skipped. Axes outside AXIS_IDS are ignored.
+    Articles whose id is in `exclude` or whose outlet is in `exclude_outlets` are skipped.
     """
     by_article: dict[str, list[ScoreRow]] = defaultdict(list)
     for r in rows:
@@ -106,7 +111,10 @@ def aggregate(
         group = by_article[article_id]
         first = group[0]
         language = primary_language(first.language)
-        if article_id in exclude or (languages is not None and language not in languages):
+        outlet = outlet_key(first.source_url, first.source_id)
+        if article_id in exclude or outlet in exclude_outlets:
+            continue
+        if languages is not None and language not in languages:
             continue
         sums: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
         for r in group:
@@ -127,7 +135,7 @@ def aggregate(
             "text": article_text(first.title, first.summary, first.text),
             "language": language,
             "country": first.country.upper(),
-            "outlet": outlet_key(first.source_url, first.source_id),
+            "outlet": outlet,
             "labels": labels,
             "weights": weights,
         }
@@ -140,6 +148,19 @@ def load_exclude(paths: Iterable[Path]) -> frozenset[str]:
             if line.strip():
                 ids.add(str(json.loads(line)["id"]))
     return frozenset(ids)
+
+
+def load_exclude_outlets(paths: Iterable[Path]) -> frozenset[str]:
+    """Outlets named in eval-set JSONL files, normalised like `outlet_key` (lower case,
+    no "www."), so "www.AA.com.tr" in an eval set holds out "aa.com.tr"."""
+    outlets: set[str] = set()
+    for path in paths:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                outlet = str(json.loads(line)["outlet"]).strip().lower().removeprefix("www.")
+                if outlet:
+                    outlets.add(outlet)
+    return frozenset(outlets)
 
 
 def fetch_rows(database_url: str) -> Iterator[ScoreRow]:
@@ -155,6 +176,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--languages", nargs="*", help="BCP 47 codes to keep (default: all)")
     parser.add_argument("--min-confidence", type=float, default=0.0)
     parser.add_argument("--exclude", type=Path, nargs="*", default=[], help="eval-set JSONL")
+    parser.add_argument(
+        "--exclude-outlets",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="eval-set JSONL: drop every article from the outlets it names",
+    )
     parser.add_argument("--database-url", default=None, help="default: DATABASE_URL")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -168,6 +196,7 @@ def main(argv: list[str] | None = None) -> int:
             languages=languages,
             min_confidence=args.min_confidence,
             exclude=load_exclude(args.exclude),
+            exclude_outlets=load_exclude_outlets(args.exclude_outlets),
         ):
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
             counts[str(row["language"])] += 1
