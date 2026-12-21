@@ -18,7 +18,7 @@ import {
   uuid,
   vector,
 } from 'drizzle-orm/pg-core';
-import type { AxisId, EvidenceSpan, LocalizedText, ScoreBasis } from '@unbiased/shared';
+import type { AxisId, EvidenceSpan, LlmPurpose, LocalizedText, ScoreBasis } from '@unbiased/shared';
 
 /** Dimension of article embeddings (BGE-M3 dense vectors). */
 export const EMBEDDING_DIMENSIONS = 1024;
@@ -451,6 +451,29 @@ export const llmUsage = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ name: 'llm_usage_pkey', columns: [t.day, t.model] })],
+);
+
+/**
+ * Tokens and cost of LLM calls per UTC day and what they scored: `snippet` (text a reader
+ * pasted, POST /score) or `story` (fetched articles). Written in the same transaction as
+ * llm_usage. Days from before this table have no rows, so their cost is known only in total.
+ */
+export const llmPurposeUsage = pgTable(
+  'llm_purpose_usage',
+  {
+    day: date('day').notNull(),
+    purpose: text('purpose').$type<LlmPurpose>().notNull(),
+    calls: integer('calls').notNull().default(0),
+    inputTokens: bigint('input_tokens', { mode: 'number' }).notNull().default(0),
+    outputTokens: bigint('output_tokens', { mode: 'number' }).notNull().default(0),
+    usd: numeric('usd', { precision: 12, scale: 6 }).notNull().default('0'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'llm_purpose_usage_pkey', columns: [t.day, t.purpose] }),
+    // Matches LLM_PURPOSES in @unbiased/shared.
+    check('llm_purpose_usage_purpose_check', sql`${t.purpose} IN ('snippet', 'story')`),
+  ],
 );
 
 /**

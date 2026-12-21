@@ -53,6 +53,10 @@ function stats(enabled = true, budget: number | null = 1): AdminStats {
         costUsd: 3.5,
       },
     ],
+    purposes: [
+      { purpose: 'snippet', calls: 200, inputTokens: 90000, outputTokens: 10000, costUsd: 0.75 },
+      { purpose: 'story', calls: 900, inputTokens: 700000, outputTokens: 100000, costUsd: 2.25 },
+    ],
     modelCosts: [
       {
         model: 'claude-haiku-5-5',
@@ -172,6 +176,23 @@ describe('Admin dashboard', () => {
     const weight = (text: string) => screen.getByText(text).props.style.fontWeight;
     expect(weight('$3.2500')).toBe('700');
     expect(weight('$61.20')).toBe('400');
+  });
+
+  it('splits the cost between snippet and story scoring, and names what was not tracked', async () => {
+    writeAdminToken(TOKEN);
+    mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText('37');
+
+    expect(screen.getByText(en.purposes.title)).toBeTruthy();
+    expect(
+      screen.getByText(/^Snippets: \$0\.7500 \(25%\) · 100,000 tokens .* 200 calls$/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/^Stories: \$2\.2500 \(75%\) · 800,000 tokens .* 900 calls$/),
+    ).toBeTruthy();
+    // $3.50 in total, $3.00 of it with a purpose.
+    expect(screen.getByText(/^\$0\.5000 more was spent before/)).toBeTruthy();
   });
 
   it('shows the fetch success rate per day and the sources that fail most', async () => {

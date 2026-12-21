@@ -539,6 +539,13 @@
       "noFailures": "Bu dönemde çekme hatası yok.",
       "failingRow": "{{name}} ({{country}}): {{fetches}} çekmenin {{failed}} tanesi hatalı, son durum {{status}}"
     },
+    "purposes": {
+      "title": "Metin puanlama ve haber puanlama",
+      "snippet": "Metinler",
+      "story": "Haberler",
+      "row": "{{purpose}}: {{cost}} (%{{share}}) · {{tokens}} token ({{input}} giriş, {{output}} çıkış) · {{calls}} çağrı",
+      "untracked": "Bu ayrım izlenmeye başlamadan önce {{cost}} daha harcandı."
+    },
     "models": "Modele göre kullanım",
     "modelRow": "{{model}}: {{calls}} çağrı, {{input}} girdi, {{output}} çıktı, {{cost}}",
     "modelCosts": {

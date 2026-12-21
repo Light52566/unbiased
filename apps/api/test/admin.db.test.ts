@@ -57,6 +57,24 @@ describe.skipIf(!url)('admin store on Postgres', () => {
     expect(point?.inputTokens).toBeGreaterThanOrEqual(3000);
   });
 
+  it('splits usage between snippets and stories, with zeros for a purpose without calls', async () => {
+    // No other suite writes this table; a far-future day keeps the window to our rows.
+    const day = '2999-01-15';
+    const window = { from: day, today: day, bucket: 'day' as const };
+    const none = { calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+    await sql`
+      insert into llm_purpose_usage (day, purpose, calls, input_tokens, output_tokens, usd)
+      values (${day}::date, 'snippet', 2, 500, 40, 0.0003)`;
+    try {
+      expect((await store.stats(window)).purposes).toEqual([
+        { purpose: 'snippet', calls: 2, inputTokens: 500, outputTokens: 40, costUsd: 0.0003 },
+        { purpose: 'story', ...none },
+      ]);
+    } finally {
+      await sql`delete from llm_purpose_usage where day = ${day}::date`;
+    }
+  });
+
   it("sums each model's cost for every period, whatever the window asked", async () => {
     const daysAgo = (n: number) => {
       const d = new Date(`${today}T00:00:00Z`);

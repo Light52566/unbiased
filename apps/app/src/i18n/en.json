@@ -539,6 +539,13 @@
       "noFailures": "No failed fetches in this period.",
       "failingRow": "{{name}} ({{country}}): {{failed}} of {{fetches}} failed, last status {{status}}"
     },
+    "purposes": {
+      "title": "Snippet scoring vs story scoring",
+      "snippet": "Snippets",
+      "story": "Stories",
+      "row": "{{purpose}}: {{cost}} ({{share}}%) · {{tokens}} tokens ({{input}} in, {{output}} out) · {{calls}} calls",
+      "untracked": "{{cost}} more was spent before this split was tracked."
+    },
     "models": "Usage by model",
     "modelRow": "{{model}}: {{calls}} calls, {{input}} in, {{output}} out, {{cost}}",
     "modelCosts": {

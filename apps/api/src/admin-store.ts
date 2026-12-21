@@ -1,10 +1,12 @@
 import {
   FETCH_OUTCOME_GROUPS,
+  LLM_PURPOSES,
   MAX_FAILING_SOURCES,
   type AdminSource,
   type FailingSource,
   type LlmControlUpdate,
   type ModelCosts,
+  type PurposeUsage,
   type StatsPeriod,
 } from '@unbiased/shared';
 
@@ -54,6 +56,8 @@ export interface StatsSnapshot {
   lastCallAt: string | null;
   totals: UsageTotals;
   models: ModelRow[];
+  /** One entry per LLM_PURPOSES, zeros when nothing was recorded. */
+  purposes: PurposeUsage[];
   /** Every model's cost today, over 7, 30 and 365 days and all time. */
   modelCosts: ModelCosts[];
   /** Only buckets with data, oldest first. */
@@ -123,6 +127,7 @@ export function createPgAdminStore(sql: Sql): AdminStore {
         [today_],
         [last],
         models,
+        purposes,
         costs,
         [fetched],
         [scored],
@@ -143,6 +148,11 @@ export function createPgAdminStore(sql: Sql): AdminStore {
             sum(output_tokens) as output_tokens, sum(usd) as usd
           from llm_usage where ${since}
           group by model order by sum(usd) desc, model`,
+        sql`
+          select purpose, sum(calls) as calls, sum(input_tokens) as input_tokens,
+            sum(output_tokens) as output_tokens, sum(usd) as usd
+          from llm_purpose_usage where ${since}
+          group by purpose`,
         sql`
           select model,
             sum(usd) filter (where day >= ${periodStart('day', today)}::date) as c_day,
@@ -253,6 +263,16 @@ export function createPgAdminStore(sql: Sql): AdminStore {
           activeUsers: num(users?.n),
         },
         models: modelRows,
+        purposes: LLM_PURPOSES.map((purpose) => {
+          const r = purposes.find((row) => row.purpose === purpose);
+          return {
+            purpose,
+            calls: num(r?.calls),
+            inputTokens: num(r?.input_tokens),
+            outputTokens: num(r?.output_tokens),
+            costUsd: num(r?.usd),
+          };
+        }),
         modelCosts: costs.map((r) => ({
           model: String(r.model),
           costUsd: {
