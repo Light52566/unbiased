@@ -15,7 +15,6 @@ sources:
     kind: newspaper
     country: DE
     language: de
-    free_plan: true
     owner: taz, die tageszeitung Verlagsgenossenschaft eG
   - name: Der Spiegel
     homepage: https://www.spiegel.de/
@@ -47,6 +46,7 @@ sources:
     kind: public_broadcaster
     country: DE
     language: en
+    free_plan: true
     owner: Deutsche Welle
 
   # ── Centre-right / right ──────────────────────────────────────────────────────────

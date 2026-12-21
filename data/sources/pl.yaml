@@ -37,7 +37,6 @@ sources:
     kind: newspaper
     country: PL
     language: pl
-    free_plan: true
     owner: Gremi Media
   - name: Notes from Poland
     homepage: https://notesfrompoland.com/

@@ -29,7 +29,6 @@ sources:
     kind: news_agency
     country: IT
     language: it
-    free_plan: true
     # A cooperative owned by Italian newspaper publishers.
     owner: ANSA Società Cooperativa
   - name: Corriere della Sera
