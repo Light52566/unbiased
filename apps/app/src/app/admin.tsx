@@ -342,6 +342,9 @@ function successRate(ok: number, failed: number): number | null {
   return ok + failed > 0 ? ok / (ok + failed) : null;
 }
 
+/** A worker error can be pages long: a failing-source row stops at this many lines, with an ellipsis. */
+const FAILING_ROW_LINES = 3;
+
 /** Daily (or monthly) fetch success rate and the sources that failed most in the window. */
 function FetchHealth({ stats }: { stats: AdminStats }) {
   const { t } = useTranslation();
@@ -390,7 +393,12 @@ function FetchHealth({ stats }: { stats: AdminStats }) {
       ) : (
         <View accessibilityRole="list" style={{ gap: spacing.xs }}>
           {stats.failingSources.map((s) => (
-            <Text key={s.id} style={{ color: colors.text, fontSize: fontSize.sm }}>
+            <Text
+              key={s.id}
+              numberOfLines={FAILING_ROW_LINES}
+              ellipsizeMode="tail"
+              style={{ color: colors.text, fontSize: fontSize.sm }}
+            >
               {t('admin.fetch.failingRow', {
                 name: s.name,
                 country: s.country,
