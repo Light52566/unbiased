@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="ISO-8859-2"?>
+<rss version="2.0">
+  <channel>
+    <title>Przykładowa Gazeta</title>
+    <link>https://gazeta.example.pl/</link>
+    <description>Najnowsze wiadomości</description>
+    <language>pl</language>
+    <item>
+      <title>Sejm przyjął ustawę o łączności; opozycja żąda zmian</title>
+      <link>https://gazeta.example.pl/kraj/ustawa</link>
+      <guid>pl-1</guid>
+      <description>Głosowanie odbyło się późnym wieczorem w Warszawie.</description>
+      <pubDate>Tue, 22 Dec 2026 08:00:00 +0100</pubDate>
+    </item>
+  </channel>
+</rss>

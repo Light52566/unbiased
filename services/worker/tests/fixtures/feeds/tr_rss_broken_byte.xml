@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Örnek Haber Son Dakika</title>
+    <link>https://haber.example.com.tr/</link>
+    <description>Son dakika haberleri</description>
+    <language>tr</language>
+    <item>
+      <title>Bakan: nükleer müdahale kapasitesini artırmak için çalışıyoruz</title>
+      <link>https://haber.example.com.tr/gundem/nukleer-mudahale</link>
+      <guid>tr-son-1</guid>
+      <description>Açıklama İstanbul'da yapıldı; görüşmeler sürüyor.</description>
+      <pubDate>Tue, 22 Dec 2026 09:00:00 +0300</pubDate>
+    </item>
+    <item>
+      <title>Timoth� Chalamet ödül töreninde konuştu</title>
+      <link>https://haber.example.com.tr/kultur-sanat/chalamet</link>
+      <guid>tr-son-2</guid>
+      <pubDate>Tue, 22 Dec 2026 08:00:00 +0300</pubDate>
+    </item>
+    <item>
+      <title>Şiddetli yağış uyarısı: Ege'de sağanak bekleniyor</title>
+      <link>https://haber.example.com.tr/gundem/yagis-uyarisi</link>
+      <guid>tr-son-3</guid>
+      <pubDate>Tue, 22 Dec 2026 07:00:00 +0300</pubDate>
+    </item>
+  </channel>
+</rss>

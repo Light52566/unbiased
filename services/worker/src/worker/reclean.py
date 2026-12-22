@@ -1,8 +1,13 @@
 """Re-clean titles and summaries that were stored before `worker.clean` existed (#480).
 
-Older fetches kept feed descriptions as raw HTML. This rewrites `articles.title`,
-`articles.summary` and the same columns of `raw_items` in place, with the cleaning
-new fetches get. Nothing is deleted: scores, embeddings and bookmarks stay.
+Older fetches kept feed descriptions as raw HTML, and a UTF-8 feed with one broken
+byte was read as Windows-1252, storing `nÃ¼kleer` for `nükleer` (#794). This rewrites
+`articles.title`, `articles.summary` and the same columns of `raw_items` in place,
+repairing that mojibake and applying the cleaning new fetches get. Nothing is deleted:
+scores, embeddings and bookmarks stay.
+
+A changed article is queued for a new embedding: its `embedding_model` is cleared (the
+old vector stays until the embed step replaces it) and its embed failures are reset.
 
 A text-less article's `content_hash` is the hash of its source, title and summary
 (`extract.summary_hash`), so it is recomputed too, letting a later fetch of the same
@@ -26,9 +31,12 @@ from psycopg_pool import AsyncConnectionPool
 
 from worker.clean import clean_summary, clean_title
 from worker.config import get_settings
+from worker.encoding import fix_mojibake
 from worker.extract import summary_hash_of
 
 BATCH = 500
+#: Queues an article for `worker.embed` without dropping its current vector.
+REEMBED = "embedding_model = NULL, embed_attempts = 0, embed_failed_at = NULL"
 
 
 @dataclass
@@ -41,9 +49,10 @@ class Counts:
 
 
 def cleaned(title: str, summary: str | None) -> tuple[str, str | None]:
-    """Clean title and summary; a title that would be empty keeps its old value."""
-    new_title = clean_title(title) or title
-    return new_title, clean_summary(summary, new_title)
+    """Repair mojibake in and clean title and summary; a title that would be empty keeps
+    its old value."""
+    new_title = clean_title(fix_mojibake(title)) or title
+    return new_title, clean_summary(fix_mojibake(summary) if summary else summary, new_title)
 
 
 async def reclean(pool: AsyncConnectionPool[Any], *, apply: bool) -> Counts:
@@ -78,8 +87,8 @@ async def _articles(pool: AsyncConnectionPool[Any], counts: Counts, apply: bool)
                     try:
                         async with conn.transaction():
                             await conn.execute(
-                                "UPDATE articles SET title = %s, summary = %s, content_hash = %s"
-                                " WHERE id = %s",
+                                "UPDATE articles SET title = %s, summary = %s, content_hash = %s,"
+                                f" {REEMBED} WHERE id = %s",
                                 (
                                     new_title,
                                     new_summary,
@@ -91,7 +100,7 @@ async def _articles(pool: AsyncConnectionPool[Any], counts: Counts, apply: bool)
                     except errors.UniqueViolation:
                         counts.hash_kept += 1
                 await conn.execute(
-                    "UPDATE articles SET title = %s, summary = %s WHERE id = %s",
+                    f"UPDATE articles SET title = %s, summary = %s, {REEMBED} WHERE id = %s",
                     (new_title, new_summary, id_),
                 )
 
@@ -124,7 +133,8 @@ async def _raw_items(pool: AsyncConnectionPool[Any], counts: Counts, apply: bool
 def report(counts: Counts, *, apply: bool) -> str:
     verb = "cleaned" if apply else "would clean"
     lines = [
-        f"articles: {verb} {counts.articles_changed} of {counts.articles}",
+        f"articles: {verb} {counts.articles_changed} of {counts.articles}"
+        f" ({'queued' if apply else 'would queue'} for re-embedding)",
         f"raw items: {verb} {counts.raw_items_changed} of {counts.raw_items}",
     ]
     if counts.hash_kept:

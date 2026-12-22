@@ -49,6 +49,61 @@ async def article(conn: Any, id_: str) -> tuple[Any, ...]:
     return tuple(row)
 
 
+GARBLED_TITLE = "nÃ¼kleer mÃ¼dahale kapasitesini artÄ±rmak iÃ§in"
+FIXED_TITLE = "nükleer müdahale kapasitesini artırmak için"
+GARBLED_SUMMARY = "BakanÄ±n aÃ§Ä±klamasÄ± Ä°stanbulâ€™da yapÄ±ldÄ±."
+FIXED_SUMMARY = "Bakanın açıklaması İstanbul’da yapıldı."
+
+
+def test_cleaned_repairs_mojibake() -> None:
+    assert cleaned(GARBLED_TITLE, GARBLED_SUMMARY) == (FIXED_TITLE, FIXED_SUMMARY)
+    assert cleaned(FIXED_TITLE, FIXED_SUMMARY) == (FIXED_TITLE, FIXED_SUMMARY)
+
+
+async def embed_state(conn: Any, id_: str) -> tuple[Any, ...]:
+    cur = await conn.execute(
+        "SELECT embedding IS NOT NULL, embedding_model, embed_attempts,"
+        " embed_failed_at IS NOT NULL FROM articles WHERE id = %s",
+        (id_,),
+    )
+    row = await cur.fetchone()
+    assert row
+    return tuple(row)
+
+
+async def embed(conn: Any, id_: str) -> None:
+    await conn.execute(
+        "UPDATE articles SET embedding = %s::vector, embedding_model = 'bge-m3@1',"
+        " embed_attempts = 2, embed_failed_at = %s WHERE id = %s",
+        ("[" + ",".join(["0.1"] * 1024) + "]", NOW, id_),
+    )
+
+
+async def test_apply_repairs_mojibake_and_queues_a_new_embedding(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    async with pg_pool.connection() as conn:
+        source = await add_source(conn)
+        garbled = await add_article(
+            conn, source, "https://m.example/g", GARBLED_TITLE, GARBLED_SUMMARY
+        )
+        fine = await add_article(conn, source, "https://m.example/f", "Başlık", CLEAN)
+        await embed(conn, garbled)
+        await embed(conn, fine)
+
+    counts = await reclean(pg_pool, apply=True)
+
+    assert counts.articles_changed == 1
+    async with pg_pool.connection() as conn:
+        assert await article(conn, garbled) == (
+            FIXED_TITLE, FIXED_SUMMARY, summary_hash_of(source, FIXED_TITLE, FIXED_SUMMARY)
+        )  # fmt: skip
+        # The old vector stays until the embed step replaces it.
+        assert await embed_state(conn, garbled) == (True, None, 0, False)
+        assert await embed_state(conn, fine) == (True, "bge-m3@1", 2, True)
+    assert "queued for re-embedding" in report(counts, apply=True)
+
+
 def test_cleaned_keeps_a_title_that_would_be_empty() -> None:
     assert cleaned("<b></b>", "<p>Body</p>") == ("<b></b>", "Body")
     assert cleaned(TITLE, HTML) == (TITLE, CLEAN)

@@ -14,6 +14,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from worker.encoding import repair_utf8
+
 SM = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 NEWS = "{http://www.google.com/schemas/sitemap-news/0.9}"
 #: Child sitemaps read from one index; news indexes list the newest first.
@@ -70,7 +72,7 @@ def parse_sitemap(body: bytes) -> Sitemap:
     if b"<!ENTITY" in body.upper():
         raise ValueError("sitemap declares XML entities")
     try:
-        root = ET.fromstring(body)
+        root = ET.fromstring(repair_utf8(body))
     except ET.ParseError as e:
         raise ValueError(f"not a sitemap: {e}") from e
     if root.tag == f"{SM}sitemapindex":
