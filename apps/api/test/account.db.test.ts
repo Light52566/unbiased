@@ -158,8 +158,8 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
       select count(*)::int as n from articles where source_id = ${sourceId}`;
     expect(counted!.n).toBe(2);
     // The source only they had added is no longer fetched.
-    expect(await sql`select active from sources where id = ${sourceId}`).toMatchObject([
-      { active: false },
+    expect(await sql`select orphaned from sources where id = ${sourceId}`).toMatchObject([
+      { orphaned: true },
     ]);
     // The other reader is untouched.
     const other = await app.request('/me/export', { headers: as(mehmet) });

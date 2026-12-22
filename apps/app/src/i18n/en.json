@@ -579,6 +579,7 @@
       "allOff": "Turn off {{count}}",
       "row": "{{country}} · {{language}} · {{count}} articles in 7 days",
       "noFeed": "no feed",
+      "orphaned": "not fetched, no reader has it",
       "switch": "Fetch {{name}}",
       "freeIntro": "{{count}} outlets are on the free list. Press Free or Paid only to move an outlet.",
       "free": "Free",

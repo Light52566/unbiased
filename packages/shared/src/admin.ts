@@ -171,8 +171,10 @@ export const AdminSourceSchema = z.object({
   country: z.string(),
   language: z.string(),
   hasFeed: z.boolean(),
-  /** Fetched by the worker. Off keeps the source's old articles. */
+  /** The admin's switch. Off stops fetching and keeps the source's old articles. */
   active: z.boolean(),
+  /** Readers added it and none has it any more: not fetched, whatever the switch says. */
+  orphaned: z.boolean().default(false),
   isCurated: z.boolean(),
   /** On the free list: readers on a plan without every outlet still get it. */
   inFreePlan: z.boolean(),

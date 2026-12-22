@@ -615,6 +615,7 @@ function Sources({ token }: { token: string }) {
                   count: s.articlesLast7Days,
                 })}
                 {s.hasFeed ? '' : ` · ${t('admin.sources.noFeed')}`}
+                {s.orphaned ? ` · ${t('admin.sources.orphaned')}` : ''}
               </Text>
             </View>
             {s.isCurated ? (

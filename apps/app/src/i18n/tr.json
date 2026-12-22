@@ -579,6 +579,7 @@
       "allOff": "{{count}} kaynağı kapat",
       "row": "{{country}} · {{language}} · 7 günde {{count}} haber",
       "noFeed": "akış yok",
+      "orphaned": "çekilmiyor, hiçbir okurda yok",
       "switch": "{{name}} kaynağını çek",
       "freeIntro": "Ücretsiz listede {{count}} yayın var. Bir yayını taşımak için Ücretsiz ya da Yalnızca ücretli yazısına basın.",
       "free": "Ücretsiz",
