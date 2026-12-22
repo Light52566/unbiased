@@ -1,7 +1,7 @@
 // Test-only fast-check arbitraries, imported as `@unbiased/shared/testing`.
 // Not part of the production build: tsconfig.build.json excludes this file and index.ts
 // does not import it, so `dist/` never contains it.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import { AXIS_IDS } from './axis.ts';
 import { FilterSchema, type Filter } from './filter.ts';

@@ -1,5 +1,5 @@
 // Feed ranker: balance moves toward the target while recency stays within the bound.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { AXIS_IDS, type AxisId } from '@unbiased/shared';
 import { describe, expect, it } from 'vitest';
 

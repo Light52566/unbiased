@@ -1,6 +1,6 @@
 // /feed request handling without a database: params to Filter, validation, cursors.
 // The SQL itself is covered against Postgres in feed.db.test.ts.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { connect } from '../src/db.js';

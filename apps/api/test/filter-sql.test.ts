@@ -1,6 +1,6 @@
 // Property tests: every Filter the shared schema accepts renders to well-formed SQL in which
 // all filter values are bound parameters. filter-sql.db.test.ts runs the same filters on Postgres.
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { connect } from '../src/db.js';
