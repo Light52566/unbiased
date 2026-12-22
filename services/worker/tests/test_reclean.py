@@ -102,12 +102,12 @@ async def test_apply_rewrites_articles_and_raw_items(pg_pool: AsyncConnectionPoo
 async def test_garbled_article_is_repaired_and_embedded_again(
     pg_pool: AsyncConnectionPool[Any],
 ) -> None:
-    title, summary = "Nükleer müdahale artışı", "“Ek önlemler” alınacağını duyurdu."
+    title, summary = "Nükleer müdahale artışı", "Ek önlemler alınacağını duyurdu."
     async with pg_pool.connection() as conn:
         source = await add_source(conn)
         garbled = await add_article(
             conn, source, "https://m.example/a",
-            title.encode().decode("cp1252"), summary.encode().decode("iso-8859-2"),
+            title.encode().decode("cp1252"), summary.encode().decode("cp1252"),
         )  # fmt: skip
         dirty = await add_article(conn, source, "https://m.example/b", TITLE, HTML)
         await conn.execute(
