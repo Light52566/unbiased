@@ -6,6 +6,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from worker.extract import summary_hash_of
 from worker.reclean import cleaned, reclean, report
+from worker.store import PostgresEmbedStore
 
 NOW = datetime(2026, 12, 10, tzinfo=UTC)
 TITLE = "Özel: “Emrivakiyle getirdiler”"
@@ -96,6 +97,36 @@ async def test_apply_rewrites_articles_and_raw_items(pg_pool: AsyncConnectionPoo
         assert await cur.fetchall() == [(TITLE, CLEAN)]
     # A second run finds nothing left to do.
     assert (await reclean(pg_pool, apply=True)).articles_changed == 0
+
+
+async def test_garbled_article_is_repaired_and_embedded_again(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    title, summary = "Nükleer müdahale artışı", "“Ek önlemler” alınacağını duyurdu."
+    async with pg_pool.connection() as conn:
+        source = await add_source(conn)
+        garbled = await add_article(
+            conn, source, "https://m.example/a",
+            title.encode().decode("cp1252"), summary.encode().decode("iso-8859-2"),
+        )  # fmt: skip
+        dirty = await add_article(conn, source, "https://m.example/b", TITLE, HTML)
+        await conn.execute(
+            "UPDATE articles SET embedding_model = 'm1', embed_attempts = 3,"
+            " embed_failed_at = now(), embedding = array_fill(0.1, ARRAY[1024])::vector"
+        )
+
+    counts = await reclean(pg_pool, apply=True)
+
+    assert (counts.articles_changed, counts.articles_garbled) == (2, 1)
+    assert "garbled (to be embedded again): 1" in report(counts, apply=True)
+    async with pg_pool.connection() as conn:
+        assert await article(conn, garbled) == (
+            title, summary, summary_hash_of(source, title, summary)
+        )  # fmt: skip
+        # Cleaning HTML alone does not re-embed.
+        assert (await article(conn, dirty))[0] == TITLE
+    pending = await PostgresEmbedStore(pg_pool).pending_embeddings("m1", 10)
+    assert [i.id for i in pending] == [garbled]
 
 
 async def test_hash_collision_keeps_the_old_hash(pg_pool: AsyncConnectionPool[Any]) -> None:
