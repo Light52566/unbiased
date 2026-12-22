@@ -107,8 +107,12 @@ const haber: AdminSource = {
 const respond = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body }) as Response;
 
-function mockAdminApi({ status = 200, orphaned = false } = {}) {
-  let current = stats();
+function mockAdminApi({ status = 200, orphaned = false, lastError = 'read timed out' } = {}) {
+  const withError = (s: AdminStats): AdminStats => ({
+    ...s,
+    failingSources: s.failingSources.map((f) => ({ ...f, lastError })),
+  });
+  let current = withError(stats());
   let source = { ...haber, orphaned };
   let plans: Plan[] = [
     { id: 'free', snippetWordsPerMonth: 100, customSources: 0, allSources: false },
@@ -119,7 +123,7 @@ function mockAdminApi({ status = 200, orphaned = false } = {}) {
     if (status !== 200) return respond({ error: 'unauthorized' }, status);
     if (url.startsWith(`${apiBaseUrl}/admin/llm-control`)) {
       const body = JSON.parse(String(init?.body)) as { enabled?: boolean };
-      current = stats(body.enabled ?? current.llm.enabled);
+      current = withError(stats(body.enabled ?? current.llm.enabled));
       return respond(current);
     }
     if (url.startsWith(`${apiBaseUrl}/admin/stats`)) return respond(current);
@@ -243,6 +247,20 @@ describe('Admin dashboard', () => {
       screen.getByText(/Örnek Haber \(TR\): 5 of 20 failed, last status timeout/),
     ).toBeTruthy();
     expect(screen.getByText(/read timed out/)).toBeTruthy();
+  });
+
+  it('cuts a long last error to a few lines in the failing-sources row', async () => {
+    writeAdminToken(TOKEN);
+    const longError = `Traceback (most recent call last):\n${'  File "fetch.py", line 42, in get\n'.repeat(40)}httpx.ReadTimeout: bağlantı zaman aşımına uğradı`;
+    mockAdminApi({ lastError: longError });
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText('37');
+
+    const row = screen.getByText(/Örnek Haber \(TR\): 5 of 20 failed/);
+    expect(row.props.numberOfLines).toBe(3);
+    expect(row.props.ellipsizeMode).toBe('tail');
+    // The error itself is still there, only clamped on screen.
+    expect(screen.getByText(/httpx\.ReadTimeout/)).toBeTruthy();
   });
 
   it('saves a new daily budget', async () => {
