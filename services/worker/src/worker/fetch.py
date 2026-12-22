@@ -65,6 +65,7 @@ import httpx
 
 from worker import __version__, sitemap
 from worker.clean import clean_summary, clean_title
+from worker.encoding import repair_utf8
 from worker.netguard import BlockedURL, Resolver, check_public_url, system_resolver
 
 log = logging.getLogger(__name__)
@@ -383,7 +384,7 @@ def clamp_published(items: Sequence[RawItem], fetched_at: datetime) -> list[RawI
 
 def parse_feed(body: bytes, source: Source, now: datetime) -> list[RawItem]:
     """Turn an RSS or Atom document into raw items. Raises ValueError if it is not a feed."""
-    parsed = feedparser.parse(body)
+    parsed = feedparser.parse(repair_utf8(body))
     if parsed.bozo and not parsed.entries:
         raise ValueError(f"not a feed: {parsed.get('bozo_exception')}")
     feed_language = parsed.feed.get("language") or source.language

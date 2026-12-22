@@ -48,6 +48,7 @@ from py3langid.langid import MODEL_FILE, LanguageIdentifier
 from trafilatura.settings import Document
 
 from worker.clean import clean_title
+from worker.encoding import repair_utf8
 from worker.fetch import USER_AGENT, RawItem, RobotsUnreachable, Source
 from worker.netguard import BlockedURL, Resolver, check_public_url, system_resolver
 
@@ -221,6 +222,8 @@ class Extracted:
 
 def extract_html(html: str | bytes, url: str) -> Extracted | None:
     """Main text and metadata of an article page; None if no article text was found."""
+    if isinstance(html, bytes):
+        html = repair_utf8(html)
     doc = trafilatura.bare_extraction(html, url=url, with_metadata=True)
     if not isinstance(doc, Document) or not doc.text:
         return None
