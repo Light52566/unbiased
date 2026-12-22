@@ -14,6 +14,7 @@ import { useFeed } from '@/feed/useFeed';
 import { filterFromParams, filterToParams, orderFromParams, orderToParams } from '@/feed/urlFilter';
 import { scoredBy } from '@/story/models';
 import { FeedFilters } from '@/components/FeedFilters';
+import { RefreshControl } from '@/components/RefreshControl';
 import { useRegionName } from '@/components/RegionPicker';
 import { SaveButton } from '@/components/SaveButton';
 import { SaveFeed } from '@/components/SaveFeed';
@@ -223,6 +224,7 @@ export default function FeedScreen() {
       onEndReachedThreshold={0.5}
       refreshing={refreshing}
       onRefresh={onRefresh}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       ListHeaderComponent={
         <View style={{ gap: spacing.md }}>
           {filterBar}
