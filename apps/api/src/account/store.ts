@@ -1,5 +1,5 @@
 import type { Sql } from '../db.js';
-import { stopOrphanSources } from '../plans/store.js';
+import { lockSources, markOrphanSources } from '../plans/store.js';
 
 /** Everything the service holds about one reader (GDPR art. 15 and 20, KVKK art. 11). */
 export interface AccountExport {
@@ -168,15 +168,16 @@ export function createPgAccountStore(sql: Sql): AccountStore {
 
     async delete(userId) {
       return sql.begin(async (tx) => {
+        // The same order of locks as PlanStore.claimSource: the reader, then their sources.
+        await tx`select 1 from "user" where id = ${userId} for update`;
         const own = await tx<{ source_id: string }[]>`
           select source_id from user_sources where user_id = ${userId}`;
+        const ownIds = own.map((row) => row.source_id);
+        await lockSources(tx, ownIds);
         const [u] = await tx<{ email: string }[]>`
           delete from "user" where id = ${userId} returning email`;
         if (!u) return false;
-        await stopOrphanSources(
-          tx,
-          own.map((row) => row.source_id),
-        );
+        await markOrphanSources(tx, ownIds);
         // Sessions, sign-in methods, lists (with their items) and settings go with the user
         // (on delete cascade). Pending sign-in links name the email, not the user id: as the
         // identifier, or inside the JSON value (magic links).

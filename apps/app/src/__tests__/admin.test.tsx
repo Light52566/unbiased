@@ -97,6 +97,7 @@ const haber: AdminSource = {
   language: 'tr',
   hasFeed: true,
   active: true,
+  orphaned: false,
   isCurated: true,
   inFreePlan: true,
   articlesLast7Days: 14,
@@ -106,9 +107,9 @@ const haber: AdminSource = {
 const respond = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body }) as Response;
 
-function mockAdminApi({ status = 200 } = {}) {
+function mockAdminApi({ status = 200, orphaned = false } = {}) {
   let current = stats();
-  let source = haber;
+  let source = { ...haber, orphaned };
   let plans: Plan[] = [
     { id: 'free', snippetWordsPerMonth: 100, customSources: 0, allSources: false },
     { id: 'gold', snippetWordsPerMonth: 1000, customSources: 0, allSources: true },
@@ -331,6 +332,13 @@ describe('Admin dashboard', () => {
     expect(sent(fetchMock, '/admin/sources/free-plan')).toEqual([
       { ids: [haber.id], inFreePlan: false },
     ]);
+  });
+
+  it('says when a source is not fetched because no reader has it', async () => {
+    writeAdminToken(TOKEN);
+    mockAdminApi({ orphaned: true });
+    await renderRouter(routes, { initialUrl: '/admin' });
+    expect(await screen.findByText(new RegExp(en.sources.orphaned))).toBeTruthy();
   });
 
   it('forgets a wrong token and asks again', async () => {

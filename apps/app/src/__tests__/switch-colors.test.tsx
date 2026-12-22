@@ -34,6 +34,7 @@ const adminHaber: AdminSource = {
   language: 'tr',
   hasFeed: true,
   active: true,
+  orphaned: false,
   isCurated: true,
   inFreePlan: true,
   articlesLast7Days: 3,

@@ -68,6 +68,7 @@ function fakeStore(snapshot: Partial<StatsSnapshot> = {}) {
         language: 'tr',
         hasFeed: true,
         active,
+        orphaned: false,
         isCurated: true,
         inFreePlan: true,
         articlesLast7Days: 4,

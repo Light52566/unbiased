@@ -84,11 +84,16 @@ class PostgresFetchStore:
         self.pool = pool
 
     async def list_sources(self) -> list[Source]:
-        """Every active source (switched on the admin dashboard) with a feed URL."""
+        """Every active source (switched on the admin dashboard) with a feed URL.
+
+        A source readers added is left out once no reader has it any more (`orphaned`).
+        """
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 f"SELECT {_SOURCE_COLUMNS} FROM sources"
-                " WHERE feed_url IS NOT NULL AND active ORDER BY created_at, id"
+                " WHERE feed_url IS NOT NULL AND active"
+                " AND (NOT orphaned OR is_curated OR in_free_plan IS TRUE)"
+                " ORDER BY created_at, id"
             )
             rows = await cur.fetchall()
         return [_source(row) for row in rows]

@@ -340,6 +340,20 @@ async def test_list_sources_skips_sources_switched_off(backend: Backend) -> None
     assert await backend.store.list_sources() == [on]
 
 
+async def test_list_sources_skips_reader_sources_nobody_has(backend: Backend) -> None:
+    if backend.pool is None:
+        pytest.skip("the orphaned flag lives in Postgres")
+    left = await backend.add_source("https://haber.example.com.tr/atom", "TR", "tr")
+    free = await backend.add_source("https://nachrichten.example.de/rss", "DE", "de")
+    async with backend.pool.connection() as conn:
+        await conn.execute("UPDATE sources SET orphaned = true")
+        await conn.execute("UPDATE sources SET in_free_plan = true WHERE id = %s", (free.id,))
+    assert await backend.store.list_sources() == [free]
+    async with backend.pool.connection() as conn:
+        await conn.execute("UPDATE sources SET orphaned = false")
+    assert await backend.store.list_sources() == [left, free]
+
+
 async def test_refetch_stores_no_duplicates(backend: Backend) -> None:
     # A server without ETag support re-sends the full feed every time.
     source = await backend.add_source("https://haber.example.com.tr/atom.xml", "TR", "tr")

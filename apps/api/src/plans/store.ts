@@ -34,7 +34,8 @@ export interface PlanStore {
   ownSources(userId: string): Promise<PlanUsage['customSources']>;
   /**
    * Makes a source one of the reader's own if their plan has a place left (true too when it
-   * already is one). Atomic per reader. A source nobody had is fetched again.
+   * already is one). Atomic per reader. A source nobody had is fetched again,
+   * unless an admin switched it off.
    */
   claimSource(userId: string, sourceId: string): Promise<boolean>;
   /** Takes a source off the reader's own ones; one nobody has any more is no longer fetched. */
@@ -66,13 +67,18 @@ const monthStart = (now: Date, offset = 0) =>
   new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
-/** Stops fetching those of `ids` that readers added and no reader has any more. */
-export async function stopOrphanSources(sql: Queryable, ids: readonly string[]) {
-  await sql`
-    update sources s set active = false
-    where s.id = any(${ids}::uuid[]) and not s.is_curated and s.in_free_plan is not true
-      and not exists (select 1 from user_sources u where u.source_id = s.id)`;
-}
+/**
+ * Locks sources until the transaction ends, in one order for everyone. Take it before changing
+ * who has them, so a reader adding a source and another removing it wait for each other.
+ */
+export const lockSources = (sql: Queryable, ids: readonly string[]) =>
+  sql`select 1 from sources where id = any(${ids}::uuid[]) order by id for no key update`;
+
+/** Marks those of `ids` that no reader has any more, so the worker stops fetching them. */
+export const markOrphanSources = (sql: Queryable, ids: readonly string[]) => sql`
+  update sources s set orphaned = true
+  where s.id = any(${ids}::uuid[])
+    and not exists (select 1 from user_sources u where u.source_id = s.id)`;
 
 export function createPgPlanStore(sql: Sql): PlanStore {
   return {
@@ -169,10 +175,8 @@ export function createPgPlanStore(sql: Sql): PlanStore {
           select source_id from user_sources where user_id = ${userId}`;
         if (own.some((row) => row.source_id === sourceId)) return true;
         if (own.length >= limit) return false;
-        await tx`
-          update sources s set active = true
-          where s.id = ${sourceId} and not s.is_curated
-            and not exists (select 1 from user_sources u where u.source_id = s.id)`;
+        await lockSources(tx, [sourceId]);
+        await tx`update sources set orphaned = false where id = ${sourceId} and orphaned`;
         await tx`insert into user_sources (user_id, source_id) values (${userId}, ${sourceId})`;
         return true;
       });
@@ -180,9 +184,10 @@ export function createPgPlanStore(sql: Sql): PlanStore {
 
     async releaseSource(userId, sourceId) {
       await sql.begin(async (tx) => {
+        await lockSources(tx, [sourceId]);
         await tx`
           delete from user_sources where user_id = ${userId} and source_id = ${sourceId}`;
-        await stopOrphanSources(tx, [sourceId]);
+        await markOrphanSources(tx, [sourceId]);
       });
     },
 

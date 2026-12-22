@@ -1,0 +1,1 @@
+ALTER TABLE "sources" ADD COLUMN "orphaned" boolean DEFAULT false NOT NULL;
