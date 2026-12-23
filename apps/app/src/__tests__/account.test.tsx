@@ -168,6 +168,16 @@ describe('delete my account', () => {
 });
 
 describe('privacy pages', () => {
+  it.each(['en', 'tr'] as const)(
+    'names Cloudflare Web Analytics in both notices (%s)',
+    (locale) => {
+      const { policy, kvkk } = resources[locale].privacy;
+      for (const doc of [policy, kvkk]) {
+        expect(doc.map((section) => section.body).join('\n')).toContain('Cloudflare Web Analytics');
+      }
+    },
+  );
+
   it('opens the policy in Turkish from settings and links to the KVKK notice', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/settings' });
