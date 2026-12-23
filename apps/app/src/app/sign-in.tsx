@@ -1,11 +1,12 @@
 import { Link, router } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { authCallbackUrl, authClient } from '@/auth/client';
 import { hasAnyMethod, useAuthMethods } from '@/auth/methods';
+import { PageScrollView } from '@/components/PageScroll';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
 
@@ -62,14 +63,14 @@ export default function SignInScreen() {
     </Pressable>
   );
   const page = (children: ReactNode) => (
-    <ScrollView
+    <PageScrollView
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.sm }]}
     >
       {children}
-    </ScrollView>
+    </PageScrollView>
   );
 
   const sendLink = async () => {

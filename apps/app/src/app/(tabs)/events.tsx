@@ -3,9 +3,10 @@ import { formatPublishedAt } from '@unbiased/ui';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
+import { PageFlatList } from '@/components/PageScroll';
 import { useTopBar } from '@/components/TopBar';
 import { eventScope } from '@/events/compare';
 import { useEvents } from '@/feed/useEvents';
@@ -101,10 +102,10 @@ export default function EventsScreen() {
   };
 
   return (
-    <FlatList
+    <PageFlatList
       {...topBar.scrollProps}
       testID="events-list"
-      style={[{ backgroundColor: colors.background }, topBar.scrollStyle]}
+      style={{ backgroundColor: colors.background }}
       contentContainerStyle={[
         layout.page,
         { padding: spacing.md, paddingTop: topBar.height + spacing.md, gap: spacing.md },

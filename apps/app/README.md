@@ -48,6 +48,14 @@ src/i18n/          UI strings (en, tr); never hard-code text in components
 eslint-rules/      local ESLint rules (no-raw-jsx-text)
 ```
 
+## Scrolling
+
+On web the page itself scrolls, not a box inside it. Phone browsers only collapse their URL bar,
+and Safari only scrolls up on a status bar tap, when it does. A screen's main scroll view or
+list must therefore be `PageScrollView`, `PageFlatList` or `PageSectionList` from
+`src/components/PageScroll`; in the apps these are the plain React Native ones. The CSS that
+makes React Navigation's screens grow with their content is in `src/components/pageScrollCss.ts`.
+
 ## Languages
 
 UI text lives in `src/i18n/<code>.json`, one file per language, read with

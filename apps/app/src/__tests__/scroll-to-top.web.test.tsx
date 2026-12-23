@@ -27,10 +27,7 @@ describe('tapping the header on web', () => {
   const { matchMedia } = window;
   let container: HTMLElement;
   let root: Root;
-  // jsdom has no scroll() on elements.
-  const scroll = jest.fn(function (this: Element, options: ScrollToOptions) {
-    this.scrollTop = options.top!;
-  });
+  let scroll: jest.SpyInstance;
 
   const feed = () => container.querySelector<HTMLElement>('[data-testid="feed-list"]')!;
   /** The tap area of the open screen; screens behind it are inert. */
@@ -40,8 +37,6 @@ describe('tapping the header on web', () => {
 
   beforeEach(async () => {
     process.env.EXPO_ROUTER_IMPORT_MODE = 'sync';
-    scroll.mockClear();
-    Element.prototype.scroll = scroll as unknown as typeof Element.prototype.scroll;
     mockFeedPages({ items: [makeArticle(1, { title: 'Uzun haber' })], nextCursor: null });
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -50,20 +45,21 @@ describe('tapping the header on web', () => {
     for (let i = 0; i < 50 && !feed(); i++) {
       await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
     }
-    feed().scrollTop = 900;
+    window.scrollTo(0, 900);
+    scroll = jest.spyOn(window, 'scrollTo');
   });
   afterEach(async () => {
     await act(async () => root.unmount());
     document.body.innerHTML = '';
     window.matchMedia = matchMedia;
-    delete (Element.prototype as Partial<Element>).scroll;
+    scroll.mockRestore();
     if (importMode === undefined) delete process.env.EXPO_ROUTER_IMPORT_MODE;
     else process.env.EXPO_ROUTER_IMPORT_MODE = importMode;
   });
 
   it('scrolls the feed smoothly to the top', async () => {
     await click(header());
-    expect(feed().scrollTop).toBe(0);
+    expect(window.scrollY).toBe(0);
     expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
   });
 
@@ -75,10 +71,15 @@ describe('tapping the header on web', () => {
     expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: 'auto' });
   });
 
-  it('leaves the feed where it was when tapped on a screen above it', async () => {
+  it('gives each screen its own place, whatever happens on the screen above it', async () => {
     await act(async () => router.push('/sources'));
+    expect(window.scrollY).toBe(0);
+    window.scrollTo(0, 300);
     await click(header());
-    expect(scroll).not.toHaveBeenCalled();
-    expect(feed().scrollTop).toBe(900);
+    expect(window.scrollY).toBe(0);
+    window.scrollTo(0, 200);
+
+    await act(async () => router.back());
+    expect(window.scrollY).toBe(900);
   });
 });

@@ -1,13 +1,14 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { selectedAxes } from '@/axes/prefs';
 import { useAxes, useAxisPrefs } from '@/axes/useAxisPrefs';
 import { EventAxisCompare } from '@/components/EventCompare';
 import { HomeBackButton, useHomeBackOptions } from '@/components/HomeBack';
+import { PageScrollView } from '@/components/PageScroll';
 import { blindspotsOn, eventCoverage, outletColorIndex } from '@/events/compare';
 import { useEvent } from '@/events/useEvent';
 import { firstParam, isStoryId } from '@/story/params';
@@ -142,7 +143,7 @@ export default function EventScreen() {
   );
 
   return (
-    <ScrollView
+    <PageScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.lg }]}
@@ -227,7 +228,7 @@ export default function EventScreen() {
           )}
         </View>
       ) : null}
-    </ScrollView>
+    </PageScrollView>
   );
 }
 

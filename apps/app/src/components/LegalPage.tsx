@@ -1,8 +1,9 @@
 import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
+import { PageScrollView } from '@/components/PageScroll';
 import { fallbackLocale, isLocale, resources } from '@/i18n';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
@@ -20,7 +21,7 @@ export function LegalPage({ doc }: { doc: 'policy' | 'kvkk' }) {
   const sections = resources[locale].privacy[doc];
 
   return (
-    <ScrollView
+    <PageScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={[layout.page, { padding: spacing.lg }]}
@@ -51,6 +52,6 @@ export function LegalPage({ doc }: { doc: 'policy' | 'kvkk' }) {
       >
         {doc === 'policy' ? t('privacy.kvkkLink') : t('privacy.link')}
       </Link>
-    </ScrollView>
+    </PageScrollView>
   );
 }

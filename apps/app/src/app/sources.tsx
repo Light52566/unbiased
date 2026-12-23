@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Pressable,
-  SectionList,
   StyleSheet,
   Switch,
   Text,
@@ -16,6 +15,7 @@ import {
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { usePlanUsage } from '@/account/usePlanUsage';
+import { PageSectionList } from '@/components/PageScroll';
 import { SourceLists } from '@/components/SourceLists';
 import {
   groupByCountry,
@@ -272,7 +272,7 @@ export default function SourcesScreen() {
   );
 
   return (
-    <SectionList
+    <PageSectionList
       testID="sources-list"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[layout.page, { padding: spacing.lg }]}

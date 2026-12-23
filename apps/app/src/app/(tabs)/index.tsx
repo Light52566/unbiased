@@ -3,7 +3,7 @@ import { StoryCard, type StoryCardBias } from '@unbiased/ui';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { demoMode } from '@/api/client';
@@ -14,6 +14,7 @@ import { useFeed } from '@/feed/useFeed';
 import { filterFromParams, filterToParams, orderFromParams, orderToParams } from '@/feed/urlFilter';
 import { scoredBy } from '@/story/models';
 import { FeedFilters } from '@/components/FeedFilters';
+import { PageFlatList } from '@/components/PageScroll';
 import { RefreshControl } from '@/components/RefreshControl';
 import { useRegionName } from '@/components/RegionPicker';
 import { SaveButton } from '@/components/SaveButton';
@@ -207,10 +208,10 @@ export default function FeedScreen() {
   );
 
   return (
-    <FlatList
+    <PageFlatList
       {...topBar.scrollProps}
       testID="feed-list"
-      style={[{ backgroundColor: colors.background }, topBar.scrollStyle]}
+      style={{ backgroundColor: colors.background }}
       contentContainerStyle={[
         layout.page,
         { padding: spacing.md, paddingTop: topBar.height + spacing.md, gap: spacing.md },

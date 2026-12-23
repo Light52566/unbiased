@@ -86,8 +86,8 @@ describe('pull to refresh on web', () => {
     expect(spinner()).toBeNull();
   });
 
-  it('leaves scrolling alone when the list is not at the top', async () => {
-    list().scrollTop = 50;
+  it('leaves scrolling alone when the page is not at the top', async () => {
+    window.scrollTo(0, 50);
     await touch('touchstart', 0, 100);
     const move = await touch('touchmove', 0, 300);
     await touch('touchend');

@@ -1,11 +1,12 @@
 import { toggleA11y } from '@unbiased/ui';
 import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AccountSettings } from '@/components/AccountSettings';
 import { AxisSettings } from '@/components/AxisSettings';
+import { PageScrollView } from '@/components/PageScroll';
 import { RegionPicker } from '@/components/RegionPicker';
 import { useTopBar } from '@/components/TopBar';
 import { UsageCountSetting } from '@/components/UsageCountSetting';
@@ -21,10 +22,10 @@ export default function SettingsScreen() {
   const current = i18n.resolvedLanguage as Locale;
 
   return (
-    <ScrollView
+    <PageScrollView
       {...topBar.scrollProps}
       testID="settings-scroll"
-      style={[styles.container, { backgroundColor: colors.background }, topBar.scrollStyle]}
+      style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={[
         layout.page,
         { padding: spacing.lg, paddingTop: topBar.height + spacing.lg },
@@ -98,7 +99,7 @@ export default function SettingsScreen() {
       <AxisSettings />
       <AccountSettings />
       <UsageCountSetting />
-    </ScrollView>
+    </PageScrollView>
   );
 }
 
