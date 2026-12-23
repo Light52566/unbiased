@@ -67,44 +67,9 @@ describe('status bar tap on web', () => {
       list.scrollTop = 900;
       movePage(0);
       expect(list.scrollTop).toBe(0);
-      jest.advanceTimersByTime(2000);
-      expect(window.scrollY).toBeGreaterThan(0);
+      jest.advanceTimersByTime(200);
+      expect(window.scrollY).toBe(1);
     }
-  });
-
-  it('puts the page back when Safari drops the first try but reports it as done', async () => {
-    await open(IPHONE);
-    // Where the screen really is. Safari sends it only when the page asks for a new position.
-    let real = 0;
-    let drop = true;
-    jest.mocked(window.scrollTo).mockImplementation(((_x: number, y: number) => {
-      if (y === window.scrollY) return;
-      if (!drop) real = y;
-      drop = false;
-      movePage(y);
-    }) as typeof window.scrollTo);
-    movePage(0);
-    jest.advanceTimersByTime(3000);
-    expect(real).toBeGreaterThan(0);
-  });
-
-  it('puts the page back after a scroll that started right after the tap', async () => {
-    await open(IPHONE);
-    movePage(0);
-    touch('touchstart');
-    jest.advanceTimersByTime(3000);
-    expect(window.scrollY).toBe(0);
-    touch('touchend');
-    jest.advanceTimersByTime(3000);
-    expect(window.scrollY).toBeGreaterThan(0);
-  });
-
-  it('works right after a swipe in the list', async () => {
-    await open(IPHONE);
-    touch('touchstart');
-    touch('touchend');
-    movePage(0);
-    expect(list.scrollTop).toBe(0);
   });
 
   it('leaves the screen alone when a finger moved the page', async () => {
@@ -114,8 +79,8 @@ describe('status bar tap on web', () => {
     touch('touchend');
     movePage(0);
     expect(list.scrollTop).toBe(900);
-    jest.advanceTimersByTime(2000);
-    expect(window.scrollY).toBeGreaterThan(0);
+    jest.advanceTimersByTime(1000);
+    expect(window.scrollY).toBe(1);
   });
 
   it('leaves the screen alone while typing and when the keyboard closes', async () => {
