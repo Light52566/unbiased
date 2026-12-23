@@ -2,6 +2,8 @@ import { WEB_FOOTER_ID } from '@/components/WebFooter';
 
 /** The screen in front. The screens behind it are `inert`. */
 const PAGE = '[data-page-scroll]:not([inert] *)';
+/** The header of a screen in the stack. The tabs' bar places itself (see `TopBar.tsx`). */
+const STACK_HEADER = `div:has(${PAGE})>div:has([data-testid="header-scroll-to-top"]):not(:has([data-testid="top-bar"],${PAGE}))`;
 const FOOTER_HEIGHT = 25;
 
 /**
@@ -26,9 +28,12 @@ export const pageScrollCss = [
   // they are cut to the size of the screen in front.
   'div[inert]{display:flex!important;visibility:hidden!important;overflow:hidden!important}',
 
-  // The header of a screen in the stack. The tabs' bar places itself (see `TopBar.tsx`).
-  `div:has(${PAGE})>div:has([data-testid="header-scroll-to-top"]):not(:has([data-testid="top-bar"],${PAGE}))` +
-    '{position:sticky!important;top:0}',
+  `${STACK_HEADER}{position:sticky!important;top:0}`,
+  // Safari 26 paints the strip behind the clock with the background of the bar at the top. It
+  // looks only at the bar itself, and our colour is on a layer inside it. Without this Safari
+  // keeps the first colour it saw, which is light: the server cannot know the reader's scheme.
+  // `div` makes the rule stronger than react-native-web's own transparent background.
+  `div[data-testid="top-bar"],${STACK_HEADER}{background-color:var(--surface)}`,
   'div:has(>[role="tablist"]){position:sticky!important;bottom:0}',
   `@media (min-width:768px){#${WEB_FOOTER_ID}{position:sticky;bottom:0;height:${FOOTER_HEIGHT}px;z-index:1}` +
     `div:has(>[role="tablist"]){bottom:${FOOTER_HEIGHT}px}}`,

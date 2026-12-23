@@ -21,9 +21,15 @@ describe('HTML document', () => {
   it('paints the page behind the app, dark when the browser prefers dark', () => {
     const css = page.getElementById('page-background')?.textContent;
     expect(css).toBe(
-      `html,body{background-color:${themes.light.colors.surface}}` +
-        `@media (prefers-color-scheme:dark){html,body{background-color:${themes.dark.colors.surface}}}`,
+      `html{--surface:${themes.light.colors.surface}}` +
+        `@media (prefers-color-scheme:dark){html{--surface:${themes.dark.colors.surface}}}` +
+        'html,body{background-color:var(--surface)}',
     );
+  });
+
+  it('gives the bar at the top a colour of its own, which Safari shows behind the clock', () => {
+    const css = page.getElementById('page-scroll')?.textContent;
+    expect(css).toMatch(/div\[data-testid="top-bar"\],[^{}]*\{background-color:var\(--surface\)\}/);
   });
 
   it('hides the legal footer on phone-sized windows', () => {
