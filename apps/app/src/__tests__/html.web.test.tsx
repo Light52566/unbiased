@@ -1,0 +1,31 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+
+import Root from '@/app/+html';
+import { themes, type ColorScheme } from '@/theme/tokens';
+
+describe('HTML document', () => {
+  const html = renderToStaticMarkup(<Root>content</Root>);
+  const page = new DOMParser().parseFromString(html, 'text/html');
+
+  it.each<ColorScheme>(['light', 'dark'])(
+    'gives the browser bars the header colour in %s mode',
+    (scheme) => {
+      const meta = page.querySelector(
+        `meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`,
+      );
+      expect(meta?.getAttribute('content')).toBe(themes[scheme].colors.surface);
+    },
+  );
+
+  it('paints the page behind the app, dark when the browser prefers dark', () => {
+    const css = page.getElementById('page-background')?.textContent;
+    expect(css).toBe(
+      `html,body{background-color:${themes.light.colors.surface}}` +
+        `@media (prefers-color-scheme:dark){html,body{background-color:${themes.dark.colors.surface}}}`,
+    );
+  });
+
+  it('renders the app in the body', () => {
+    expect(page.body.textContent).toBe('content');
+  });
+});
