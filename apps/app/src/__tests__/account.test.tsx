@@ -7,7 +7,7 @@ import { resetClientId, setDeviceCounted, withClientId } from '@/api/clientId';
 import RootLayout from '@/app/_layout';
 import KvkkScreen from '@/app/kvkk';
 import PrivacyScreen from '@/app/privacy';
-import SettingsScreen from '@/app/settings';
+import SettingsScreen from '@/app/(tabs)/settings';
 import SignInScreen from '@/app/sign-in';
 import { resources } from '@/i18n';
 import { fakeAuth } from '@/test-utils/fakeAuth';

@@ -108,7 +108,7 @@ export default function SignInScreen() {
     return page(
       <>
         <Text style={muted}>{t('auth.signedInAs', { email: session.data.user.email })}</Text>
-        {button(t('auth.continue'), () => router.replace('/settings'), false, true)}
+        {button(t('auth.continue'), () => router.dismissTo('/settings'), false, true)}
       </>,
     );
   }

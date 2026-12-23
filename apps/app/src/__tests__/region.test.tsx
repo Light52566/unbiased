@@ -7,7 +7,7 @@ import { DEMO_SOURCES, demoFeedPage } from '@/api/demo';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
-import SettingsScreen from '@/app/settings';
+import SettingsScreen from '@/app/(tabs)/settings';
 import SourcesScreen from '@/app/sources';
 import { resources } from '@/i18n';
 import { parsePrefs, serializePrefs } from '@/sources/prefs';
@@ -24,7 +24,7 @@ const routes = {
   _layout: RootLayout,
   '(tabs)/_layout': TabsLayout,
   '(tabs)/index': FeedScreen,
-  settings: SettingsScreen,
+  '(tabs)/settings': SettingsScreen,
   sources: SourcesScreen,
 };
 const tr = resources.tr;

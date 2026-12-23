@@ -4,7 +4,13 @@ import { Platform, View } from 'react-native';
 
 import { useTheme } from '@/theme/useTheme';
 
-/** A thin footer under every page of the web build with the legal links. Nothing on phones. */
+/** The footer's element id, for the rule in `+html.tsx` that hides it on narrow windows. */
+export const WEB_FOOTER_ID = 'web-footer';
+
+/**
+ * A thin footer under every page of the web build with the legal links. Nothing on phones,
+ * in the apps or in a browser: there the links are in Settings and the row goes to the stories.
+ */
 export function WebFooter() {
   const { t } = useTranslation();
   const { colors, spacing, fontSize } = useTheme();
@@ -13,6 +19,7 @@ export function WebFooter() {
 
   return (
     <View
+      id={WEB_FOOTER_ID}
       role="contentinfo"
       style={{
         flexDirection: 'row',

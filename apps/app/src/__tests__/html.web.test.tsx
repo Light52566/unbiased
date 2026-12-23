@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import Root from '@/app/+html';
+import { WEB_FOOTER_ID } from '@/components/WebFooter';
 import { themes, type ColorScheme } from '@/theme/tokens';
 
 describe('HTML document', () => {
@@ -23,6 +24,11 @@ describe('HTML document', () => {
       `html,body{background-color:${themes.light.colors.surface}}` +
         `@media (prefers-color-scheme:dark){html,body{background-color:${themes.dark.colors.surface}}}`,
     );
+  });
+
+  it('hides the legal footer on phone-sized windows', () => {
+    const css = page.getElementById('footer-width')?.textContent;
+    expect(css).toBe(`@media (max-width:767px){#${WEB_FOOTER_ID}{display:none}}`);
   });
 
   it('renders the app in the body', () => {

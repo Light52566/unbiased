@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
+import { useTopBar } from '@/components/TopBar';
 import { eventScope } from '@/events/compare';
 import { useEvents } from '@/feed/useEvents';
 import { feedFilterFor, pickerSources } from '@/sources/prefs';
@@ -18,6 +19,7 @@ export default function EventsScreen() {
   const { t, i18n } = useTranslation();
   useDocumentTitle(t('tabs.events'));
   const { colors, spacing, fontSize, radius } = useTheme();
+  const topBar = useTopBar();
   const { ready, prefs, defaults, known, sources } = useDefaultSources();
   const sourceIds = feedFilterFor(prefs, defaults, known)?.sourceIds;
   const scope = eventScope(pickerSources(sources.data ?? [], prefs), sourceIds);
@@ -100,11 +102,12 @@ export default function EventsScreen() {
 
   return (
     <FlatList
+      {...topBar.scrollProps}
       testID="events-list"
-      style={{ backgroundColor: colors.background }}
+      style={[{ backgroundColor: colors.background }, topBar.scrollStyle]}
       contentContainerStyle={[
         layout.page,
-        { padding: spacing.md, gap: spacing.md },
+        { padding: spacing.md, paddingTop: topBar.height + spacing.md, gap: spacing.md },
         items.length === 0 && styles.fill,
       ]}
       data={items}
@@ -118,6 +121,7 @@ export default function EventsScreen() {
       onEndReachedThreshold={0.5}
       refreshing={refreshing}
       onRefresh={onRefresh}
+      progressViewOffset={topBar.height}
       ListEmptyComponent={message(t('events.empty'))}
       ListFooterComponent={
         events.isFetchingNextPage ? (

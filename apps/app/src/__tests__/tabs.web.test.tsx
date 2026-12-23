@@ -8,6 +8,7 @@ import EventsScreen from '@/app/(tabs)/events';
 import FeedScreen from '@/app/(tabs)/index';
 import SavedScreen from '@/app/(tabs)/saved';
 import ScoreScreen from '@/app/(tabs)/score';
+import SettingsScreen from '@/app/(tabs)/settings';
 import RootLayout from '@/app/_layout';
 import { resources } from '@/i18n';
 import { mockFeedPages } from '@/test-utils/mockFeed';
@@ -26,6 +27,7 @@ const routes = {
   '(tabs)/events': EventsScreen,
   '(tabs)/score': ScoreScreen,
   '(tabs)/saved': SavedScreen,
+  '(tabs)/settings': SettingsScreen,
 };
 
 /** Text a screen reader reads for an element: aria-hidden subtrees are skipped. */
@@ -62,9 +64,15 @@ describe('tab bar on web', () => {
     expect(tablist!.textContent).not.toContain('⏷');
 
     const tabs = Array.from(tablist!.querySelectorAll('a'));
-    expect(tabs.map((tab) => spokenText(tab).trim())).toEqual(['Feed', 'Events', 'Score', 'Saved']);
+    expect(tabs.map((tab) => spokenText(tab).trim())).toEqual([
+      'Feed',
+      'Events',
+      'Score',
+      'Saved',
+      'Settings',
+    ]);
 
-    for (const name of ['feed', 'events', 'score', 'saved']) {
+    for (const name of ['feed', 'events', 'score', 'saved', 'settings']) {
       const icons = tablist!.querySelectorAll(`[data-testid="tab-icon-${name}"]`);
       expect(icons.length).toBeGreaterThan(0);
       icons.forEach((icon) => expect(icon.getAttribute('aria-hidden')).toBe('true'));

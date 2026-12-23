@@ -15,7 +15,13 @@ const SPINNER_SIZE = 40;
  * Pull-to-refresh for touch browsers. react-native-web's own RefreshControl draws nothing and
  * never calls `onRefresh`. Its ScrollView passes itself in as `children`.
  */
-export function RefreshControl({ refreshing, onRefresh, style, children }: RefreshControlProps) {
+export function RefreshControl({
+  refreshing,
+  onRefresh,
+  progressViewOffset = 0,
+  style,
+  children,
+}: RefreshControlProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const wrapper = useRef<ComponentRef<typeof View>>(null);
@@ -95,6 +101,7 @@ export function RefreshControl({ refreshing, onRefresh, style, children }: Refre
           style={[
             styles.spinner,
             {
+              top: progressViewOffset,
               backgroundColor: colors.surface,
               borderColor: colors.border,
               opacity: Math.min(offset / PULL_THRESHOLD, 1),
@@ -118,7 +125,6 @@ const styles = StyleSheet.create({
   wrapper: { flex: 1, minHeight: 0, overflow: 'hidden' },
   spinner: {
     position: 'absolute',
-    top: 0,
     alignSelf: 'center',
     width: SPINNER_SIZE,
     height: SPINNER_SIZE,

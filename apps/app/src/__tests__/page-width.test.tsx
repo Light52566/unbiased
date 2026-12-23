@@ -11,7 +11,7 @@ import ScoreScreen from '@/app/(tabs)/score';
 import RootLayout from '@/app/_layout';
 import AdminScreen from '@/app/admin';
 import EventScreen from '@/app/event/[id]';
-import SettingsScreen from '@/app/settings';
+import SettingsScreen from '@/app/(tabs)/settings';
 import SignInScreen from '@/app/sign-in';
 import SourcesScreen from '@/app/sources';
 import StoryScreen from '@/app/story/[id]';
@@ -32,7 +32,7 @@ const routes = {
   '(tabs)/saved': SavedScreen,
   'story/[id]': StoryScreen,
   'event/[id]': EventScreen,
-  settings: SettingsScreen,
+  '(tabs)/settings': SettingsScreen,
   sources: SourcesScreen,
   'sign-in': SignInScreen,
   admin: AdminScreen,

@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AxisBalanceEditor } from '@/components/AxisBalanceEditor';
 import { FeedNameForm } from '@/components/FeedNameForm';
 import { SavedLists } from '@/components/SavedLists';
+import { useTopBar } from '@/components/TopBar';
 import {
   followsSourceChoice,
   removeSavedFeed,
@@ -24,6 +25,7 @@ export default function SavedScreen() {
   const { t } = useTranslation();
   useDocumentTitle(t('tabs.saved'));
   const { colors, spacing, fontSize, radius } = useTheme();
+  const topBar = useTopBar();
   const { loaded, feeds } = useSavedFeeds();
   const [renaming, setRenaming] = useState<string>();
   // The feed whose per-axis balance targets are open for editing.
@@ -129,9 +131,13 @@ export default function SavedScreen() {
 
   return (
     <FlatList
+      {...topBar.scrollProps}
       testID="saved-feeds"
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={[layout.page, { padding: spacing.md, gap: spacing.md }]}
+      style={[{ backgroundColor: colors.background }, topBar.scrollStyle]}
+      contentContainerStyle={[
+        layout.page,
+        { padding: spacing.md, paddingTop: topBar.height + spacing.md, gap: spacing.md },
+      ]}
       data={feeds}
       keyExtractor={(feed) => feed.id}
       renderItem={renderItem}

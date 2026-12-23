@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
-import SettingsScreen from '@/app/settings';
+import SourcesScreen from '@/app/sources';
 import { makeArticle, mockFeedPages } from '@/test-utils/mockFeed';
 
 jest.mock('expo-localization', () => ({
@@ -19,7 +19,7 @@ const routes = {
   _layout: RootLayout,
   '(tabs)/_layout': TabsLayout,
   '(tabs)/index': FeedScreen,
-  settings: SettingsScreen,
+  sources: SourcesScreen,
 };
 
 describe('tapping the header on web', () => {
@@ -76,7 +76,7 @@ describe('tapping the header on web', () => {
   });
 
   it('leaves the feed where it was when tapped on a screen above it', async () => {
-    await act(async () => router.push('/settings'));
+    await act(async () => router.push('/sources'));
     await click(header());
     expect(scroll).not.toHaveBeenCalled();
     expect(feed().scrollTop).toBe(900);

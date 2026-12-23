@@ -24,7 +24,8 @@ export default function AuthCallbackScreen() {
     let cancelled = false;
     storeSessionCookie(cookie)
       .then(() => {
-        if (!cancelled) router.replace('/settings');
+        // Back to the tabs already open under this screen, if any, instead of a second set.
+        if (!cancelled) router.dismissTo('/settings');
       })
       .catch(() => {
         if (!cancelled) setFailed(true);

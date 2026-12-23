@@ -3,7 +3,7 @@ import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-li
 import { apiBaseUrl } from '@/api/client';
 import { DEMO_AXES } from '@/api/demo';
 import RootLayout from '@/app/_layout';
-import SettingsScreen from '@/app/settings';
+import SettingsScreen from '@/app/(tabs)/settings';
 import {
   biasDisplay,
   DEFAULT_AXIS_PREFS,
