@@ -28,11 +28,32 @@ export function scrubEvent<T extends Sentry.Event>(event: T): T {
   return event;
 }
 
+let started = false;
+
 /**
  * Starts Sentry when a DSN is set. Every event carries the build's commit as its release and a
  * `commit` tag, so a crash can be traced to the build that threw it. Returns whether it started.
  */
 export function initMonitoring(options: MonitoringOptions): boolean {
+  started = startMonitoring(options);
+  return started;
+}
+
+/** Whether initMonitoring started Sentry in this app (a DSN is set and this is a client). */
+export function monitoringEnabled(): boolean {
+  return started;
+}
+
+/**
+ * Reports an Error('sentry test error') from app code, for the admin dashboard. Its stack
+ * starts in this file, so the event shows whether source maps resolve to apps/app/src.
+ * Returns the Sentry event id.
+ */
+export function sendTestError(): string {
+  return Sentry.captureException(new Error('sentry test error'));
+}
+
+function startMonitoring(options: MonitoringOptions): boolean {
   const dsn = options.dsn?.trim();
   if (!dsn) return false;
   // Web pages are also rendered on the server (apps/app/server.js); only browsers report.

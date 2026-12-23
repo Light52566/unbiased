@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/react-native';
 import type { AdminSource, AdminStats, Plan, PlanReader } from '@unbiased/shared';
 import { CLIENT_ID_HEADER } from '@unbiased/shared';
 import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
@@ -9,9 +10,19 @@ import { randomId, withClientId } from '@/api/clientId';
 import AdminScreen from '@/app/admin';
 import RootLayout from '@/app/_layout';
 import { resources } from '@/i18n';
+import { monitoringEnabled } from '@/monitoring';
 
 jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', languageTag: 'en-US', regionCode: 'US' }],
+}));
+jest.mock('@sentry/react-native', () => ({
+  ...jest.requireActual('@sentry/react-native'),
+  captureException: jest.fn(() => 'evt-0123abcd'),
+}));
+// Whether a DSN started Sentry; monitoring.test.ts covers how initMonitoring sets it.
+jest.mock('@/monitoring', () => ({
+  ...jest.requireActual('@/monitoring'),
+  monitoringEnabled: jest.fn(() => false),
 }));
 
 const routes = { _layout: RootLayout, admin: AdminScreen };
@@ -357,6 +368,31 @@ describe('Admin dashboard', () => {
     mockAdminApi({ orphaned: true });
     await renderRouter(routes, { initialUrl: '/admin' });
     expect(await screen.findByText(new RegExp(en.sources.orphaned))).toBeTruthy();
+  });
+
+  it('hides the Sentry test button when error tracking is off', async () => {
+    writeAdminToken(TOKEN);
+    mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText('37');
+    expect(screen.queryByText(en.sentryTest.send)).toBeNull();
+  });
+
+  it('sends one test error to Sentry and shows its event id', async () => {
+    jest.mocked(monitoringEnabled).mockReturnValue(true);
+    writeAdminToken(TOKEN);
+    mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await fireEvent.press(await screen.findByRole('button', { name: en.sentryTest.send }));
+
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    const [error] = jest.mocked(Sentry.captureException).mock.calls[0]!;
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe('sentry test error');
+    expect(
+      await screen.findByText(en.sentryTest.sent.replace('{{id}}', 'evt-0123abcd')),
+    ).toBeTruthy();
+    jest.mocked(monitoringEnabled).mockReturnValue(false);
   });
 
   it('forgets a wrong token and asks again', async () => {

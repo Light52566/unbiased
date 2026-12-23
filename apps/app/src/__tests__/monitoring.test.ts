@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 
-import { initMonitoring, scrubEvent } from '@/monitoring';
+import { initMonitoring, monitoringEnabled, scrubEvent } from '@/monitoring';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { buildCommit } = require('../../app.config.js') as {
@@ -32,6 +32,7 @@ describe('initMonitoring', () => {
     expect(initMonitoring({ dsn: '  ', commit: 'abc' })).toBe(false);
     // No client means Sentry.init never ran: no handlers, no native SDK, nothing sent.
     expect(Sentry.getClient()).toBeUndefined();
+    expect(monitoringEnabled()).toBe(false);
   });
 
   it('reports an induced error with the release and commit tags, without reader data', async () => {
@@ -43,6 +44,7 @@ describe('initMonitoring', () => {
         overrides: { transport: captureTransport, enableNative: false },
       }),
     ).toBe(true);
+    expect(monitoringEnabled()).toBe(true);
 
     // Reader data that must not leave the device.
     Sentry.setUser({ id: 'reader-1', email: 'reader@example.org' });

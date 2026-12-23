@@ -483,6 +483,12 @@
     "tokenLabel": "Admin token",
     "signIn": "Open dashboard",
     "signOut": "Sign out of the dashboard",
+    "sentryTest": {
+      "title": "Error tracking",
+      "intro": "Sends a test error to Sentry to check the release and the stack trace.",
+      "send": "Send test error",
+      "sent": "Test error sent. Event id: {{id}}"
+    },
     "wrongToken": "That token is not right. Try again.",
     "off": "The admin dashboard is off on this server. Set ADMIN_TOKEN to turn it on.",
     "loading": "Loading…",
