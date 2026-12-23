@@ -9,6 +9,11 @@ export interface MonitoringOptions {
   commit?: string;
   /** EXPO_PUBLIC_SENTRY_ENVIRONMENT, e.g. beta. Empty: production (development in dev). */
   environment?: string;
+  /**
+   * Our API's POST /monitoring, which forwards events to Sentry, so ad blockers that block
+   * Sentry's own host do not drop them. Unset: events go straight to Sentry.
+   */
+  tunnel?: string;
   /** Extra SDK options (tests: a capturing transport, no native layer). */
   overrides?: Partial<Sentry.ReactNativeOptions>;
 }
@@ -63,6 +68,7 @@ function startMonitoring(options: MonitoringOptions): boolean {
     dsn,
     // Unknown commit (local builds): the SDK's default release (bundle id, version, build).
     ...(commit ? { release: commit } : {}),
+    ...(options.tunnel ? { tunnel: options.tunnel } : {}),
     environment: options.environment?.trim() || (__DEV__ ? 'development' : 'production'),
     sendDefaultPii: false,
     // Errors only: no tracing, replays, screenshots, view hierarchies or sessions.
@@ -81,6 +87,15 @@ function startMonitoring(options: MonitoringOptions): boolean {
   return true;
 }
 
+/**
+ * The tunnel URL (`<API base>/monitoring`) when the API's address is known: EXPO_PUBLIC_API_URL,
+ * or on web the same origin's `/api`. Native builds without an API URL report straight to Sentry.
+ */
+export function monitoringTunnel(apiUrl: string | undefined, os: string): string | undefined {
+  const base = apiUrl?.trim() || (os === 'web' ? '/api' : '');
+  return base ? `${base.replace(/\/+$/, '')}/monitoring` : undefined;
+}
+
 /** Monitoring settings baked into this build (env inlined by Metro, commit from app.config.js). */
 export function buildMonitoringOptions(): MonitoringOptions {
   const extra = Constants.expoConfig?.extra as { commit?: unknown } | undefined;
@@ -88,5 +103,6 @@ export function buildMonitoringOptions(): MonitoringOptions {
     dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
     environment: process.env.EXPO_PUBLIC_SENTRY_ENVIRONMENT,
     commit: typeof extra?.commit === 'string' ? extra.commit : undefined,
+    tunnel: monitoringTunnel(process.env.EXPO_PUBLIC_API_URL, Platform.OS),
   };
 }

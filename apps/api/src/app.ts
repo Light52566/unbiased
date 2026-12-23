@@ -31,6 +31,7 @@ import {
   type RateLimitStore,
 } from './rate-limit.js';
 import type { ReportError } from './monitoring.js';
+import { registerSentryTunnel } from './sentry-tunnel.js';
 import { registerListRoutes } from './lists/routes.js';
 import type { ListStore } from './lists/store.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
@@ -124,6 +125,15 @@ export interface AppDeps {
   plans?: PlanStore;
   /** Reports unhandled errors (Sentry when SENTRY_DSN is set, see monitoring.ts). */
   reportError?: ReportError;
+  /**
+   * POST /monitoring forwards the app's Sentry envelopes for this DSN (APP_SENTRY_DSN) only.
+   * Omit and the route answers 404.
+   */
+  appSentryDsn?: string;
+  /** Fetch for POST /monitoring's forward to Sentry; injectable for tests. */
+  sentryFetch?: typeof fetch;
+  /** Per-client limit on POST /monitoring. Defaults to 30 per minute by socket address. */
+  monitoringRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
 }
 
 export const DEFAULT_SOURCES_RATE_LIMIT = 10;
@@ -136,6 +146,8 @@ export const DEFAULT_USER_RATE_WINDOW_MS = 24 * 60 * 60_000;
 export const DEFAULT_MAGIC_LINK_RATE_LIMIT = 10;
 export const DEFAULT_MAGIC_LINK_EMAIL_RATE_LIMIT = 3;
 export const DEFAULT_MAGIC_LINK_RATE_WINDOW_MS = 15 * 60_000;
+export const DEFAULT_MONITORING_RATE_LIMIT = 30;
+export const DEFAULT_MONITORING_RATE_WINDOW_MS = 60_000;
 
 /** Email address in a magic-link request body, lowercased; '' when there is none. */
 async function magicLinkEmail(c: Context): Promise<string> {
@@ -437,6 +449,19 @@ export function createApp(deps: AppDeps) {
     const headers = new Headers(c.req.raw.headers);
     headers.set('x-forwarded-for', (await authClientKey(c)) ?? 'unknown');
     return deps.auth.handler(new Request(c.req.raw, { headers }));
+  });
+  // The app's error reports, tunnelled past ad blockers. Registered before the session
+  // middleware: forwarding needs no reader, so it never looks up the reader's session.
+  registerSentryTunnel(app, {
+    appDsn: deps.appSentryDsn,
+    fetch: deps.sentryFetch,
+    rateLimit: rateLimit({
+      name: 'monitoring:ip',
+      store: deps.rateLimitStore,
+      limit: deps.monitoringRateLimit?.limit ?? DEFAULT_MONITORING_RATE_LIMIT,
+      windowMs: deps.monitoringRateLimit?.windowMs ?? DEFAULT_MONITORING_RATE_WINDOW_MS,
+      clientKey: deps.monitoringRateLimit?.clientKey ?? clientAddress(false),
+    }),
   });
   // Every other route sees the reader (or null); requireUser gates those that need one.
   app.use('*', sessionMiddleware(deps.auth));
