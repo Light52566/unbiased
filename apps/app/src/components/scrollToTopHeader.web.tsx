@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, type TextStyle } from 'react-native';
 type HeaderBackgroundProps = Pick<ComponentProps<typeof HeaderBackground>, 'style'>;
 
 /** Scrolls the open screen to its top. Screens behind it are inert and stay where they are. */
-function scrollToTop() {
+export function scrollToTop() {
   const scrolled = Array.from(document.querySelectorAll('div:not([inert], [inert] *)')).find(
     (element) => element.scrollTop > 0,
   );

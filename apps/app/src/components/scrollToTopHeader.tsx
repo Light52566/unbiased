@@ -4,3 +4,6 @@
  * This file must stay .tsx: Metro would pick a .ts file over scrollToTopHeader.web.tsx.
  */
 export const scrollToTopHeader = {};
+
+/** Web only; see scrollToTopHeader.web.tsx. */
+export function scrollToTop(): void {}
