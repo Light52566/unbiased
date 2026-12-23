@@ -29,7 +29,7 @@
       "expo-status-bar",
       "expo-secure-store",
       "expo-web-browser",
-      "@sentry/react-native"
+      ["@sentry/react-native", { "url": "https://sentry.io/" }]
     ],
     "experiments": {
       "typedRoutes": true

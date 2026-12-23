@@ -36,6 +36,15 @@ describe('EAS config', () => {
     expect(easJson.build.production.env).toEqual({ SENTRY_ALLOW_FAILURE: 'true' });
     expect(easJson.build.preview.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe('true');
     expect(easJson.build.development.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe('true');
-    expect(expo.plugins).toContain('@sentry/react-native');
+    expect(expo.plugins).toContainEqual(['@sentry/react-native', expect.anything()]);
+  });
+
+  it('gives the Sentry plugin options, so sentry-expo-upload-sourcemaps can read its config', () => {
+    // The upload script only reads plugin options from an array entry; a bare string made it
+    // exit with "Could not resolve Sentry configuration" when SENTRY_URL was unset (#737).
+    const sentry = expo.plugins.find(
+      (p): p is [string, { url: string }] => Array.isArray(p) && p[0] === '@sentry/react-native',
+    );
+    expect(sentry?.[1].url).toBe('https://sentry.io/');
   });
 });
