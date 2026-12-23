@@ -3,6 +3,11 @@
 # own og:/twitter: tags for link previews. Built by .github/workflows/deploy.yml from the repo root.
 FROM node:22-slim AS build
 WORKDIR /repo
+# sentry-cli (source map upload below) verifies TLS with the system CA store, which the slim
+# image lacks; Node and pnpm bring their own, so only the upload needs this.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 # Relative on purpose: Caddy serves the web app and /api from the same origin.
 ARG EXPO_PUBLIC_API_URL=/api
