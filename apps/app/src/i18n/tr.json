@@ -483,6 +483,12 @@
     "tokenLabel": "Yönetici anahtarı",
     "signIn": "Paneli aç",
     "signOut": "Panelden çıkış yap",
+    "sentryTest": {
+      "title": "Hata takibi",
+      "intro": "Sürümü ve yığın izini kontrol etmek için Sentry'ye bir test hatası gönderir.",
+      "send": "Test hatası gönder",
+      "sent": "Test hatası gönderildi. Olay kimliği: {{id}}"
+    },
     "wrongToken": "Anahtar doğru değil. Tekrar deneyin.",
     "off": "Bu sunucuda yönetim paneli kapalı. Açmak için ADMIN_TOKEN ayarlayın.",
     "loading": "Yükleniyor…",

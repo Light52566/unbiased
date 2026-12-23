@@ -18,6 +18,7 @@ import { BarChart } from '@/admin/BarChart';
 import { PlanReaders, Plans } from '@/admin/Plans';
 import { Button, Card, Chip } from '@/admin/ui';
 import { PageScrollView } from '@/components/PageScroll';
+import { monitoringEnabled, sendTestError } from '@/monitoring';
 import { layout } from '@/theme/layout';
 import { switchColors } from '@/theme/switchColors';
 import { useTheme } from '@/theme/useTheme';
@@ -154,6 +155,7 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
       <Plans token={token} />
       <PlanReaders token={token} />
       <Sources token={token} />
+      {monitoringEnabled() ? <SentryTest /> : null}
       <Pressable accessibilityRole="button" onPress={() => onSignOut()}>
         <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('admin.signOut')}</Text>
       </Pressable>
@@ -523,6 +525,31 @@ function ModelCosts({ stats, period }: { stats: AdminStats; period: StatsPeriod 
       <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
         {t('admin.modelCosts.note')}
       </Text>
+    </Card>
+  );
+}
+
+/** Sends a test error to Sentry, to check its release and source-mapped stack trace. */
+function SentryTest() {
+  const { t } = useTranslation();
+  const { colors, fontSize } = useTheme();
+  const [eventId, setEventId] = useState<string>();
+  return (
+    <Card title={t('admin.sentryTest.title')}>
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+        {t('admin.sentryTest.intro')}
+      </Text>
+      <View style={{ flexDirection: 'row' }}>
+        <Button label={t('admin.sentryTest.send')} onPress={() => setEventId(sendTestError())} />
+      </View>
+      {eventId ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={{ color: colors.text, fontSize: fontSize.sm }}
+        >
+          {t('admin.sentryTest.sent', { id: eventId })}
+        </Text>
+      ) : null}
     </Card>
   );
 }
