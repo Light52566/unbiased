@@ -73,7 +73,17 @@ jobs:
           file: ${{ matrix.dockerfile }}
           push: true
           # Reported by /health and tagged on every error-tracking event (release, commit).
-          build-args: APP_VERSION=${{ github.sha }}
+          # The SENTRY_* and EXPO_PUBLIC_SENTRY_* args are only read by the web image
+          # (infra/prod/web.Dockerfile); empty values leave error tracking off.
+          build-args: |
+            APP_VERSION=${{ github.sha }}
+            EXPO_PUBLIC_SENTRY_DSN=${{ vars.EXPO_PUBLIC_SENTRY_DSN }}
+            EXPO_PUBLIC_SENTRY_ENVIRONMENT=${{ vars.SENTRY_ENVIRONMENT }}
+            SENTRY_ORG=${{ vars.SENTRY_ORG }}
+            SENTRY_PROJECT=${{ vars.SENTRY_PROJECT }}
+          # Build secret, never a build arg, so the token stays out of the image layers.
+          secrets: |
+            sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
           tags: |
             ghcr.io/${{ steps.owner.outputs.lc }}/unbiased-${{ matrix.name }}:${{ github.sha }}
             ghcr.io/${{ steps.owner.outputs.lc }}/unbiased-${{ matrix.name }}:main
@@ -181,6 +191,12 @@ jobs:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       PUBLIC_URL: ${{ vars.PUBLIC_URL }}
       EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_URL }}/api
+      # Error tracking in the OTA bundle (apps/app/src/monitoring.ts); empty DSN = off.
+      EXPO_PUBLIC_SENTRY_DSN: ${{ vars.EXPO_PUBLIC_SENTRY_DSN }}
+      EXPO_PUBLIC_SENTRY_ENVIRONMENT: ${{ vars.SENTRY_ENVIRONMENT }}
+      SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - id: gate
@@ -214,3 +230,8 @@ jobs:
         if: steps.gate.outputs.ready == 'true'
         working-directory: apps/app
         run: eas update --channel production --auto --non-interactive
+      # Readable stack traces for this update: upload the bundle's source maps from dist/.
+      - name: Upload source maps to Sentry
+        if: steps.gate.outputs.ready == 'true' && env.SENTRY_AUTH_TOKEN != ''
+        working-directory: apps/app
+        run: npx sentry-expo-upload-sourcemaps dist
