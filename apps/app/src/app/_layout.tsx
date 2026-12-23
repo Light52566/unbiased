@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { makeQueryClient } from '@/api/queryClient';
 import { useHomeBackOptions } from '@/components/HomeBack';
 import { scrollToTopHeader } from '@/components/scrollToTopHeader';
+import { useStatusBarTap } from '@/components/useStatusBarTap';
 import { WebFooter } from '@/components/WebFooter';
 import { useDeviceLocale } from '@/i18n';
 import { useListSyncOnSignIn } from '@/lists/useLists';
@@ -23,6 +24,7 @@ export default function RootLayout() {
   const { t } = useTranslation();
   useDeviceLocale();
   useListSyncOnSignIn();
+  useStatusBarTap();
   // Any screen can be the first one (a shared story link), so every header needs
   // a way out when there is no history. Event pages override this to lead to Events.
   const backOptions = useHomeBackOptions('feed');
