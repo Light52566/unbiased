@@ -130,6 +130,12 @@ const app = createApp({
     windowMs: envInt(process.env.MAGIC_LINK_RATE_WINDOW_SECONDS, 900) * 1000,
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
   },
+  appSentryDsn: process.env.APP_SENTRY_DSN?.trim() || undefined,
+  monitoringRateLimit: {
+    limit: envInt(process.env.MONITORING_RATE_LIMIT, 30),
+    windowMs: envInt(process.env.MONITORING_RATE_WINDOW_SECONDS, 60) * 1000,
+    clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
+  },
   lists: listStore,
   plans: sql ? createPgPlanStore(sql) : undefined,
   settings: sql ? createPgSettingsStore(sql) : undefined,

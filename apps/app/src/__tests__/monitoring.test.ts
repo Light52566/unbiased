@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/react-native';
 
-import { initMonitoring, monitoringEnabled, scrubEvent } from '@/monitoring';
+import { initMonitoring, monitoringEnabled, monitoringTunnel, scrubEvent } from '@/monitoring';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { buildCommit } = require('../../app.config.js') as {
@@ -70,6 +70,39 @@ describe('initMonitoring', () => {
     expect(text).not.toContain('reader@example.org');
     expect(text).not.toContain('Hükümet');
     expect(text).not.toContain('secret');
+  });
+});
+
+describe('tunnel', () => {
+  // The options Sentry.init received, as the live client holds them.
+  it('passes the tunnel to Sentry.init when an API base is set', () => {
+    initMonitoring({
+      dsn: 'https://public@o0.ingest.sentry.io/0',
+      tunnel: 'https://example.org/api/monitoring',
+      overrides: { transport: captureTransport, enableNative: false },
+    });
+    expect(Sentry.getClient()?.getOptions().tunnel).toBe('https://example.org/api/monitoring');
+  });
+
+  it('leaves the tunnel out without an API base', () => {
+    initMonitoring({
+      dsn: 'https://public@o0.ingest.sentry.io/0',
+      overrides: { transport: captureTransport, enableNative: false },
+    });
+    expect(Sentry.getClient()?.getOptions().tunnel).toBeUndefined();
+  });
+
+  it('points at <API base>/monitoring when the API base is known', () => {
+    expect(monitoringTunnel('https://example.org/api/', 'ios')).toBe(
+      'https://example.org/api/monitoring',
+    );
+    expect(monitoringTunnel('http://localhost:3000', 'web')).toBe(
+      'http://localhost:3000/monitoring',
+    );
+    // Web without an API URL: same origin, behind Caddy's /api.
+    expect(monitoringTunnel(undefined, 'web')).toBe('/api/monitoring');
+    expect(monitoringTunnel('', 'android')).toBeUndefined();
+    expect(monitoringTunnel(undefined, 'ios')).toBeUndefined();
   });
 });
 
