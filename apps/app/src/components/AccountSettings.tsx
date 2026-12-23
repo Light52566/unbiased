@@ -1,5 +1,5 @@
-import { Link } from 'expo-router';
-import { useState } from 'react';
+import { Link, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
@@ -13,7 +13,7 @@ type Notice = 'signOutError' | 'exported' | 'exportError' | 'deleteError' | 'del
 
 /**
  * Settings section: who is signed in, sign out, download my data and delete my account
- * (with a confirmation step), or a way to sign in. Links to the privacy policy either way.
+ * (with a confirmation step), or a way to sign in. Links to the legal pages either way.
  */
 export function AccountSettings() {
   const { t } = useTranslation();
@@ -22,6 +22,8 @@ export function AccountSettings() {
   const [busy, setBusy] = useState<Busy>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Settings is a tab and stays open in the background: don't leave the delete question up.
+  useFocusEffect(useCallback(() => () => setConfirmingDelete(false), []));
   const user = session.data?.user;
 
   const run = async (kind: Exclude<Busy, null>, action: () => Promise<Notice>) => {
@@ -158,6 +160,13 @@ export function AccountSettings() {
         style={{ color: colors.primary, fontSize: fontSize.sm, marginTop: spacing.md }}
       >
         {t('privacy.link')}
+      </Link>
+      <Link
+        href="/kvkk"
+        accessibilityRole="link"
+        style={{ color: colors.primary, fontSize: fontSize.sm, marginTop: spacing.md }}
+      >
+        {t('privacy.kvkkLink')}
       </Link>
     </View>
   );

@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Link, Tabs } from 'expo-router';
+import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, type ColorValue } from 'react-native';
+import type { ColorValue } from 'react-native';
 
 import { scrollToTopHeader } from '@/components/scrollToTopHeader';
+import { TabHeader, TopBarProvider } from '@/components/TopBar';
 import { useTheme } from '@/theme/useTheme';
 
 type IconProps = ComponentProps<typeof Ionicons>;
@@ -38,55 +39,63 @@ function tabIcon(active: IconName, inactive: IconName, testID: string) {
 }
 
 export default function TabsLayout() {
-  const { colors, spacing, fontSize } = useTheme();
+  const { colors } = useTheme();
   const { t } = useTranslation();
 
   return (
-    <Tabs
-      screenOptions={{
-        ...scrollToTopHeader,
-        tabBarActiveTintColor: colors.tabActive,
-        tabBarInactiveTintColor: colors.tabInactive,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
-        headerStyle: { backgroundColor: colors.surface },
-        headerTintColor: colors.text,
-        headerRight: () => (
-          <Link href="/settings" accessibilityRole="button" style={{ marginRight: spacing.md }}>
-            <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
-              {t('settings.title')}
-            </Text>
-          </Link>
-        ),
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: t('tabs.feed'),
-          tabBarIcon: tabIcon('newspaper', 'newspaper-outline', 'tab-icon-feed'),
-        }}
-      />
-      <Tabs.Screen
-        name="events"
-        options={{
-          title: t('tabs.events'),
-          tabBarIcon: tabIcon('layers', 'layers-outline', 'tab-icon-events'),
-        }}
-      />
-      <Tabs.Screen
-        name="score"
-        options={{
-          title: t('tabs.score'),
-          tabBarIcon: tabIcon('speedometer', 'speedometer-outline', 'tab-icon-score'),
-        }}
-      />
-      <Tabs.Screen
-        name="saved"
-        options={{
-          title: t('tabs.saved'),
-          tabBarIcon: tabIcon('bookmark', 'bookmark-outline', 'tab-icon-saved'),
-        }}
-      />
-    </Tabs>
+    <TopBarProvider>
+      {(topBar) => (
+        <Tabs
+          screenListeners={{ focus: topBar.onTabFocus }}
+          screenOptions={{
+            ...scrollToTopHeader,
+            tabBarActiveTintColor: colors.tabActive,
+            tabBarInactiveTintColor: colors.tabInactive,
+            tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
+            headerStyle: { backgroundColor: colors.surface },
+            headerTintColor: colors.text,
+            // The bar floats over the screen; each screen leaves room for it with `useTopBar`.
+            headerTransparent: true,
+            header: (props) => <TabHeader {...props} />,
+          }}
+        >
+          <Tabs.Screen
+            name="index"
+            options={{
+              title: t('tabs.feed'),
+              tabBarIcon: tabIcon('newspaper', 'newspaper-outline', 'tab-icon-feed'),
+            }}
+          />
+          <Tabs.Screen
+            name="events"
+            options={{
+              title: t('tabs.events'),
+              tabBarIcon: tabIcon('layers', 'layers-outline', 'tab-icon-events'),
+            }}
+          />
+          <Tabs.Screen
+            name="score"
+            options={{
+              title: t('tabs.score'),
+              tabBarIcon: tabIcon('speedometer', 'speedometer-outline', 'tab-icon-score'),
+            }}
+          />
+          <Tabs.Screen
+            name="saved"
+            options={{
+              title: t('tabs.saved'),
+              tabBarIcon: tabIcon('bookmark', 'bookmark-outline', 'tab-icon-saved'),
+            }}
+          />
+          <Tabs.Screen
+            name="settings"
+            options={{
+              title: t('settings.title'),
+              tabBarIcon: tabIcon('settings', 'settings-outline', 'tab-icon-settings'),
+            }}
+          />
+        </Tabs>
+      )}
+    </TopBarProvider>
   );
 }

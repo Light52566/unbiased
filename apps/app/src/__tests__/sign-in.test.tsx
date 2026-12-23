@@ -1,14 +1,14 @@
-import { fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 
-import { Link } from 'expo-router';
 import { Text } from 'react-native';
 
 import { DEMO_AXES } from '@/api/demo';
 import type { AuthMethods } from '@unbiased/shared';
 
+import TabsLayout from '@/app/(tabs)/_layout';
 import RootLayout from '@/app/_layout';
 import AuthCallbackScreen from '@/app/auth-callback';
-import SettingsScreen from '@/app/settings';
+import SettingsScreen from '@/app/(tabs)/settings';
 import SignInScreen from '@/app/sign-in';
 import { resolveAuthBaseUrl } from '@/auth/urls';
 import { resources } from '@/i18n';
@@ -21,19 +21,15 @@ jest.mock('expo-localization', () => ({
 
 const routes = {
   _layout: RootLayout,
-  settings: SettingsScreen,
+  '(tabs)/_layout': TabsLayout,
+  '(tabs)/settings': SettingsScreen,
   'sign-in': SignInScreen,
   'auth-callback': AuthCallbackScreen,
 };
 /** The real screens plus a stand-in feed, to follow the way out of a screen opened by a link. */
 const routesWithFeed = {
   ...routes,
-  index: () => (
-    <>
-      <Text>feed</Text>
-      <Link href="/settings">open settings</Link>
-    </>
-  ),
+  '(tabs)/index': () => <Text>feed</Text>,
 };
 const tr = resources.tr.auth;
 const EMAIL = 'okur@example.org';
@@ -157,11 +153,11 @@ describe('auth callback', () => {
     expect(await screen.findByText(tr.account)).toBeOnTheScreen();
   });
 
-  it('leaves a way to the feed from settings, which has no history behind it', async () => {
+  it('opens settings with the tab bar, so the feed is one tap away', async () => {
     mockApi(EMAIL_ONLY);
     await renderRouter(routesWithFeed, { initialUrl: '/auth-callback?cookie=a%3Db' });
     expect(await screen.findByText(tr.account)).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('header-home-back'));
+    await fireEvent.press(screen.getByLabelText(new RegExp(`^${resources.tr.tabs.feed}, `)));
     expect(await screen.findByText('feed')).toBeOnTheScreen();
     expect(screen).toHavePathname('/');
   });
@@ -174,12 +170,16 @@ describe('auth callback', () => {
     expect(await screen.findByText('feed')).toBeOnTheScreen();
   });
 
-  it('keeps the normal back button when settings is opened from the feed', async () => {
+  it('goes back to the open tabs after signing in, not to a second set', async () => {
     mockApi(EMAIL_ONLY);
-    await renderRouter(routesWithFeed, { initialUrl: '/' });
-    await fireEvent.press(await screen.findByText('open settings'));
-    expect(await screen.findByText(tr.account)).toBeOnTheScreen();
-    expect(screen.queryByTestId('header-home-back')).toBeNull();
+    await renderRouter(routesWithFeed, { initialUrl: '/settings' });
+    await fireEvent.press(await screen.findByText(tr.signIn));
+    await screen.findByText(tr.sendLink);
+    await act(async () => fakeAuth.signIn(EMAIL));
+    await fireEvent.press(await screen.findByText(tr.continue));
+    expect(await screen.findByText(signedInAs)).toBeOnTheScreen();
+    expect(screen).toHavePathname('/settings');
+    expect(screen.getAllByTestId('top-bar', { includeHiddenElements: true })).toHaveLength(1);
   });
 
   it('explains a bad or expired link and leads back to sign-in', async () => {

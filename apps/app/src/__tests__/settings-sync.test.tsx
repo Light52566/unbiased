@@ -3,7 +3,7 @@ import { act, renderRouter, waitFor } from 'expo-router/testing-library';
 
 import { DEMO_AXES } from '@/api/demo';
 import RootLayout from '@/app/_layout';
-import SettingsScreen from '@/app/settings';
+import SettingsScreen from '@/app/(tabs)/settings';
 import { writeStoredAxes } from '@/axes/storage';
 import {
   getAxisPrefs,

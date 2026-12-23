@@ -55,7 +55,7 @@ UI text lives in `src/i18n/<code>.json`, one file per language, read with
 
 - On start the app uses the first device language (from `expo-localization`) that has a
   resource file, and falls back to English.
-- Readers can change the language in **Settings** (the link in the tab header).
+- Readers can change the language in **Settings** (the last tab).
 - ESLint (`unbiased/no-raw-jsx-text`) fails on text written directly in JSX, such as
   `<Text>Hello</Text>` or `<Text>{'Hello'}</Text>`. Text with no letters (numbers, `·`) is allowed.
 

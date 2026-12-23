@@ -10,7 +10,7 @@ import FeedScreen from '@/app/(tabs)/index';
 import SavedScreen from '@/app/(tabs)/saved';
 import ScoreScreen from '@/app/(tabs)/score';
 import RootLayout from '@/app/_layout';
-import SettingsScreen from '@/app/settings';
+import SettingsScreen from '@/app/(tabs)/settings';
 import { getLocales } from 'expo-localization';
 
 import { detectLocale, i18n, resources, setLocale, supportedLocales } from '@/i18n';
@@ -30,7 +30,7 @@ const routes = {
   '(tabs)/events': EventsScreen,
   '(tabs)/score': ScoreScreen,
   '(tabs)/saved': SavedScreen,
-  settings: SettingsScreen,
+  '(tabs)/settings': SettingsScreen,
 };
 
 // The tests only need these fields of expo-localization's Locale.
@@ -66,14 +66,13 @@ describe('device locale tr', () => {
     await renderRouter(routes, { initialUrl: '/settings' });
 
     expect(await screen.findByText(tr.settings.language)).toBeTruthy();
-    // The native stack header receives the title as a prop, not a Text child.
-    expect(JSON.stringify(screen.toJSON())).toContain(`"title":"${tr.settings.title}"`);
+    expect(screen.getByRole('heading', { name: tr.settings.title })).toBeTruthy();
   });
 
-  it('opens settings from the tab header', async () => {
+  it('opens settings from the tab bar', async () => {
     const view = await renderRouter(routes, { initialUrl: '/' });
 
-    await fireEvent.press(await screen.findByText(tr.settings.title));
+    await fireEvent.press(await screen.findByLabelText(new RegExp(`^${tr.settings.title}, `)));
 
     expect(await screen.findByText(tr.settings.language)).toBeTruthy();
     expect(view).toHavePathname('/settings');

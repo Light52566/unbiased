@@ -18,6 +18,7 @@ import { RefreshControl } from '@/components/RefreshControl';
 import { useRegionName } from '@/components/RegionPicker';
 import { SaveButton } from '@/components/SaveButton';
 import { SaveFeed } from '@/components/SaveFeed';
+import { useTopBar } from '@/components/TopBar';
 import { refreshSettings } from '@/settings/sync';
 import { toSavedArticle } from '@/lists/model';
 import { feedFilterFor, pickerSources, setRegion } from '@/sources/prefs';
@@ -31,6 +32,7 @@ export default function FeedScreen() {
   useDocumentTitle(t('tabs.feed'));
   const theme = useTheme();
   const { colors, spacing, fontSize } = theme;
+  const topBar = useTopBar();
   const regionName = useRegionName();
   const { loaded, ready, prefs, defaults, known, region, chosen, sources, defaultsFailed } =
     useDefaultSources();
@@ -125,7 +127,7 @@ export default function FeedScreen() {
   ) : null;
   // Loading, error and no-sources screens keep the first-run card on top, so the region can be settled there too.
   const withFirstRun = (body: ReactNode) => (
-    <View style={[styles.fill, { backgroundColor: colors.background }]}>
+    <View style={[styles.fill, { backgroundColor: colors.background, paddingTop: topBar.height }]}>
       <View style={{ padding: spacing.md, gap: spacing.md }}>
         {filterBar}
         {firstRunCard}
@@ -206,11 +208,12 @@ export default function FeedScreen() {
 
   return (
     <FlatList
+      {...topBar.scrollProps}
       testID="feed-list"
-      style={{ backgroundColor: colors.background }}
+      style={[{ backgroundColor: colors.background }, topBar.scrollStyle]}
       contentContainerStyle={[
         layout.page,
-        { padding: spacing.md, gap: spacing.md },
+        { padding: spacing.md, paddingTop: topBar.height + spacing.md, gap: spacing.md },
         articles.length === 0 && styles.fill,
       ]}
       data={articles}
@@ -224,7 +227,13 @@ export default function FeedScreen() {
       onEndReachedThreshold={0.5}
       refreshing={refreshing}
       onRefresh={onRefresh}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          progressViewOffset={topBar.height}
+        />
+      }
       ListHeaderComponent={
         <View style={{ gap: spacing.md }}>
           {filterBar}

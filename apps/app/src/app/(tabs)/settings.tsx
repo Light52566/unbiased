@@ -7,6 +7,7 @@ import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AccountSettings } from '@/components/AccountSettings';
 import { AxisSettings } from '@/components/AxisSettings';
 import { RegionPicker } from '@/components/RegionPicker';
+import { useTopBar } from '@/components/TopBar';
 import { UsageCountSetting } from '@/components/UsageCountSetting';
 import { resources, setLocale, supportedLocales, type Locale } from '@/i18n';
 import { layout } from '@/theme/layout';
@@ -16,15 +17,18 @@ export default function SettingsScreen() {
   const { t, i18n } = useTranslation();
   useDocumentTitle(t('settings.title'));
   const { colors, spacing, fontSize, radius } = useTheme();
+  const topBar = useTopBar();
   const current = i18n.resolvedLanguage as Locale;
 
   return (
-    // On iOS the native header floats over the screen; automatic insets keep the
-    // content below it instead of hiding the first rows behind it.
     <ScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={[layout.page, { padding: spacing.lg }]}
+      {...topBar.scrollProps}
+      testID="settings-scroll"
+      style={[styles.container, { backgroundColor: colors.background }, topBar.scrollStyle]}
+      contentContainerStyle={[
+        layout.page,
+        { padding: spacing.lg, paddingTop: topBar.height + spacing.lg },
+      ]}
     >
       <Text
         accessibilityRole="header"

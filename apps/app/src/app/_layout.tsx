@@ -23,7 +23,7 @@ export default function RootLayout() {
   const { t } = useTranslation();
   useDeviceLocale();
   useListSyncOnSignIn();
-  // Any screen can be the first one (the sign-in link opens settings), so every header needs
+  // Any screen can be the first one (a shared story link), so every header needs
   // a way out when there is no history. Event pages override this to lead to Events.
   const backOptions = useHomeBackOptions('feed');
   const base = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
@@ -45,19 +45,11 @@ export default function RootLayout() {
       <ThemeProvider value={navTheme}>
         <Stack screenOptions={{ headerShown: false, ...scrollToTopHeader, ...backOptions }}>
           <Stack.Screen
-            name="settings"
-            options={{
-              headerShown: true,
-              title: t('settings.title'),
-              // Without this iOS labels the back button with the route group, "(tabs)".
-              headerBackButtonDisplayMode: 'minimal',
-            }}
-          />
-          <Stack.Screen
             name="sources"
             options={{
               headerShown: true,
               title: t('sources.title'),
+              // Without this iOS labels the back button with the route group, "(tabs)".
               headerBackButtonDisplayMode: 'minimal',
             }}
           />

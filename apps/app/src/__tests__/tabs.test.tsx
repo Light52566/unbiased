@@ -5,6 +5,7 @@ import EventsScreen from '@/app/(tabs)/events';
 import FeedScreen from '@/app/(tabs)/index';
 import SavedScreen from '@/app/(tabs)/saved';
 import ScoreScreen from '@/app/(tabs)/score';
+import SettingsScreen from '@/app/(tabs)/settings';
 import RootLayout from '@/app/_layout';
 import { resources } from '@/i18n';
 import { mockFeedPages } from '@/test-utils/mockFeed';
@@ -20,17 +21,18 @@ const routes = {
   '(tabs)/events': EventsScreen,
   '(tabs)/score': ScoreScreen,
   '(tabs)/saved': SavedScreen,
+  '(tabs)/settings': SettingsScreen,
 };
 
 describe('app shell', () => {
   beforeEach(() => mockFeedPages({ items: [], nextCursor: null }));
 
-  it('opens on the Feed tab and shows all four tabs', async () => {
+  it('opens on the Feed tab and shows all five tabs', async () => {
     const view = await renderRouter(routes, { initialUrl: '/' });
 
     expect(view).toHavePathname('/');
     expect(await screen.findByText(resources.en.feed.empty)).toBeTruthy();
-    for (const label of ['Feed', 'Events', 'Score', 'Saved']) {
+    for (const label of ['Feed', 'Events', 'Score', 'Saved', 'Settings']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
   });
@@ -40,7 +42,7 @@ describe('app shell', () => {
     await screen.findByText(resources.en.feed.empty);
 
     // The tab bar renders each icon twice (focused and unfocused) and cross-fades them.
-    const iconsByTab = ['feed', 'events', 'score', 'saved'].map((tab) =>
+    const iconsByTab = ['feed', 'events', 'score', 'saved', 'settings'].map((tab) =>
       screen.getAllByTestId(`tab-icon-${tab}`, { includeHiddenElements: true }),
     );
     // Each icon is a Text holding one font glyph; distinct glyphs mean distinct icons.
@@ -53,7 +55,7 @@ describe('app shell', () => {
     }
 
     expect(screen.queryByText(/⏷/, { includeHiddenElements: true })).toBeNull();
-    for (const label of ['Feed', 'Events', 'Score', 'Saved']) {
+    for (const label of ['Feed', 'Events', 'Score', 'Saved', 'Settings']) {
       const tab = screen.getByLabelText(new RegExp(`^${label}, tab`));
       expect(tab.props.accessibilityLabel).not.toContain('⏷');
     }

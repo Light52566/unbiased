@@ -18,6 +18,7 @@ import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { usageQueryKey, usePlanUsage } from '@/account/usePlanUsage';
 import { readerApi } from '@/api/reader';
 import { useAxes } from '@/axes/useAxisPrefs';
+import { useTopBar } from '@/components/TopBar';
 import { highlightSegments } from '@/score/highlight';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
@@ -42,6 +43,7 @@ export default function ScoreScreen() {
     return t('score.error');
   };
   const { colors, spacing, fontSize, radius } = useTheme();
+  const topBar = useTopBar();
   const [text, setText] = useState('');
   const queryClient = useQueryClient();
   const { needsAccount, usage } = usePlanUsage();
@@ -71,8 +73,12 @@ export default function ScoreScreen() {
 
   return (
     <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.md }]}
+      {...topBar.scrollProps}
+      style={[{ backgroundColor: colors.background }, topBar.scrollStyle]}
+      contentContainerStyle={[
+        layout.page,
+        { padding: spacing.lg, paddingTop: topBar.height + spacing.lg, gap: spacing.md },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       <Text accessibilityRole="header" style={{ color: colors.text, fontSize: fontSize.xl }}>

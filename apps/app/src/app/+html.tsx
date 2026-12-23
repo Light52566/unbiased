@@ -1,6 +1,7 @@
 import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
+import { WEB_FOOTER_ID } from '@/components/WebFooter';
 import { themes } from '@/theme/tokens';
 
 // The page behind the app. Mobile browsers paint their bars and the notch and home-indicator
@@ -13,6 +14,10 @@ const dark = themes.dark.colors.surface;
 const pageBackgroundCss =
   `html,body{background-color:${light}}` +
   `@media (prefers-color-scheme:dark){html,body{background-color:${dark}}}`;
+
+// A media query, not the window size in React: the server does not know the size, so the
+// footer would show for a moment on every phone.
+const footerCss = `@media (max-width:767px){#${WEB_FOOTER_ID}{display:none}}`;
 
 /** The HTML document around every page of the web build. Runs on the server only. */
 export default function Root({ children }: PropsWithChildren) {
@@ -28,6 +33,7 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="theme-color" media="(prefers-color-scheme: dark)" content={dark} />
         <ScrollViewStyleReset />
         <style id="page-background" dangerouslySetInnerHTML={{ __html: pageBackgroundCss }} />
+        <style id="footer-width" dangerouslySetInnerHTML={{ __html: footerCss }} />
         {headNodes}
       </head>
       <body {...bodyAttributes}>
