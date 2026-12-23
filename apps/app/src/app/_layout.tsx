@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { makeQueryClient } from '@/api/queryClient';
 import { useHomeBackOptions } from '@/components/HomeBack';
+import { scrollToTopHeader } from '@/components/scrollToTopHeader';
 import { WebFooter } from '@/components/WebFooter';
 import { useDeviceLocale } from '@/i18n';
 import { useListSyncOnSignIn } from '@/lists/useLists';
@@ -42,7 +43,7 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <SettingsSync />
       <ThemeProvider value={navTheme}>
-        <Stack screenOptions={{ headerShown: false, ...backOptions }}>
+        <Stack screenOptions={{ headerShown: false, ...scrollToTopHeader, ...backOptions }}>
           <Stack.Screen
             name="settings"
             options={{
