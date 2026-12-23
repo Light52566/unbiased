@@ -13,8 +13,8 @@ import { themes } from '@/theme/tokens';
 const light = themes.light.colors.surface;
 const dark = themes.dark.colors.surface;
 const pageBackgroundCss =
-  `html,body{background-color:${light}}` +
-  `@media (prefers-color-scheme:dark){html,body{background-color:${dark}}}`;
+  `html{--surface:${light}}@media (prefers-color-scheme:dark){html{--surface:${dark}}}` +
+  'html,body{background-color:var(--surface)}';
 
 // A media query, not the window size in React: the server does not know the size, so the
 // footer would show for a moment on every phone.
