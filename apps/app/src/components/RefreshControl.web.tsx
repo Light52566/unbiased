@@ -1,6 +1,13 @@
 import { type ComponentRef, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, type RefreshControlProps, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  type RefreshControlProps,
+  StyleSheet,
+  View,
+  type ViewProps,
+  type ViewStyle,
+} from 'react-native';
 
 import { useTheme } from '@/theme/useTheme';
 
@@ -10,10 +17,12 @@ const MAX_PULL = 96;
 /** The spinner moves slower than the finger, so a small slip does not refresh. */
 const RESISTANCE = 0.5;
 const SPINNER_SIZE = 40;
+/** Turns off the browser's own pull-to-refresh, which reloads the page (`pageScrollCss.ts`). */
+const pullMarker = { dataSet: { pullToRefresh: '' } } as ViewProps;
 
 /**
  * Pull-to-refresh for touch browsers. react-native-web's own RefreshControl draws nothing and
- * never calls `onRefresh`. Its ScrollView passes itself in as `children`.
+ * never calls `onRefresh`. The page's scroll view passes itself in as `children`.
  */
 export function RefreshControl({
   refreshing,
@@ -32,10 +41,6 @@ export function RefreshControl({
 
   useEffect(() => {
     const node = wrapper.current as unknown as HTMLElement;
-    const scroller = node.firstElementChild as HTMLElement;
-    // Stops the browser's own pull-to-refresh, which would reload the whole page.
-    scroller.style.overscrollBehaviorY = 'contain';
-
     let start: { x: number; y: number } | null = null;
     let pulling = false;
     let distance = 0;
@@ -49,7 +54,7 @@ export function RefreshControl({
     const onStart = (event: TouchEvent) => {
       reset();
       const touch = event.touches[0];
-      if (touch && event.touches.length === 1 && scroller.scrollTop <= 0 && canPull()) {
+      if (touch && event.touches.length === 1 && window.scrollY <= 0 && canPull()) {
         start = { x: touch.clientX, y: touch.clientY };
       }
     };
@@ -93,7 +98,7 @@ export function RefreshControl({
 
   const offset = refreshing ? PULL_THRESHOLD : pull;
   return (
-    <View ref={wrapper} style={[style, styles.wrapper]}>
+    <View ref={wrapper} style={[style, styles.wrapper]} {...pullMarker}>
       {children}
       {offset > 0 ? (
         <View
@@ -122,10 +127,13 @@ export function RefreshControl({
 }
 
 const styles = StyleSheet.create({
-  wrapper: { flex: 1, minHeight: 0, overflow: 'hidden' },
+  wrapper: { flex: 1 },
   spinner: {
-    position: 'absolute',
-    alignSelf: 'center',
+    // Stays in view when the reader scrolls on while the stories load.
+    ...({ position: 'fixed' } as unknown as ViewStyle),
+    left: 0,
+    right: 0,
+    marginHorizontal: 'auto',
     width: SPINNER_SIZE,
     height: SPINNER_SIZE,
     borderRadius: SPINNER_SIZE / 2,

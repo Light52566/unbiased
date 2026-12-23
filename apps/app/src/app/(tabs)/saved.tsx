@@ -2,11 +2,12 @@ import type { SavedFeed } from '@unbiased/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AxisBalanceEditor } from '@/components/AxisBalanceEditor';
 import { FeedNameForm } from '@/components/FeedNameForm';
+import { PageFlatList } from '@/components/PageScroll';
 import { SavedLists } from '@/components/SavedLists';
 import { useTopBar } from '@/components/TopBar';
 import {
@@ -130,10 +131,10 @@ export default function SavedScreen() {
   }
 
   return (
-    <FlatList
+    <PageFlatList
       {...topBar.scrollProps}
       testID="saved-feeds"
-      style={[{ backgroundColor: colors.background }, topBar.scrollStyle]}
+      style={{ backgroundColor: colors.background }}
       contentContainerStyle={[
         layout.page,
         { padding: spacing.md, paddingTop: topBar.height + spacing.md, gap: spacing.md },

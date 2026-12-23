@@ -4,20 +4,13 @@ import { BiasMeter } from '@unbiased/ui';
 import { Link } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { usageQueryKey, usePlanUsage } from '@/account/usePlanUsage';
 import { readerApi } from '@/api/reader';
 import { useAxes } from '@/axes/useAxisPrefs';
+import { PageScrollView } from '@/components/PageScroll';
 import { useTopBar } from '@/components/TopBar';
 import { highlightSegments } from '@/score/highlight';
 import { layout } from '@/theme/layout';
@@ -72,9 +65,9 @@ export default function ScoreScreen() {
   const spans = score.data?.scores.flatMap((s) => s.evidence) ?? [];
 
   return (
-    <ScrollView
+    <PageScrollView
       {...topBar.scrollProps}
-      style={[{ backgroundColor: colors.background }, topBar.scrollStyle]}
+      style={{ backgroundColor: colors.background }}
       contentContainerStyle={[
         layout.page,
         { padding: spacing.lg, paddingTop: topBar.height + spacing.lg, gap: spacing.md },
@@ -210,7 +203,7 @@ export default function ScoreScreen() {
           </Text>
         </View>
       ) : null}
-    </ScrollView>
+    </PageScrollView>
   );
 }
 

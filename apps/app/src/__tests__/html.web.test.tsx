@@ -31,6 +31,14 @@ describe('HTML document', () => {
     expect(css).toBe(`@media (max-width:767px){#${WEB_FOOTER_ID}{display:none}}`);
   });
 
+  it('lets the page itself scroll, so Safari can collapse its URL bar', () => {
+    const css = [...page.querySelectorAll('style')].map((style) => style.textContent).join('');
+    // Expo's default document has both of these; they pin the page to the window.
+    expect(css).not.toMatch(/(^|})body{[^}]*overflow:hidden/);
+    expect(css).not.toMatch(/[{;]height:100%/);
+    expect(css).toContain('#root{display:flex;flex-direction:column;min-height:100vh');
+  });
+
   it('renders the app in the body', () => {
     expect(page.body.textContent).toBe('content');
   });

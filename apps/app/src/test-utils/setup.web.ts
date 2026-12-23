@@ -13,3 +13,11 @@ globalThis.ResizeObserver ??= class {
   unobserve() {}
   disconnect() {}
 } as unknown as typeof ResizeObserver;
+
+// jsdom does not scroll. Moves the page's position and tells the listeners, as a browser would.
+window.scrollTo = ((...args: [ScrollToOptions] | [number, number]) => {
+  const top = typeof args[0] === 'number' ? args[1] : args[0].top;
+  Object.defineProperty(window, 'scrollY', { value: top ?? 0, configurable: true });
+  window.dispatchEvent(new Event('scroll'));
+}) as typeof window.scrollTo;
+beforeEach(() => window.scrollTo(0, 0));

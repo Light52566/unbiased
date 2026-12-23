@@ -1,6 +1,7 @@
-import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
+import { useServerDocumentContext } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
+import { pageScrollCss } from '@/components/pageScrollCss';
 import { WEB_FOOTER_ID } from '@/components/WebFooter';
 import { themes } from '@/theme/tokens';
 
@@ -31,7 +32,7 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
         <meta name="theme-color" media="(prefers-color-scheme: light)" content={light} />
         <meta name="theme-color" media="(prefers-color-scheme: dark)" content={dark} />
-        <ScrollViewStyleReset />
+        <style id="page-scroll" dangerouslySetInnerHTML={{ __html: pageScrollCss }} />
         <style id="page-background" dangerouslySetInnerHTML={{ __html: pageBackgroundCss }} />
         <style id="footer-width" dangerouslySetInnerHTML={{ __html: footerCss }} />
         {headNodes}

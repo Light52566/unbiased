@@ -17,6 +17,7 @@ import { AdminError, adminApi, readAdminToken, writeAdminToken } from '@/admin/a
 import { BarChart } from '@/admin/BarChart';
 import { PlanReaders, Plans } from '@/admin/Plans';
 import { Button, Card, Chip } from '@/admin/ui';
+import { PageScrollView } from '@/components/PageScroll';
 import { layout } from '@/theme/layout';
 import { switchColors } from '@/theme/switchColors';
 import { useTheme } from '@/theme/useTheme';
@@ -112,7 +113,7 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
   }, [status, onSignOut, queryClient, t]);
 
   return (
-    <ScrollView
+    <PageScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.lg }]}
@@ -156,7 +157,7 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
       <Pressable accessibilityRole="button" onPress={() => onSignOut()}>
         <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('admin.signOut')}</Text>
       </Pressable>
-    </ScrollView>
+    </PageScrollView>
   );
 }
 

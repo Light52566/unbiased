@@ -4,14 +4,10 @@ import { Pressable, StyleSheet, type TextStyle } from 'react-native';
 
 type HeaderBackgroundProps = Pick<ComponentProps<typeof HeaderBackground>, 'style'>;
 
-/** Scrolls the open screen to its top. Screens behind it are inert and stay where they are. */
-export function scrollToTop() {
-  const scrolled = Array.from(document.querySelectorAll('div:not([inert], [inert] *)')).find(
-    (element) => element.scrollTop > 0,
-  );
+/** Scrolls the open screen to its top. Screens behind it keep their own place. */
+function scrollToTop() {
   const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  // Not `scrollTo`: react-native-web replaces it on its scroll views with React Native's version.
-  scrolled?.scroll({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
 }
 
 /**

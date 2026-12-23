@@ -128,8 +128,6 @@ export function useTopBar() {
       scrollEventThrottle: 16,
       scrollIndicatorInsets: { top: height },
     },
-    /** Web: keeps an item focused with the keyboard from ending up behind the bar. */
-    scrollStyle: Platform.OS === 'web' ? ({ scrollPaddingTop: height } as ViewStyle) : undefined,
   };
 }
 
@@ -150,10 +148,7 @@ export function TabHeader({ layout, options, route }: TabHeaderProps) {
   });
   return (
     <>
-      <Animated.View
-        testID="top-bar"
-        style={{ pointerEvents: 'box-none', transform: [{ translateY }] }}
-      >
+      <Animated.View testID="top-bar" style={[styles.bar, { transform: [{ translateY }] }]}>
         <Header
           {...options}
           layout={layout}
@@ -172,6 +167,10 @@ export function TabHeader({ layout, options, route }: TabHeaderProps) {
   );
 }
 
+// In a browser the page scrolls, and the bar has to stay at the top of the window.
+const webBar = { position: 'fixed', top: 0, left: 0, right: 0 } as unknown as ViewStyle;
+
 const styles = StyleSheet.create({
+  bar: { pointerEvents: 'box-none', ...(Platform.OS === 'web' ? webBar : undefined) },
   statusBar: { position: 'absolute', top: 0, left: 0, right: 0, pointerEvents: 'none' },
 });

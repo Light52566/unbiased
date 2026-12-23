@@ -2,11 +2,12 @@ import { formatPublishedAt } from '@unbiased/ui';
 import { Link, Stack, useLocalSearchParams } from 'expo-router';
 import type { GenerateMetadataFunction } from 'expo-router/server';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { authClient } from '@/auth/client';
 import { HomeBackButton, useHomeBackOptions } from '@/components/HomeBack';
+import { PageScrollView } from '@/components/PageScroll';
 import { SaveButton } from '@/components/SaveButton';
 import { StoryScores } from '@/components/StoryScores';
 import { isWebUrl, openStory } from '@/feed/openStory';
@@ -121,7 +122,7 @@ export default function StoryScreen() {
   const canOpen = isWebUrl(story.url);
 
   return (
-    <ScrollView
+    <PageScrollView
       contentInsetAdjustmentBehavior="automatic"
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[layout.page, { padding: spacing.lg, gap: spacing.md }]}
@@ -158,7 +159,7 @@ export default function StoryScreen() {
       ) : null}
       <SaveButton article={toSavedArticle(story)} allLists />
       <StoryScores scores={story.scores} />
-    </ScrollView>
+    </PageScrollView>
   );
 }
 
