@@ -25,11 +25,13 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm --filter "app^..." run --if-present build
 RUN cd apps/app && npx expo export --platform web --source-maps --output-dir /web/dist
 # Upload the source maps when a token is given, then drop them so they are not served.
+# A failed upload only costs readable stack traces, so it warns instead of failing the deploy.
 RUN --mount=type=secret,id=sentry_auth_token,required=false \
   cd apps/app \
   && if [ -s /run/secrets/sentry_auth_token ]; then \
     SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token)" \
-    npx sentry-expo-upload-sourcemaps /web/dist; \
+    npx sentry-expo-upload-sourcemaps /web/dist \
+    || echo "WARNING: Sentry source map upload failed; web stack traces will be minified"; \
   fi \
   && find /web/dist -name '*.map' -delete
 # The server bundle is self-contained; at runtime only expo-server (no dependencies) is needed.
