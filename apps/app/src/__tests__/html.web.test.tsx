@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import Root from '@/app/+html';
+import { TOP_BARS } from '@/components/pageScrollCss';
 import { WEB_FOOTER_ID } from '@/components/WebFooter';
 import { themes, type ColorScheme } from '@/theme/tokens';
 
@@ -18,12 +19,26 @@ describe('HTML document', () => {
     },
   );
 
-  it('paints the page behind the app, dark when the browser prefers dark', () => {
+  it('paints the page and the top bars, dark when the browser prefers dark', () => {
+    // Safari 26 tints the strip behind the clock from a bar fixed to the top, before the body.
+    const painted = `html,body,${TOP_BARS}`;
     const css = page.getElementById('page-background')?.textContent;
     expect(css).toBe(
-      `html,body{background-color:${themes.light.colors.surface}}` +
-        `@media (prefers-color-scheme:dark){html,body{background-color:${themes.dark.colors.surface}}}`,
+      `${painted}{background-color:${themes.light.colors.surface}}` +
+        `@media (prefers-color-scheme:dark){${painted}{background-color:${themes.dark.colors.surface}}}`,
     );
+  });
+
+  it('counts both the tabs’ bar and a stack screen’s header as top bars', () => {
+    document.body.innerHTML = `
+      <div><div id="tabs-bar" data-testid="top-bar"></div><div data-page-scroll></div></div>
+      <div>
+        <div id="stack-header"><div data-testid="header-scroll-to-top"></div></div>
+        <div data-page-scroll></div>
+      </div>`;
+    const bars = [...document.querySelectorAll(TOP_BARS)].map((element) => element.id);
+    expect(bars).toEqual(['tabs-bar', 'stack-header']);
+    document.body.innerHTML = '';
   });
 
   it('hides the legal footer on phone-sized windows', () => {
