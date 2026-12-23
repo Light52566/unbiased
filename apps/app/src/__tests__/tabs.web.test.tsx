@@ -63,6 +63,9 @@ describe('tab bar on web', () => {
     expect(tablist).not.toBeNull();
     expect(tablist!.textContent).not.toContain('⏷');
 
+    // Room for the whole label line; browsers cut off what does not fit.
+    expect(getComputedStyle(tablist!.parentElement!).height).toBe('53px');
+
     const tabs = Array.from(tablist!.querySelectorAll('a'));
     expect(tabs.map((tab) => spokenText(tab).trim())).toEqual([
       'Feed',
