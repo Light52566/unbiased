@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, type ColorValue } from 'react-native';
 
+import { scrollToTopHeader } from '@/components/scrollToTopHeader';
 import { useTheme } from '@/theme/useTheme';
 
 type IconProps = ComponentProps<typeof Ionicons>;
@@ -43,6 +44,7 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
+        ...scrollToTopHeader,
         tabBarActiveTintColor: colors.tabActive,
         tabBarInactiveTintColor: colors.tabInactive,
         tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
