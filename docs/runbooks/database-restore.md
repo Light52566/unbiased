@@ -9,7 +9,7 @@ night and can be restored from any of the last 14 dumps.
 | How often | Nightly at 03:30 local time (cron on the PC, `backup.sh`) |
 | Kept | The newest 14 dumps in `~/unbiased-beta/backups/`, plus copies at `BACKUP_REMOTE` (rclone) |
 | Worst-case data loss | About a day: everything since the last nightly dump |
-| Restore time | Seconds for the drill data below; roughly a minute per few hundred MB of dump |
+| Restore time | 36 s to load a 161 MB dump on the beta PC (2026-12-23) |
 | Not in the dump | Redis (arq job queue and LLM response cache, both rebuilt by themselves) and the Hugging Face model cache |
 
 Setup of the nightly job and the off-PC copy: [self-hosting.md, step 6](../self-hosting.md#6-off-pc-backups).
@@ -84,6 +84,6 @@ Use when the live data is lost or damaged (a bad migration, a mistaken delete, a
 | Date | Where | Dump | Result | Time | Who |
 |---|---|---|---|---|---|
 | 2026-12-15 | Disposable pgvector:pg17 container, migrations and seed from `main` (73 sources, 3 axes) plus 2,190 synthetic articles with 1024-d embeddings | 337 KB, made with `backup.sh`'s `pg_dump` command | Passed: `--check` counts matched on all 24 tables; a real restore after deleting 73 articles brought back all 2,190, with the HNSW index; a cut gzip file and a dump cut short were refused with the live data untouched | Dump 1 s, restore 1 s | Claude (#61) |
-| | Beta PC, real data | | First drill on the PC still to do | | Ata |
+| 2026-12-23 | Beta PC, real data | `unbiased-2026-12-23.sql.gz`, 161 MB, made at 03:30 | Passed: `--check` loaded all 31 tables without an error; run at 22:03, no table had more rows in the backup than live, and none was empty that has rows live (articles 21,188 of 22,225, scores 98,673 of 106,364). No dumps exist for 2026-12-18 to 21 (#840) | Load 36 s, whole check 49 s | Ata (#839) |
 
 `bash infra/prod/restore.test.sh` repeats the restore checks in CI on every pull request.
