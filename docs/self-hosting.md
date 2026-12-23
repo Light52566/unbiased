@@ -174,9 +174,15 @@ sudo apt install rclone   # or: brew install rclone
 rclone config             # create a remote, e.g. "gdrive"
 # in .env: BACKUP_REMOTE=gdrive:unbiased-backups
 
-# nightly at 03:30
-( crontab -l 2>/dev/null; echo "30 3 * * * $HOME/unbiased-beta/backup.sh >> $HOME/unbiased-beta/backups/backup.log 2>&1" ) | crontab -
+# every hour at :30; makes one backup a day, at 03:30 or as soon as the PC is back on after that
+( crontab -l 2>/dev/null | grep -v 'unbiased-beta/backup.sh'; echo "30 * * * * $HOME/unbiased-beta/backup.sh --if-due >> $HOME/unbiased-beta/backups/backup.log 2>&1" ) | crontab -
 ```
+
+The command replaces an older `30 3 * * *` line, which skipped the night whenever the PC was
+off at 03:30. `--if-due` does nothing when today's backup exists. If the newest backup is
+older than 36 hours and a new one fails, it writes a `WARNING` to `backups/backup.log` and, with
+`SENTRY_DSN` set in `.env` (step 7), sends an error to Sentry once a day. Nothing can warn while
+the PC is off.
 
 On WSL, cron runs as a systemd service (`sudo systemctl enable --now cron`), and the
 keep-alive task from step 1 keeps it running.

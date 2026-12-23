@@ -6,9 +6,9 @@ night and can be restored from any of the last 14 dumps.
 | | |
 |---|---|
 | What is backed up | The whole `unbiased` database (`pg_dump`, plain SQL, gzipped): every table, the pgvector extension and its indexes, and the migrations table |
-| How often | Nightly at 03:30 local time (cron on the PC, `backup.sh`) |
+| How often | Once a day at 03:30 local time, or within an hour of the PC starting again if it was off then (hourly cron on the PC, `backup.sh --if-due`) |
 | Kept | The newest 14 dumps in `~/unbiased-beta/backups/`, plus copies at `BACKUP_REMOTE` (rclone) |
-| Worst-case data loss | About a day: everything since the last nightly dump |
+| Worst-case data loss | About a day while the PC is on: everything since the last dump. The database does not change while the PC is off. If backups keep failing, a warning goes to `backups/backup.log` and Sentry once the newest is over 36 hours old |
 | Restore time | 36 s to load a 161 MB dump on the beta PC (2026-12-23) |
 | Not in the dump | Redis (arq job queue and LLM response cache, both rebuilt by themselves) and the Hugging Face model cache |
 

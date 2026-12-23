@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Tests for infra/prod/restore.sh against a throwaway pgvector container (needs Docker).
-# Run: bash infra/prod/restore.test.sh
+# Runs the backup.sh tests first. Run: bash infra/prod/restore.test.sh
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+bash "$here/backup.test.sh"  # here because CI runs this file; needs no Docker
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || { echo "skip: no Docker"; exit 0; }
 
 tmp=$(mktemp -d)
