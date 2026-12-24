@@ -1,8 +1,9 @@
-"""Off-topic filter: sports, celebrity and horoscope stories are dropped at extraction.
+"""Off-topic filter: celebrity and horoscope stories are dropped at extraction.
 
 The bias axes don't measure them, so scoring them only spends the LLM budget (#605).
 Topic terms live in `data/topics/topics.yaml` (see the comment there for the format);
-`SKIP_TOPICS` picks which topics are dropped.
+`SKIP_TOPICS` picks which topics are dropped. Sports can be dropped too, but by default it
+is kept as a feed category and only left out of scoring (`score_step.UNSCORED_CATEGORIES`).
 
 An item is off-topic when a whole segment of its URL path, or a whole feed category
 (or one part of a `Sports/Football` style category), equals a term. Whole segments

@@ -15,8 +15,9 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import ValidationError
 
 from worker.blend import blend, blend_version, uncertainty_band
+from worker.categorise import SectionMatcher, categories_file
 from worker.config import Settings
-from worker.jobs import build_scorers
+from worker.jobs import build_scorers, score_articles
 from worker.prior import PriorRating, SourceContext, SourcePriorScorer
 from worker.score_step import (
     SCORE_RETRY_DELAY,
@@ -27,6 +28,7 @@ from worker.score_step import (
 )
 from worker.scoring import AXIS_IDS, AxisId, DummyScorer, ScoreResult, ScorerRegistry
 from worker.store import PostgresScoreStore
+from worker.topics import load_topics
 
 NOW = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
 TR_SOURCE = SourceContext(
@@ -364,6 +366,34 @@ async def test_postgres_store_never_overwrites(pg_pool: AsyncConnectionPool[Any]
     assert not any(r[4] for r in rows)
     # Only the blend says what it rests on (#694).
     assert blended[4] == "llm" and by_version[prior.version][4] is None
+
+
+async def test_sports_stories_are_never_scored(
+    pg_pool: AsyncConnectionPool[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The score job categorises first, so a Turkish /spor/ story never reaches a scorer."""
+    now = datetime.now(UTC)
+    sports = await add_tr_article(pg_pool, now)
+    news = await add_tr_article(pg_pool, now)
+    async with pg_pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO topics (id, name) VALUES ('sports', '{\"en\": \"Sports\"}')"
+            " ON CONFLICT DO NOTHING"
+        )
+        for id_, path in ((sports, "spor/derbi"), (news, "gundem/butce")):
+            await conn.execute(
+                "UPDATE articles SET url = %s, published_at = %s WHERE id = %s",
+                (f"https://haber.example.com.tr/{path}", now, id_),
+            )
+    matcher = SectionMatcher.build(load_topics(categories_file()))
+    ctx = {"pool": pg_pool, "scorers": llm_registry(), "categories": matcher}
+
+    result = await score_articles(ctx)
+
+    assert (result["articles"], result["scored"], result["failed"]) == (1, 3, 0)
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute("SELECT DISTINCT article_id::text FROM article_scores")
+        assert await cur.fetchall() == [(news,)]
 
 
 async def test_postgres_pending_is_newest_first(pg_pool: AsyncConnectionPool[Any]) -> None:

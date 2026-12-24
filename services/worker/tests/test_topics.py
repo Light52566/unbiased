@@ -1,4 +1,4 @@
-"""Off-topic filter (#605): sports, celebrity and horoscope stories are dropped."""
+"""Off-topic filter (#605): celebrity, horoscope and, if set, sports stories are dropped."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,8 +16,8 @@ EN = Source(id="en", feed_url="https://news.example.com/atom.xml", country="US",
 TOPICS = load_topics(topics_file())
 
 
-def default_filter() -> TopicFilter:
-    return TopicFilter.build(TOPICS, parse_skip_topics(Settings().skip_topics))
+def all_topics_filter() -> TopicFilter:
+    return TopicFilter.build(TOPICS, [*parse_skip_topics(Settings().skip_topics), "sports"])
 
 
 def test_data_file_has_english_and_turkish_terms() -> None:
@@ -34,7 +34,7 @@ def test_parse_feed_keeps_categories() -> None:
 
 def test_turkish_feed_by_url_path_and_category() -> None:
     items = parse_feed((FEEDS / "tr_rss_topics.xml").read_bytes(), TR, NOW)
-    topics = default_filter()
+    topics = all_topics_filter()
     assert [topics.match(i.url, i.categories) for i in items] == [
         "sports",  # /spor/futbol/...
         "magazine",  # category "Magazin"
@@ -45,7 +45,7 @@ def test_turkish_feed_by_url_path_and_category() -> None:
 
 def test_english_feed_by_url_path_and_category() -> None:
     items = parse_feed((FEEDS / "en_atom_topics.xml").read_bytes(), EN, NOW)
-    topics = default_filter()
+    topics = all_topics_filter()
     assert [topics.match(i.url, i.categories) for i in items] == [
         "sports",  # /Sports/..., case ignored
         "magazine",  # part of the hierarchical category "Entertainment > Celebrity"
@@ -64,11 +64,11 @@ def test_english_feed_by_url_path_and_category() -> None:
     ],
 )
 def test_only_whole_path_segments_match(url: str) -> None:
-    assert default_filter().match(url) is None
+    assert all_topics_filter().match(url) is None
 
 
 def test_path_segments_are_url_decoded() -> None:
-    assert default_filter().match("https://haber.example.com.tr/bur%C3%A7lar/koc") == "horoscope"
+    assert all_topics_filter().match("https://haber.example.com.tr/bur%C3%A7lar/koc") == "horoscope"
 
 
 def test_skip_topics_picks_the_topics_dropped() -> None:
@@ -89,7 +89,7 @@ def test_unknown_skip_topic_is_an_error() -> None:
 
 def test_skip_topics_setting_defaults_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SKIP_TOPICS", raising=False)
-    assert parse_skip_topics(Settings().skip_topics) == ("sports", "magazine", "horoscope")
+    assert parse_skip_topics(Settings().skip_topics) == ("magazine", "horoscope")
     monkeypatch.setenv("SKIP_TOPICS", "")
     assert parse_skip_topics(Settings().skip_topics) == ()
 

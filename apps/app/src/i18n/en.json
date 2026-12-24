@@ -94,7 +94,7 @@
     "readHint": "Opens the original article in your browser",
     "scores": {
       "title": "Bias",
-      "empty": "This story hasn't been scored yet. Bias scores appear once it has been analysed.",
+      "empty": "This story has no bias scores yet. They appear once it has been analysed. Sports stories are not scored.",
       "noAxes": "You've switched off every bias axis. Turn some on in Settings.",
       "noScore": "No score on this axis yet.",
       "noPeers": "No other articles to compare with on this axis yet.",

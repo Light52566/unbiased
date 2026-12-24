@@ -29,7 +29,7 @@ from worker.budget import (
     score_slots,
     secondary_budget,
 )
-from worker.categorise import SectionMatcher, categories_file, categorise
+from worker.categorise import CategoriseResult, SectionMatcher, categories_file, categorise
 from worker.classifier_scorer import ClassifierScorer
 from worker.cluster import cluster_pending
 from worker.config import Settings, get_settings
@@ -195,7 +195,13 @@ async def embed_articles(ctx: dict[str, Any]) -> dict[str, int]:
 
 async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
     """Cron job: score new articles on every axis, blend the signals and store them.
-    Axes that keep failing are retried with back-off, at most SCORE_MAX_ATTEMPTS times."""
+    Axes that keep failing are retried with back-off, at most SCORE_MAX_ATTEMPTS times.
+    Articles are categorised first, so new sports stories are known and not scored."""
+    try:
+        await _categorise(ctx)
+    except Exception:
+        # Better to score a few sports stories than to stop scoring.
+        log.exception("categorising before scoring failed")
     store = PostgresScoreStore(ctx["pool"])
     result = await score_pending(
         store,
@@ -226,13 +232,17 @@ async def categorise_articles(ctx: dict[str, Any]) -> dict[str, int]:
     """Cron job: tag articles with the reader-facing categories, from their outlet's
     section or their event's other articles (`worker.categorise`). The first run after a
     start covers every stored article, later runs the recent ones."""
+    return asdict(await _categorise(ctx))
+
+
+async def _categorise(ctx: dict[str, Any]) -> CategoriseResult:
     store = PostgresCategoryStore(ctx["pool"])
     everything = not ctx.get("categories_backfilled", False)
     result = await categorise(
         store, ctx["categories"], now=datetime.now(UTC), everything=everything
     )
     ctx["categories_backfilled"] = True
-    return asdict(result)
+    return result
 
 
 async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:

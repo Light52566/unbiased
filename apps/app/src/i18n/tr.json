@@ -94,7 +94,7 @@
     "readHint": "Orijinal haberi tarayıcınızda açar",
     "scores": {
       "title": "Yanlılık",
-      "empty": "Bu haber henüz puanlanmadı. Yanlılık puanları haber incelendikten sonra görünür.",
+      "empty": "Bu haberin henüz yanlılık puanı yok. Puanlar haber incelendikten sonra görünür. Spor haberleri puanlanmaz.",
       "noAxes": "Tüm yanlılık eksenlerini kapattınız. Ayarlar'dan bazılarını açın.",
       "noScore": "Bu eksende henüz puan yok.",
       "noPeers": "Bu eksende karşılaştırılacak başka haber henüz yok.",

@@ -1,6 +1,7 @@
 # Off-topic stories the bias axes don't measure. The worker drops them at extraction,
 # before they cost page fetches, embeddings or LLM calls (#605). SKIP_TOPICS picks which
-# of the topics below are dropped (default: all three).
+# of the topics below are dropped (default: magazine and horoscope; sports stories are kept
+# as a feed category but not scored, #846).
 #
 # Format: topic -> language (ISO 639-1) -> terms. A feed item is off-topic when a whole
 # segment of its URL path (`/spor/`, not `/sporcu-...`) or a whole feed category equals

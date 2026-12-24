@@ -48,7 +48,7 @@ from worker.extract import Article, summary_hash
 from worker.fetch import FetchState, FetchStatus, RawItem, SkippedSitemap, Source
 from worker.merge import Merge, OpenEvent, article_entities, weighted_centroid
 from worker.prior import PriorRating, SourceContext
-from worker.score_step import PendingArticle
+from worker.score_step import UNSCORED_CATEGORIES, PendingArticle
 from worker.scoring import AXIS_IDS, AxisId, ScoreResult
 
 Pool = AsyncConnectionPool[AsyncConnection[TupleRow]]
@@ -728,8 +728,18 @@ class PostgresScoreStore:
                 "   AND t.scorer_version = v.version"
                 "   AND (t.attempts >= %s OR t.next_attempt_at > %s))) m"
                 " WHERE a.fetched_at > %s AND m.axes IS NOT NULL"
+                " AND NOT EXISTS (SELECT 1 FROM article_topics c"
+                "  WHERE c.article_id = a.id AND c.topic_id = ANY(%s))"
                 " ORDER BY a.published_at DESC, a.fetched_at DESC, a.id LIMIT %s",
-                (list(axes), list(versions), max_attempts, now, fetched_after, limit),
+                (
+                    list(axes),
+                    list(versions),
+                    max_attempts,
+                    now,
+                    fetched_after,
+                    list(UNSCORED_CATEGORIES),
+                    limit,
+                ),
             )
             rows = await cur.fetchall()
         pending = []

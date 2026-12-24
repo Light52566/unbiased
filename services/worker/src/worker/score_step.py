@@ -46,6 +46,9 @@ LABELLED_SETS: frozenset[tuple[str, str]] = frozenset()
 #: coverage rather than the whole archive. Feed items published longer ago than this
 #: are not extracted at all (`jobs.extract_pending`).
 SCORE_WINDOW = timedelta(days=2)
+#: Categories (`article_topics`) whose articles are never scored: the bias axes don't
+#: measure them, so scoring them would only spend the LLM budget (#605, #846).
+UNSCORED_CATEGORIES = ("sports",)
 #: A failed (article, axis) is retried after 10, 20, 40, ... minutes.
 SCORE_RETRY_DELAY = timedelta(minutes=10)
 #: Default for `Settings.score_max_attempts` (SCORE_MAX_ATTEMPTS).
@@ -90,7 +93,8 @@ class ScoreStore(Protocol):
         `published_at`, then fetch time (#606), so the LLM budget goes to the latest
         stories and articles that keep failing cannot fill every batch.
         An axis is left out while its next attempt is after `now`, and for good once it
-        has failed `max_attempts` times with that blend version."""
+        has failed `max_attempts` times with that blend version. Articles in one of
+        `UNSCORED_CATEGORIES` are left out."""
         ...
 
     async def record_score_failures(
