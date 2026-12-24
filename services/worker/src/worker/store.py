@@ -32,7 +32,7 @@
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 
@@ -42,6 +42,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
 from worker.categorise import ASSIGNER_NAMES, Assignment, CategoryItem
+from worker.category_classifier import LLM_SCORER_NAMES, CategoryCandidate
 from worker.cluster import ClusterItem, EventMatch, updated_centroid
 from worker.embed import EmbedItem
 from worker.extract import Article, summary_hash
@@ -576,6 +577,50 @@ class PostgresCategoryStore:
                 [
                     (a.topic_id, a.assigned_by, a.confidence, id_)
                     for id_, assignments in changes.items()
+                    for a in assignments
+                ],
+            )
+
+
+class PostgresClassifierCategoryStore:
+    """`worker.category_classifier.ClassifierCategoryStore` on `article_topics` (#850)."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def classifier_candidates(
+        self, *, since: datetime, fetched_before: datetime, skip: Collection[str], limit: int
+    ) -> list[CategoryCandidate]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT a.id::text, a.title, a.summary, a.language FROM articles a"
+                " WHERE a.published_at >= %s AND a.fetched_at < %s"
+                " AND NOT (a.id::text = ANY(%s))"
+                " AND NOT EXISTS (SELECT 1 FROM article_topics t WHERE t.article_id = a.id"
+                "  AND split_part(t.assigned_by, '@', 1) <> 'topic-event')"
+                # An LLM call categorises the stories it scores.
+                " AND NOT EXISTS (SELECT 1 FROM article_scores s WHERE s.article_id = a.id"
+                "  AND split_part(s.scorer_version, '@', 1) = ANY(%s))"
+                " ORDER BY a.published_at DESC, a.id LIMIT %s",
+                (since, fetched_before, list(skip), list(LLM_SCORER_NAMES), limit),
+            )
+            rows = await cur.fetchall()
+        return [CategoryCandidate(*row) for row in rows]
+
+    async def add_classifier_categories(self, rows: Mapping[str, Sequence[Assignment]]) -> None:
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            # Replaces an event row of the same category (the category step drops the
+            # others next run); keeps any other assigner's row. Unknown topic ids are skipped.
+            await cur.executemany(
+                "INSERT INTO article_topics (article_id, topic_id, assigned_by, confidence)"
+                " SELECT a.id, t.id, %s, %s FROM articles a JOIN topics t ON t.id = %s"
+                " WHERE a.id = %s"
+                " ON CONFLICT (article_id, topic_id) DO UPDATE SET"
+                " assigned_by = EXCLUDED.assigned_by, confidence = EXCLUDED.confidence"
+                " WHERE split_part(article_topics.assigned_by, '@', 1) = 'topic-event'",
+                [
+                    (a.assigned_by, a.confidence, a.topic_id, id_)
+                    for id_, assignments in rows.items()
                     for a in assignments
                 ],
             )

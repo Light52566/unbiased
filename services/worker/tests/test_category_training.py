@@ -10,6 +10,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).parents[1] / "training"
 
@@ -32,11 +33,32 @@ def write(path: Path, rows: list[dict[str, object]]) -> None:
 
 
 def test_ids_match_the_topic_taxonomy() -> None:
-    yaml = ROOT.parents[2] / "data" / "topics" / "categories.yaml"
-    if not yaml.exists():
-        pytest.skip("data/topics/categories.yaml arrives with #461")
-    text = yaml.read_text(encoding="utf-8")
-    assert all(c in text for c in cat.CATEGORIES)
+    taxonomy = yaml.safe_load(
+        (ROOT.parents[2] / "data" / "topics" / "categories.yaml").read_text(encoding="utf-8")
+    )
+    assert set(cat.CATEGORIES) == set(taxonomy)
+    assert len(cat.CATEGORIES) == len(set(cat.CATEGORIES))
+
+
+def test_rows_without_outlet_or_language_stop_training(tmp_path: Path) -> None:
+    write(
+        tmp_path / "categories-all.jsonl",
+        [
+            {
+                "id": "a",
+                "text": "Galatasaray kazandı",
+                "language": "tr",
+                "outlet": "sabah.com.tr",
+                "category": "sports",
+            },  # fmt: skip
+            {"id": "b", "text": "Wahl in Berlin", "outlet": "taz.de", "category": "politics"},
+            {"id": "c", "text": "Elecciones", "language": "es", "category": "politics"},
+        ],
+    )
+    rows = tc.load_rows([tmp_path], field="category")
+    with pytest.raises(SystemExit, match="2 rows lack outlet or language, e.g. b, c"):
+        cat.check_fields(rows)
+    cat.check_fields(rows[:1])
 
 
 def test_bias_and_category_files_share_a_dataset_and_ids(tmp_path: Path) -> None:

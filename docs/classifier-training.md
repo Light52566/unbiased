@@ -193,4 +193,22 @@ probability reaches it (`coverage`) with the accuracy on those. The worker only
 assigns a category above a cut-off, so that table shows how many stories the model
 would tag, and how well. Defaults: 4 epochs, batch 16, learning rate 2e-5, 256 tokens.
 
-Download `cat-xlmr` from the output panel. Running it in the worker is a follow-up.
+Download `cat-xlmr` from the output panel.
+
+**Switch it on (#850).** Unzip it into `~/unbiased-beta/models/cat-xlmr/`, add
+`CATEGORY_MODEL_DIR=/models/cat-xlmr` to `.env` above the deployed-build block, and run
+`docker compose up -d --force-recreate jobs`. Each category run (every 5 minutes) then:
+
+- takes recent stories (last 14 days) fetched over an hour ago that have no category
+  except an event majority, and no LLM score (an LLM call categorises what it scores);
+- reads the title and lead, and tags the main category when its probability reaches
+  the model's threshold, plus a second one at 0.25 or more. The threshold is the lowest
+  cut-off in `model.json` whose held-out accuracy reaches `CATEGORY_MIN_ACCURACY`
+  (default 0.8); a model that reaches it nowhere is not used. Sports needs 0.8, because
+  stories tagged sports are not bias-scored;
+- writes `article_topics` rows as `topic-classifier@1.0.0+<model digest>`, replacing an
+  event row of the same category; the next run drops the other event rows. An LLM
+  category written later replaces the model's.
+
+Stories it is unsure about stay uncategorised, and it does not read them again until
+the job runner restarts.
