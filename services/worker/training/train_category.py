@@ -59,6 +59,14 @@ def usable(row: dict[str, Any]) -> bool:
     return row.get("category") in CATEGORIES
 
 
+def check_fields(rows: Sequence[dict[str, Any]]) -> None:
+    """SystemExit naming the first rows without an `outlet` or `language`: the split
+    needs the outlet, and every stored story has a language (CLAUDE.md rule 7)."""
+    bad = [str(r.get("id", "?")) for r in rows if not r.get("outlet") or not r.get("language")]
+    if bad:
+        raise SystemExit(f"{len(bad)} rows lack outlet or language, e.g. {', '.join(bad[:5])}")
+
+
 def target(row: dict[str, Any]) -> list[float]:
     """The row's target distribution over CATEGORIES."""
     dist = [0.0] * len(CATEGORIES)
@@ -142,6 +150,7 @@ def train(args: argparse.Namespace) -> dict[str, Any]:  # pragma: no cover - nee
     torch.manual_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     rows = [r for r in load_rows(args.data, args.languages, field="category") if usable(r)]
+    check_fields(rows)
     outlets = {r["outlet"] for r in rows}
     if len(outlets) < 2:
         raise SystemExit(f"need at least 2 outlets to hold some out, got {len(outlets)}")

@@ -30,6 +30,7 @@ from worker.budget import (
     secondary_budget,
 )
 from worker.categorise import SectionMatcher, categories_file, categorise
+from worker.category_classifier import classify_categories, load_category_model
 from worker.classifier_scorer import ClassifierScorer
 from worker.cluster import cluster_pending
 from worker.config import Settings, get_settings
@@ -54,6 +55,7 @@ from worker.scoring import DummyScorer, ScorerRegistry
 from worker.store import (
     PostgresArticleStore,
     PostgresCategoryStore,
+    PostgresClassifierCategoryStore,
     PostgresClusterStore,
     PostgresEmbedStore,
     PostgresFetchStore,
@@ -232,14 +234,25 @@ async def cluster_articles(ctx: dict[str, Any]) -> dict[str, int]:
 async def categorise_articles(ctx: dict[str, Any]) -> dict[str, int]:
     """Cron job: tag articles with the reader-facing categories, from their outlet's
     section or their event's other articles (`worker.categorise`). The first run after a
-    start covers every stored article, later runs the recent ones."""
+    start covers every stored article, later runs the recent ones. With CATEGORY_MODEL_DIR
+    set, the category model then tags recent stories that are still untagged and have no
+    LLM score (`worker.category_classifier`)."""
     store = PostgresCategoryStore(ctx["pool"])
     everything = not ctx.get("categories_backfilled", False)
     result = await categorise(
         store, ctx["categories"], now=datetime.now(UTC), everything=everything
     )
     ctx["categories_backfilled"] = True
-    return asdict(result)
+    out = asdict(result)
+    model = ctx.get("category_model")
+    if model is not None:
+        # After the section and event pass, so it only sees stories they left untagged;
+        # the next run's pass drops the event rows of stories it tagged.
+        classified = await classify_categories(
+            PostgresClassifierCategoryStore(ctx["pool"]), model, now=datetime.now(UTC)
+        )
+        out |= {f"classifier_{k}": v for k, v in asdict(classified).items()}
+    return out
 
 
 async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:
@@ -378,6 +391,9 @@ async def startup(ctx: dict[str, Any]) -> None:
         known_topics, parse_skip_topics(settings.unscored_topics)
     )
     ctx["categories"] = SectionMatcher.build(load_topics(categories_file()))
+    ctx["category_model"] = load_category_model(
+        settings.category_model_dir, min_accuracy=settings.category_min_accuracy
+    )
     # One embedder for the life of the worker keeps the model in memory between runs.
     ctx["embedder"] = None
     if importlib.util.find_spec("sentence_transformers"):

@@ -61,6 +61,13 @@ class Settings(BaseSettings):
     #: in for them in the blend when no LLM answered (#694).
     #: Empty = none. A folder that fails to load is logged and skipped.
     classifier_model_dirs: str = ""
+    #: Category model folder (`training/train_category.py`), e.g. "/models/cat-xlmr": the
+    #: fallback category for stories with no outlet section, no LLM score and no event
+    #: majority (#850). Empty = off.
+    category_model_dir: str = ""
+    #: Held-out accuracy the category model must reach at its probability cut-off; the
+    #: lowest cut-off in its model.json that reaches it is used. None reaches it = off.
+    category_min_accuracy: float = Field(default=0.8, gt=0, le=1)
     #: Most USD spent on LLM calls (Claude and Gemini together) per UTC day, summed from
     #: the logged cost. Empty = no cap.
     llm_daily_budget_usd: float | None = Field(default=None, ge=0)

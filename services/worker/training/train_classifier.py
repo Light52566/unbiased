@@ -82,7 +82,7 @@ def load_rows(
             if rid and rid in seen:
                 continue
             seen.add(rid)
-            row["language"] = primary_language(str(row["language"]))
+            row["language"] = primary_language(str(row.get("language") or ""))
             if keep is None or row["language"] in keep:
                 rows.append(row)
     return rows
