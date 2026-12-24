@@ -11,6 +11,7 @@ import httpx
 import pytest
 from psycopg_pool import AsyncConnectionPool
 
+from worker.config import Settings
 from worker.extract import (
     Article,
     ArticleStore,
@@ -32,7 +33,7 @@ from worker.fetch import (
 from worker.jobs import MAX_EXTRACT_ATTEMPTS, extract_pending, fetch_feeds
 from worker.score_step import SCORE_WINDOW
 from worker.store import PostgresArticleStore, PostgresFetchStore
-from worker.topics import TopicFilter, load_topics, topics_file
+from worker.topics import TopicFilter, load_topics, parse_skip_topics, topics_file
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FEEDS = FIXTURES / "feeds"
@@ -108,6 +109,15 @@ class Backend:
         async with self.pool.connection() as conn:
             cur = await conn.execute("SELECT text FROM articles ORDER BY fetched_at, id")
             return [text for (text,) in await cur.fetchall()]
+
+    async def stored_unscored_topics(self) -> dict[str, str | None]:
+        """`unscored_topic` of every stored article, by URL."""
+        if self.pool is None:
+            assert isinstance(self.articles, MemoryArticleStore)
+            return {a.url: a.unscored_topic for a in self.articles.by_url.values()}
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT url, unscored_topic FROM articles")
+            return dict(await cur.fetchall())
 
     async def stored_titles(self) -> list[str]:
         """`title` of every stored article."""
@@ -802,6 +812,44 @@ async def test_off_topic_items_are_dropped_without_a_page_fetch(backend: Backend
     assert len(await backend.stored_texts()) == 1
     assert [p for p in requested if p != "/robots.txt"] == ["/siyaset/eski-sporcu-aday"]
     # Dropped items are done: not offered again.
+    assert await backend.store.pending_items(10) == []
+
+
+async def test_sports_items_are_stored_unscored_by_default(backend: Backend) -> None:
+    # #846: with the default settings a Turkish sports story is kept, marked unscored;
+    # a celebrity one is still dropped.
+    source = await backend.add_source(TR_FEED, "TR", "tr")
+    sports = replace(item(source, "spor/futbol/derbi", "Derbide kazanan çıkmadı"), guid="1")
+    by_category = replace(item(source, "haber/milli-takim", "Milli takım kadrosu açıklandı"),
+                          guid="2", categories=("Spor",))  # fmt: skip
+    gossip = replace(item(source, "haber/unlu-cift"), guid="3", categories=("Magazin",))
+    politics = replace(item(source, "siyaset/eski-sporcu-aday"), guid="4")
+    await backend.store.add_items([sports, by_category, gossip, politics])
+    pages = flaky_tr_page([])
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        # The sports pages are gone, so those stories keep their feed title and summary.
+        if request.url.path.startswith(("/spor/", "/haber/")):
+            return httpx.Response(404)
+        response: httpx.Response = pages(request)
+        return response
+
+    ctx, _ = job_context(backend, handle)
+    settings = Settings()
+    known = load_topics(topics_file())
+    skip = TopicFilter.build(known, parse_skip_topics(settings.skip_topics))
+    unscored = TopicFilter.build(known, parse_skip_topics(settings.unscored_topics))
+
+    summary = await extract_pending(
+        backend.store, ctx["extractor"], topics=skip, unscored=unscored, now=NOW
+    )
+
+    assert (summary["extract_off_topic"], summary["new_articles"]) == (1, 3)
+    assert await backend.stored_unscored_topics() == {
+        "https://haber.example.com.tr/spor/futbol/derbi": "sports",
+        "https://haber.example.com.tr/haber/milli-takim": "sports",
+        "https://haber.example.com.tr/siyaset/eski-sporcu-aday": None,
+    }
     assert await backend.store.pending_items(10) == []
 
 

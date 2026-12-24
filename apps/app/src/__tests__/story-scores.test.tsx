@@ -175,6 +175,25 @@ describe('story screen scores', () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain(`${apiBaseUrl}/axes`);
   });
 
+  it('says a sports story is never scored, in Turkish too, without an error (#846)', async () => {
+    mockStory(makeDetail(1, { unscoredTopic: 'sports', scores: [unscored('economic')] }));
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    expect(await screen.findByText(en.unscoredTopic.sports)).toBeTruthy();
+    expect(screen.queryByText(en.empty)).toBeNull();
+    expect(screen.queryByTestId('bias-meter')).toBeNull();
+
+    await act(() => setLocale('tr'));
+    expect(await screen.findByText(tr.unscoredTopic.sports)).toBeTruthy();
+  });
+
+  it('falls back to a general note for another never-scored topic', async () => {
+    mockStory(makeDetail(1, { unscoredTopic: 'weather', scores: [unscored('economic')] }));
+    await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+    expect(await screen.findByText(en.unscoredTopic.other)).toBeTruthy();
+  });
+
   it('shows a meter per picked axis and switches to the event scale', async () => {
     mockStory(
       makeDetail(1, {

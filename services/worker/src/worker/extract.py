@@ -83,6 +83,9 @@ class Article:
     published_at: datetime
     #: sha256 of the normalised body text, or `summary_hash` when there is no text.
     content_hash: str
+    #: Topic (UNSCORED_TOPICS, e.g. "sports") whose stories are stored but never scored;
+    #: None = scored as usual (#846).
+    unscored_topic: str | None = None
 
 
 class ExtractStatus(StrEnum):
@@ -312,14 +315,20 @@ class Extractor:
         self.resolve = resolve
 
     async def extract_item(
-        self, item: RawItem, source: Source, *, retry_transient: bool = True
+        self,
+        item: RawItem,
+        source: Source,
+        *,
+        retry_transient: bool = True,
+        unscored_topic: str | None = None,
     ) -> ExtractResult:
         """Store the article for `item`, with full text when the page can be used.
 
         A permanent page failure (robots.txt block, 404, no article text) keeps the
         feed's title and summary. A transient one (see `PageFetchError`) raises, so the
         caller can retry later, unless `retry_transient` is false: then it falls back
-        to the summary as well.
+        to the summary as well. A new article is stored with `unscored_topic`, which keeps
+        it out of the score step (#846).
         """
         page = None
         if not source.summary_only:
@@ -335,7 +344,7 @@ class Extractor:
             if not title:
                 raise NoTitle(f"no title for {item.url} in the feed or on the page")
             item = replace(item, title=title)
-        article = build_article(item, page)
+        article = replace(build_article(item, page), unscored_topic=unscored_topic)
         existing = await self.store.add(article)
         if existing:
             return ExtractResult(ExtractStatus.DUPLICATE, existing)

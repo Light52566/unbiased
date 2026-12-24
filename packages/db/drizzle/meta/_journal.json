@@ -225,6 +225,13 @@
       "when": 1797897223008,
       "tag": "0031_source_orphaned",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798096902066,
+      "tag": "0032_articles_unscored_topic",
+      "breakpoints": true
     }
   ]
 }

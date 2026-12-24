@@ -1,4 +1,5 @@
-"""Off-topic filter (#605): sports, celebrity and horoscope stories are dropped."""
+"""Off-topic filter: celebrity and horoscope stories are dropped (#605); sports stories
+are kept but never scored (#846)."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,7 +18,11 @@ TOPICS = load_topics(topics_file())
 
 
 def default_filter() -> TopicFilter:
-    return TopicFilter.build(TOPICS, parse_skip_topics(Settings().skip_topics))
+    """Both default settings together: the topics dropped and the topics kept unscored."""
+    settings = Settings()
+    return TopicFilter.build(
+        TOPICS, parse_skip_topics(f"{settings.skip_topics},{settings.unscored_topics}")
+    )
 
 
 def test_data_file_has_english_and_turkish_terms() -> None:
@@ -89,9 +94,14 @@ def test_unknown_skip_topic_is_an_error() -> None:
 
 def test_skip_topics_setting_defaults_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SKIP_TOPICS", raising=False)
-    assert parse_skip_topics(Settings().skip_topics) == ("sports", "magazine", "horoscope")
+    monkeypatch.delenv("UNSCORED_TOPICS", raising=False)
+    # Sports stories are kept, unscored (#846); celebrity and horoscope ones are dropped.
+    assert parse_skip_topics(Settings().skip_topics) == ("magazine", "horoscope")
+    assert parse_skip_topics(Settings().unscored_topics) == ("sports",)
     monkeypatch.setenv("SKIP_TOPICS", "")
+    monkeypatch.setenv("UNSCORED_TOPICS", "")
     assert parse_skip_topics(Settings().skip_topics) == ()
+    assert parse_skip_topics(Settings().unscored_topics) == ()
 
 
 def test_malformed_topics_file_is_rejected(tmp_path: Path) -> None:
