@@ -386,6 +386,30 @@ async def test_postgres_pending_is_newest_first(pg_pool: AsyncConnectionPool[Any
     assert len(pending) == 3
 
 
+async def test_postgres_never_offers_unscored_topic_articles(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    # #846: a stored sports story never reaches the scorers, so it uses no LLM budget.
+    store = PostgresScoreStore(pg_pool)
+    sports = await add_tr_article(pg_pool, NOW - timedelta(minutes=5), "Derbide kazanan çıkmadı")
+    politics = await add_tr_article(pg_pool, NOW - timedelta(minutes=10))
+    async with pg_pool.connection() as conn:
+        await conn.execute("UPDATE articles SET unscored_topic = 'sports' WHERE id = %s", (sports,))
+    client = FakeClient()
+    result = await score_pending(
+        store, SourcePriorScorer(), llm_registry(client), now=NOW, limit=10
+    )
+    assert result.articles == 1
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT DISTINCT article_id::text FROM article_scores WHERE article_id IN (%s, %s)",
+            (sports, politics),
+        )
+        assert await cur.fetchall() == [(politics,)]
+    assert len(client.messages.calls) == len(AXIS_IDS)
+    assert not any("Derbide" in str(call) for call in client.messages.calls)
+
+
 async def test_postgres_pending_is_newest_published_first(
     pg_pool: AsyncConnectionPool[Any],
 ) -> None:

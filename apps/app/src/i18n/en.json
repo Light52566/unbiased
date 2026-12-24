@@ -95,6 +95,10 @@
     "scores": {
       "title": "Bias",
       "empty": "This story hasn't been scored yet. Bias scores appear once it has been analysed.",
+      "unscoredTopic": {
+        "sports": "Sports stories aren't scored for bias. The bias axes don't measure them.",
+        "other": "Stories on this topic aren't scored for bias. The bias axes don't measure them."
+      },
       "noAxes": "You've switched off every bias axis. Turn some on in Settings.",
       "noScore": "No score on this axis yet.",
       "noPeers": "No other articles to compare with on this axis yet.",

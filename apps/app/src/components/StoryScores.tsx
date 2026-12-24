@@ -12,9 +12,16 @@ import { useTheme } from '@/theme/useTheme';
 
 /**
  * The story's bias: a meter per axis the reader picked, on the global scale or relative to
- * the event, the reader's feed or the outlet, or a note when the story is not scored yet.
+ * the event, the reader's feed or the outlet, or a note when the story is not scored yet, or
+ * is on a topic that is never scored (`unscoredTopic`, e.g. sports, #846).
  */
-export function StoryScores({ scores }: { scores: readonly ArticleAxisScore[] }) {
+export function StoryScores({
+  scores,
+  unscoredTopic,
+}: {
+  scores: readonly ArticleAxisScore[];
+  unscoredTopic?: string | null;
+}) {
   const { t } = useTranslation();
   const { colors, spacing, fontSize } = useTheme();
   return (
@@ -29,7 +36,11 @@ export function StoryScores({ scores }: { scores: readonly ArticleAxisScore[] })
         <Meters scores={scores} />
       ) : (
         <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
-          {t('story.scores.empty')}
+          {unscoredTopic
+            ? t(`story.scores.unscoredTopic.${unscoredTopic}`, {
+                defaultValue: t('story.scores.unscoredTopic.other'),
+              })
+            : t('story.scores.empty')}
         </Text>
       )}
     </View>

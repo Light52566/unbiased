@@ -60,7 +60,8 @@ _SOURCE_COLUMNS = (
     " sources.fetch_interval_minutes, sources.summary_only, sources.article_path"
 )
 _ARTICLE_COLUMNS = (
-    "source_id::text, url, title, summary, text, language, country, published_at, content_hash"
+    "source_id::text, url, title, summary, text, language, country, published_at, content_hash,"
+    " unscored_topic"
 )
 #: The same, qualified with the `a` alias for queries that join `sources`.
 _ARTICLE_COLUMNS_A = ", ".join(f"a.{c.strip()}" for c in _ARTICLE_COLUMNS.split(","))
@@ -285,9 +286,9 @@ class PostgresArticleStore:
                     return upgraded
             cur = await conn.execute(
                 "INSERT INTO articles (source_id, url, title, summary, text, language, country,"
-                " published_at, content_hash)"
+                " published_at, content_hash, unscored_topic)"
                 " SELECT s.id, %s, %s, %s, CASE WHEN s.summary_only THEN NULL ELSE %s END,"
-                " %s, %s, %s, %s FROM sources s WHERE s.id = %s"
+                " %s, %s, %s, %s, %s FROM sources s WHERE s.id = %s"
                 " ON CONFLICT DO NOTHING RETURNING id",
                 (
                     article.url,
@@ -298,6 +299,7 @@ class PostgresArticleStore:
                     article.country,
                     article.published_at,
                     article.content_hash,
+                    article.unscored_topic,
                     article.source_id,
                 ),
             )
@@ -663,7 +665,7 @@ class PostgresScoreStore:
                 "   WHERE t.article_id = a.id AND t.axis_id = v.axis"
                 "   AND t.scorer_version = v.version"
                 "   AND (t.attempts >= %s OR t.next_attempt_at > %s))) m"
-                " WHERE a.fetched_at > %s AND m.axes IS NOT NULL"
+                " WHERE a.fetched_at > %s AND m.axes IS NOT NULL AND a.unscored_topic IS NULL"
                 " ORDER BY a.published_at DESC, a.fetched_at DESC, a.id LIMIT %s",
                 (list(axes), list(versions), max_attempts, now, fetched_after, limit),
             )

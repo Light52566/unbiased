@@ -158,7 +158,7 @@ export default function StoryScreen() {
         </Pressable>
       ) : null}
       <SaveButton article={toSavedArticle(story)} allLists />
-      <StoryScores scores={story.scores} />
+      <StoryScores scores={story.scores} unscoredTopic={story.unscoredTopic} />
     </PageScrollView>
   );
 }

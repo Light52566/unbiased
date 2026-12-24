@@ -143,9 +143,23 @@ describe.skipIf(!url)('GET /articles/{id} on Postgres', () => {
       language: 'tr',
       country: 'TR',
       publishedAt: '2026-12-01T06:00:00.000Z',
+      unscoredTopic: null,
       source: { id: ids.tr, name: 'Örnek Haber', url: `${base}/tr/` },
       scores: AXIS_IDS.map(noScore),
     });
+  });
+
+  it('returns the topic of a story that is kept but never scored (#846)', async () => {
+    await sql`update articles set unscored_topic = 'sports' where id = ${ids.plain!}`;
+    try {
+      const res = await app.request(`/articles/${ids.plain}`);
+      expect(res.status).toBe(200);
+      const story = ArticleDetailSchema.parse(await res.json());
+      expect(story.unscoredTopic).toBe('sports');
+      expect(story.scores).toEqual(AXIS_IDS.map(noScore));
+    } finally {
+      await sql`update articles set unscored_topic = null where id = ${ids.plain!}`;
+    }
   });
 
   it('returns the latest blend, its band and the score relative to each peer set', async () => {

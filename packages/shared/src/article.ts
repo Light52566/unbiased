@@ -16,6 +16,11 @@ export const ArticleSchema = z.object({
   /** Country the article is published for. */
   country: CountryCodeSchema,
   publishedAt: TimestampSchema,
+  /**
+   * Set (e.g. `sports`) when stories on this topic are kept but never scored, so the app says
+   * so instead of "not scored yet" (#846). Null or absent: scored as usual.
+   */
+  unscoredTopic: z.string().min(1).nullable().optional(),
 });
 export type Article = z.infer<typeof ArticleSchema>;
 

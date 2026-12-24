@@ -103,6 +103,7 @@ async def extract_pending(
     concurrency: int = 8,
     retry_delay: timedelta = EXTRACT_RETRY_DELAY,
     topics: TopicFilter | None = None,
+    unscored: TopicFilter | None = None,
     now: datetime | None = None,
 ) -> dict[str, int]:
     """Turn raw items that have not been extracted yet into articles, newest first.
@@ -116,7 +117,9 @@ async def extract_pending(
     are marked extracted with no article (#606).
 
     An item whose URL path or feed categories match a skipped topic (`topics`) is
-    marked extracted without fetching its page or storing an article.
+    marked extracted without fetching its page or storing an article. One that matches
+    an `unscored` topic instead (and no skipped one) is stored with that topic in
+    `unscored_topic`, so the score step never spends LLM budget on it (#846).
     """
     now = now or datetime.now(UTC)
     pending = await store.pending_items(limit, published_after=now - SCORE_WINDOW)
@@ -128,10 +131,13 @@ async def extract_pending(
             log.info("dropping %s: off-topic (%s)", item.url, topic)
             await store.mark_extracted(item)
             return ExtractStatus.OFF_TOPIC
+        keep_unscored = unscored.match(item.url, item.categories) if unscored else None
         async with gate:
             retry = item.extract_attempts + 1 < MAX_EXTRACT_ATTEMPTS
             try:
-                result = await extractor.extract_item(item, source, retry_transient=retry)
+                result = await extractor.extract_item(
+                    item, source, retry_transient=retry, unscored_topic=keep_unscored
+                )
             except PageFetchError as exc:
                 log.info("extracting %s deferred: %s", item.url, exc)
                 await store.defer_extract(item, retry_delay * 2**item.extract_attempts)
@@ -168,6 +174,7 @@ async def fetch_feeds(ctx: dict[str, Any]) -> dict[str, int]:
         ctx["extractor"],
         concurrency=fetcher.max_concurrency,
         topics=ctx.get("topics"),
+        unscored=ctx.get("unscored_topics"),
         now=fetcher.clock(),
     )
     return {
@@ -348,8 +355,11 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["page_http"] = page_client
     ctx["extractor"] = Extractor(page_client, PostgresArticleStore(pool), allowed=fetcher.allowed)
     # Off-topic stories (SKIP_TOPICS) are dropped before any page fetch or LLM call.
-    ctx["topics"] = TopicFilter.build(
-        load_topics(topics_file()), parse_skip_topics(settings.skip_topics)
+    # Stories of UNSCORED_TOPICS (sports) are stored but never scored (#846).
+    known_topics = load_topics(topics_file())
+    ctx["topics"] = TopicFilter.build(known_topics, parse_skip_topics(settings.skip_topics))
+    ctx["unscored_topics"] = TopicFilter.build(
+        known_topics, parse_skip_topics(settings.unscored_topics)
     )
     # One embedder for the life of the worker keeps the model in memory between runs.
     ctx["embedder"] = None

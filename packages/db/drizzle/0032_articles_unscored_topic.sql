@@ -1,0 +1,1 @@
+ALTER TABLE "articles" ADD COLUMN "unscored_topic" text;

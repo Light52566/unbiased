@@ -252,7 +252,7 @@ async function readEvent(
   // One extra row tells us whether another page exists.
   const rows = await sql<EventArticleRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
-        s.name as source_name, s.url as source_url,
+        a.unscored_topic, s.name as source_name, s.url as source_url,
         to_char(a.published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from event_articles ea
       join articles a on a.id = ea.article_id

@@ -1,8 +1,10 @@
-"""Off-topic filter: sports, celebrity and horoscope stories are dropped at extraction.
+"""Off-topic filter: celebrity and horoscope stories are dropped at extraction, and
+sports stories are stored but never scored.
 
 The bias axes don't measure them, so scoring them only spends the LLM budget (#605).
 Topic terms live in `data/topics/topics.yaml` (see the comment there for the format);
-`SKIP_TOPICS` picks which topics are dropped.
+`SKIP_TOPICS` picks which topics are dropped and `UNSCORED_TOPICS` which are kept
+unscored (#846). The same `TopicFilter` serves both.
 
 An item is off-topic when a whole segment of its URL path, or a whole feed category
 (or one part of a `Sports/Football` style category), equals a term. Whole segments
@@ -54,7 +56,7 @@ def load_topics(path: Path) -> dict[str, frozenset[str]]:
 
 
 def parse_skip_topics(value: str) -> tuple[str, ...]:
-    """Topic names from a comma-separated SKIP_TOPICS value; empty = none."""
+    """Topic names from a comma-separated SKIP_TOPICS or UNSCORED_TOPICS value; empty = none."""
     return tuple(t for t in (part.strip().lower() for part in value.split(",")) if t)
 
 
@@ -71,7 +73,7 @@ class TopicFilter:
         skip = list(skip)
         unknown = sorted(set(skip) - topics.keys())
         if unknown:
-            raise ValueError(f"SKIP_TOPICS has unknown topics {unknown}; known: {sorted(topics)}")
+            raise ValueError(f"unknown topics {unknown} in settings; known: {sorted(topics)}")
         return cls({term: topic for topic in skip for term in topics[topic]})
 
     def match(self, url: str, categories: Iterable[str] = ()) -> str | None:

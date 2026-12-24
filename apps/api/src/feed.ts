@@ -248,6 +248,7 @@ export interface ArticleSourceRow {
   language: string;
   country: string;
   published_at: Date;
+  unscored_topic: string | null;
   source_name: string;
   source_url: string;
 }
@@ -278,6 +279,7 @@ export function toFeedItem(
     language: row.language,
     country: row.country,
     publishedAt: row.published_at.toISOString(),
+    unscoredTopic: row.unscored_topic,
     source: { id: row.source_id, name: row.source_name, url: row.source_url },
     scores: AXIS_IDS.map((axis) =>
       globalScore(
@@ -298,7 +300,7 @@ export function makeListFeed(sql: Sql): ListFeed {
     // One extra row tells us whether another page exists.
     const rows = await sql<FeedRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
-        s.name as source_name, s.url as source_url,
+        a.unscored_topic, s.name as source_name, s.url as source_url,
         to_char(a.published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as cursor_at
       from articles a
       join sources s on s.id = a.source_id

@@ -90,7 +90,8 @@ class ScoreStore(Protocol):
         `published_at`, then fetch time (#606), so the LLM budget goes to the latest
         stories and articles that keep failing cannot fill every batch.
         An axis is left out while its next attempt is after `now`, and for good once it
-        has failed `max_attempts` times with that blend version."""
+        has failed `max_attempts` times with that blend version. Articles with an
+        `unscored_topic` (e.g. sports, #846) are never pending."""
         ...
 
     async def record_score_failures(

@@ -95,6 +95,10 @@
     "scores": {
       "title": "Yanlılık",
       "empty": "Bu haber henüz puanlanmadı. Yanlılık puanları haber incelendikten sonra görünür.",
+      "unscoredTopic": {
+        "sports": "Spor haberleri yanlılık açısından puanlanmaz. Yanlılık eksenleri bu haberleri ölçmez.",
+        "other": "Bu konudaki haberler yanlılık açısından puanlanmaz. Yanlılık eksenleri bu haberleri ölçmez."
+      },
       "noAxes": "Tüm yanlılık eksenlerini kapattınız. Ayarlar'dan bazılarını açın.",
       "noScore": "Bu eksende henüz puan yok.",
       "noPeers": "Bu eksende karşılaştırılacak başka haber henüz yok.",

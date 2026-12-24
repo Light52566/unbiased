@@ -210,4 +210,16 @@ describe.skipIf(!url)('GET /feed on Postgres', () => {
     expect(titlesOf(last)).toEqual([titles.trMicroEarlier]);
     expect(last.nextCursor).toBeNull();
   });
+
+  it('marks stories that are kept but never scored, such as sports (#846)', async () => {
+    await sql`update articles set unscored_topic = 'sports'
+      where source_id = ${ids.tr} and title = ${titles.trMicroEarlier}`;
+    const page = await get('countries=TR&limit=3');
+    expect(page.items.map((a) => [a.title, a.unscoredTopic])).toEqual([
+      [titles.trLate, null],
+      [titles.trMicro, null],
+      [titles.trMicroEarlier, 'sports'],
+    ]);
+    expect(page.items[2]!.scores.every((s) => s.score === null)).toBe(true);
+  });
 });

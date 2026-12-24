@@ -59,6 +59,7 @@ interface ArticleRow {
   language: string;
   country: string;
   published_at: Date;
+  unscored_topic: string | null;
   source_name: string;
   source_url: string;
   allowed: boolean;
@@ -225,7 +226,7 @@ export function makeGetArticle(
   return async (id, feed, { outlets } = {}) => {
     const [row] = await sql<ArticleRow[]>`
       select a.id, a.source_id, a.url, a.title, a.summary, a.language, a.country, a.published_at,
-        s.name as source_name, s.url as source_url,
+        a.unscored_topic, s.name as source_name, s.url as source_url,
         ${outletCondition(sql, outlets)} as allowed
       from articles a
       join sources s on s.id = a.source_id
@@ -242,6 +243,7 @@ export function makeGetArticle(
       language: row.language,
       country: row.country,
       publishedAt: row.published_at.toISOString(),
+      unscoredTopic: row.unscored_topic,
       source: { id: row.source_id, name: row.source_name, url: row.source_url },
       scores: await readScores(sql, id, feed, feedPeerLimit),
     };

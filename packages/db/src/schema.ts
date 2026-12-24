@@ -215,6 +215,11 @@ export const articles = pgTable(
     embedAttempts: integer('embed_attempts').notNull().default(0),
     /** When the worker gave up embedding this article; such articles are no longer pending. */
     embedFailedAt: timestamp('embed_failed_at', { withTimezone: true }),
+    /**
+     * Topic (worker UNSCORED_TOPICS, e.g. `sports`) whose stories are stored but never scored,
+     * so they use no LLM budget; null = scored as usual (#846).
+     */
+    unscoredTopic: text('unscored_topic'),
   },
   (t) => [
     uniqueIndex('articles_url_key').on(t.url),
