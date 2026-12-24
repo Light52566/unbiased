@@ -163,3 +163,34 @@ What changes (#694):
   `docker compose up -d --force-recreate jobs`. Old scores are kept.
 
 Remove the line (or empty it) and recreate `jobs` to switch the model off.
+
+## 6. Category model (#848)
+
+A third model sorts stories into the ten categories of #461 (`politics`, `world`,
+`economy`, `science-tech`, `health`, `environment`, `sports`, `arts-culture`,
+`crime-justice`, `society`). It is the fallback for stories that neither the outlet's
+section nor an LLM categorised. One multilingual model (`xlm-roberta-base`) covers every
+language.
+
+**Data.** `categories-all.jsonl` from the project folder's `training/kaggle/` (stories
+tagged in Claude threads, one row each with `category` and an optional `category2`).
+Add it to the same `unbiased-train` dataset together with
+`services/worker/training/train_category.py`. Each trainer reads only its own rows, so
+the bias models ignore the category file and the category model ignores the bias files.
+
+**Train.** In the same notebook, after the cell above:
+
+```python
+C = os.path.join(D, "train_category.py")  # imports train_classifier.py from the same folder
+!python {C} --data {D} --out /kaggle/working/cat-xlmr
+```
+
+It holds out whole outlets, as the bias models do, and prints top-1 accuracy, the
+top-2 hit rate (the main category among the model's first two), macro F1 and
+`baseline_accuracy` (always answering the commonest category), then precision and
+recall per category and, for each probability cut-off, the share of stories whose top
+probability reaches it (`coverage`) with the accuracy on those. The worker only
+assigns a category above a cut-off, so that table shows how many stories the model
+would tag, and how well. Defaults: 4 epochs, batch 16, learning rate 2e-5, 256 tokens.
+
+Download `cat-xlmr` from the output panel. Running it in the worker is a follow-up.

@@ -57,12 +57,17 @@ def data_files(paths: Sequence[Path]) -> list[Path]:
 
 
 def load_rows(
-    paths: Path | Sequence[Path], languages: Sequence[str] | None = None
+    paths: Path | Sequence[Path],
+    languages: Sequence[str] | None = None,
+    *,
+    field: str = "labels",
 ) -> list[dict[str, Any]]:
-    """Rows of every file (directories: every *.jsonl inside) whose language's primary
-    subtag is in `languages` (all when None). Each row's `language` becomes its primary
-    subtag, so "en-us" trains as "en". A row whose `id` was already read is skipped, so
-    overlapping files can be uploaded together."""
+    """Rows of every file (directories: every *.jsonl inside) that carry `field` (bias
+    `labels`, or `category` for train_category.py) and whose language's primary subtag is
+    in `languages` (all when None). Other rows are skipped before ids are compared, so the
+    category file and the bias files can share a dataset and ids (#848). Each row's
+    `language` becomes its primary subtag, so "en-us" trains as "en". A row whose `id` was
+    already read is skipped, so overlapping files can be uploaded together."""
     keep = {primary_language(x) for x in languages} if languages else None
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -71,6 +76,8 @@ def load_rows(
             if not line.strip():
                 continue
             row = json.loads(line)
+            if row.get(field) is None:
+                continue
             rid = str(row.get("id", ""))
             if rid and rid in seen:
                 continue
