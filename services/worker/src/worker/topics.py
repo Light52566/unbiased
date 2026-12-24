@@ -21,7 +21,7 @@ import yaml
 from worker.config import data_dir
 
 #: Separators inside one hierarchical category, e.g. "Sports > Football".
-_CATEGORY_PARTS = re.compile(r"\s*[/>|]\s*")
+CATEGORY_PARTS = re.compile(r"\s*[/>|]\s*")
 
 
 def topics_file() -> Path:
@@ -83,7 +83,7 @@ class TopicFilter:
             if topic:
                 return topic
         for category in categories:
-            for part in [category, *_CATEGORY_PARTS.split(category)]:
+            for part in [category, *CATEGORY_PARTS.split(category)]:
                 topic = self.terms.get(normalise_term(part))
                 if topic:
                     return topic

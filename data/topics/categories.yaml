@@ -1,0 +1,175 @@
+# The reader-facing categories (#461), found from the outlet's own section names.
+# The ids are the topic ids in packages/shared/src/topic.ts (CATEGORIES), which has the
+# labels readers see; a test in packages/db keeps the two lists equal.
+#
+# Format: category -> language (ISO 639-1) -> terms. A story belongs to a category when a
+# whole segment of its URL (`/ekonomi/`, or a subdomain such as `sport.`) or a whole feed
+# category equals a term. Terms of every language are matched on every outlet. Matching
+# ignores case and accents, and treats spaces, `-` and `_` as the same.
+#
+# Leave out section names that mix subjects (gündem, cronaca, Panorama),
+# lifestyle sections outside the ten categories (travel, food, motoring), and a country's
+# own name (España, Deutschland): a missing category is better than a wrong one, and the
+# story can still get one from the other outlets covering the same event.
+# A term may belong to one category only.
+politics:
+  en: [politics, elections, election, congress, white house, government, campaigns, policy]
+  tr: [siyaset, politika, secim]
+  de: [politik, innenpolitik, bundestag]
+  es: [politica, elecciones, congreso, senado]
+  fr: [politique, elections, presidentielles, presidentielle, election-presidentielle-2027]
+  it: [politica, elezioni]
+  pl: [polityka, wybory]
+world:
+  en:
+    [
+      world,
+      world news,
+      international,
+      foreign affairs,
+      global affairs,
+      europe,
+      middle east,
+      asia,
+      asia pacific,
+      africa,
+      americas,
+      latin america,
+    ]
+  tr: [dunya, dis politika, avrupa, amerika, ortadogu, orta dogu]
+  de: [ausland, welt, europa, amerika, asien, afrika]
+  es: [internacional, mundo, oriente proximo]
+  fr:
+    [
+      monde,
+      international,
+      moyen orient,
+      proche orient,
+      asie pacifique,
+      afrique,
+      amerique,
+      amerique du nord,
+      ameriques,
+    ]
+  it: [esteri, mondo]
+  pl: [swiat, ze swiata, konflikty zbrojne, dyplomacja]
+economy:
+  en:
+    [
+      economy,
+      business,
+      economics,
+      finance,
+      markets,
+      money,
+      economy and business,
+      business news,
+      personal finance,
+      real estate,
+      jobs,
+    ]
+  tr: [ekonomi, finans, borsa, turkiye ekonomisi, calisma yasami, piyasalar]
+  de: [wirtschaft, finanzen, boerse, unternehmen, verbraucher, marktberichte]
+  es: [economia, negocios, empresas, companias, vivienda, mercados]
+  fr: [economie, conjoncture, entreprises, bourse, immobilier, argent, societes]
+  it: [economia, finanza, risparmio, mercati, lavoro]
+  pl: [gospodarka, biznes, ekonomia, finanse, przemysl spozywczy, linie lotnicze]
+science-tech:
+  en:
+    [
+      science,
+      technology,
+      tech,
+      science tech,
+      science and technology,
+      space,
+      ai,
+      artificial intelligence,
+    ]
+  tr: [bilim, teknoloji, bilim teknoloji, bilim ve teknoloji, uzay]
+  de: [wissenschaft, wissen, technologie, netzwelt, netzpolitik, digital]
+  es: [ciencia, tecnologia, big vang]
+  fr: [sciences, science, technologies, tech, pixels, high tech, economie numerique, biologie]
+  it: [scienza, scienze, tecnologia, canale_scienza, canale_tecnologia]
+  pl: [nauka, technologie, technologia]
+health:
+  en: [health, health care, healthcare, medicine, wellness]
+  tr: [saglik]
+  de: [gesundheit]
+  es: [salud, sanidad, enfermedades]
+  fr: [sante]
+  it: [salute, sanita, canale_saluteebenessere]
+  pl: [zdrowie]
+environment:
+  en:
+    [
+      environment,
+      climate,
+      climate change,
+      climate environment,
+      climate and environment,
+      energy and environment,
+    ]
+  tr: [cevre, iklim, iklim krizi]
+  de: [umwelt, klima, klimawandel, oeko]
+  es: [medio ambiente, clima, clima y medio ambiente, sostenibilidad]
+  fr: [environnement, planete, climat, biodiversite]
+  it: [ambiente, clima, sostenibilita, canale_ambiente]
+  pl: [klimat, srodowisko, ekologia]
+sports:
+  en: [sport, sports, football, soccer, basketball, tennis, nfl, nba, mlb, nhl]
+  tr: [spor, futbol, basketbol, spor arena, sporarena]
+  de: [fussball, bundesliga]
+  es: [deportes, futbol, baloncesto]
+  fr: [rugby, cyclisme]
+  it: [calcio, serie a, sport news]
+  pl: [eurosport, pilka nozna, tenis, koszykowka]
+arts-culture:
+  en:
+    [
+      arts,
+      culture,
+      entertainment,
+      movies,
+      film,
+      music,
+      books,
+      theater,
+      theatre,
+      television,
+      tv,
+      art,
+      art and design,
+    ]
+  tr: [kultur, sanat, kultur sanat, sinema, kitap, muzik]
+  de: [kultur, kino, literatur, musik]
+  es: [cultura, cine, libros, teatro, teatros, musica, babelia, arte]
+  fr: [cinema, livres, musique, patrimoine, arts, theatre, series]
+  it:
+    [
+      cultura,
+      spettacoli,
+      spettacolo,
+      libri,
+      cultura e tempo libero,
+      cultura e spettacoli,
+      la lettura,
+      televisione,
+    ]
+  pl: [kultura, muzyka, muzyka popularna, ksiazki, teatr]
+crime-justice:
+  en: [crime, justice, law, courts, crime and justice, true crime, supreme court]
+  tr: [adliye, hukuk, yargi, polis adliye, asayis]
+  de: [justiz, kriminalitaet, recht]
+  es: [sucesos, justicia, tribunales]
+  fr: [police justice, justice, faits divers]
+  it: [giustizia, cronaca nera, mafia]
+  pl: [prawo, przestepczosc, kryminalne]
+society:
+  en: [society, education, religion, race, immigration, family]
+  tr: [toplum, yasam, egitim, kadin]
+  de: [gesellschaft, bildung]
+  es: [sociedad, educacion, igualdad]
+  fr: [societe, education, religions]
+  it: [societa, scuola, diritti, disabilita]
+  pl: [spoleczenstwo, edukacja]
