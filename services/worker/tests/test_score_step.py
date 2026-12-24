@@ -15,8 +15,9 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import ValidationError
 
 from worker.blend import blend, blend_version, uncertainty_band
+from worker.categorise import SectionMatcher, categories_file
 from worker.config import Settings
-from worker.jobs import build_scorers
+from worker.jobs import build_scorers, score_articles
 from worker.prior import PriorRating, SourceContext, SourcePriorScorer
 from worker.score_step import (
     SCORE_RETRY_DELAY,
@@ -27,6 +28,7 @@ from worker.score_step import (
 )
 from worker.scoring import AXIS_IDS, AxisId, DummyScorer, ScoreResult, ScorerRegistry
 from worker.store import PostgresScoreStore
+from worker.topics import load_topics
 
 NOW = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
 TR_SOURCE = SourceContext(
@@ -408,6 +410,39 @@ async def test_postgres_never_offers_unscored_topic_articles(
         assert await cur.fetchall() == [(politics,)]
     assert len(client.messages.calls) == len(AXIS_IDS)
     assert not any("Derbide" in str(call) for call in client.messages.calls)
+
+
+async def test_score_job_skips_stories_categorised_as_sports(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    """The extract step knows only `spor` and `sport(s)`; the category covers the rest."""
+    now = datetime.now(UTC)
+    paths = ("deportes/derbi", "calcio/derby", "economia/pib")
+    ids = {path: await add_tr_article(pg_pool, now) for path in paths}
+    async with pg_pool.connection() as conn:
+        for topic in ("sports", "economy"):
+            await conn.execute(
+                'INSERT INTO topics (id, name) VALUES (%s, \'{"en": "x"}\') ON CONFLICT DO NOTHING',
+                (topic,),
+            )
+        for path, id_ in ids.items():
+            await conn.execute(
+                "UPDATE articles SET url = %s WHERE id = %s", (f"https://example.es/{path}", id_)
+            )
+    matcher = SectionMatcher.build(load_topics(categories_file()))
+
+    result = await score_articles(
+        {"pool": pg_pool, "scorers": llm_registry(), "categories": matcher}
+    )
+
+    assert (result["articles"], result["scored"]) == (1, 3)
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute("SELECT id::text, unscored_topic FROM articles")
+        assert dict(await cur.fetchall()) == {
+            ids["deportes/derbi"]: "sports",
+            ids["calcio/derby"]: "sports",
+            ids["economia/pib"]: None,
+        }
 
 
 async def test_postgres_pending_is_newest_published_first(

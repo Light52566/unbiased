@@ -29,7 +29,7 @@ from worker.budget import (
     score_slots,
     secondary_budget,
 )
-from worker.categorise import SectionMatcher, categories_file, categorise
+from worker.categorise import CategoriseResult, SectionMatcher, categories_file, categorise
 from worker.category_classifier import classify_categories, load_category_model
 from worker.classifier_scorer import ClassifierScorer
 from worker.cluster import cluster_pending
@@ -204,7 +204,13 @@ async def embed_articles(ctx: dict[str, Any]) -> dict[str, int]:
 
 async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
     """Cron job: score new articles on every axis, blend the signals and store them.
-    Axes that keep failing are retried with back-off, at most SCORE_MAX_ATTEMPTS times."""
+    Axes that keep failing are retried with back-off, at most SCORE_MAX_ATTEMPTS times.
+    Articles are categorised first, so a new story in one of UNSCORED_TOPICS is not scored."""
+    try:
+        await _categorise(ctx)
+    except Exception:
+        # Better to score a few sports stories than to stop scoring.
+        log.exception("categorising before scoring failed")
     store = PostgresScoreStore(ctx["pool"])
     result = await score_pending(
         store,
@@ -237,13 +243,7 @@ async def categorise_articles(ctx: dict[str, Any]) -> dict[str, int]:
     start covers every stored article, later runs the recent ones. With CATEGORY_MODEL_DIR
     set, the category model then tags recent stories that are still untagged and have no
     LLM score (`worker.category_classifier`)."""
-    store = PostgresCategoryStore(ctx["pool"])
-    everything = not ctx.get("categories_backfilled", False)
-    result = await categorise(
-        store, ctx["categories"], now=datetime.now(UTC), everything=everything
-    )
-    ctx["categories_backfilled"] = True
-    out = asdict(result)
+    out = asdict(await _categorise(ctx))
     model = ctx.get("category_model")
     if model is not None:
         # After the section and event pass, so it only sees stories they left untagged;
@@ -253,6 +253,21 @@ async def categorise_articles(ctx: dict[str, Any]) -> dict[str, int]:
         )
         out |= {f"classifier_{k}": v for k, v in asdict(classified).items()}
     return out
+
+
+async def _categorise(ctx: dict[str, Any]) -> CategoriseResult:
+    """The section and event pass of `categorise_articles`. Articles it finds in one of
+    UNSCORED_TOPICS are marked, which covers sections the extract step's short term list
+    (`topics.yaml`) misses, such as /deportes/ or /calcio/."""
+    store = PostgresCategoryStore(ctx["pool"])
+    everything = not ctx.get("categories_backfilled", False)
+    result = await categorise(
+        store, ctx["categories"], now=datetime.now(UTC), everything=everything
+    )
+    ctx["categories_backfilled"] = True
+    if topics := parse_skip_topics(get_settings().unscored_topics):
+        await store.mark_unscored(topics)
+    return result
 
 
 async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:

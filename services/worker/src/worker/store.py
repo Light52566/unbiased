@@ -564,6 +564,16 @@ class PostgresCategoryStore:
             for id_, url, event, tags, current, others in rows
         ]
 
+    async def mark_unscored(self, topic_ids: Sequence[str]) -> int:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE articles a SET unscored_topic = t.topic_id FROM article_topics t"
+                " WHERE t.article_id = a.id AND t.topic_id = ANY(%s)"
+                " AND a.unscored_topic IS NULL",
+                (list(topic_ids),),
+            )
+            return max(cur.rowcount, 0)
+
     async def replace_categories(self, changes: Mapping[str, Sequence[Assignment]]) -> None:
         async with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
             await cur.execute(
