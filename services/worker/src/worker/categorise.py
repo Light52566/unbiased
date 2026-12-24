@@ -147,6 +147,11 @@ def assign(items: Sequence[CategoryItem], matcher: SectionMatcher) -> dict[str, 
 
 
 class CategoryStore(Protocol):
+    async def mark_unscored(self, topic_ids: Sequence[str]) -> int:
+        """Set `unscored_topic` on articles tagged with one of `topic_ids` that have none,
+        so the score step skips them. Scores they already have stay. Returns how many."""
+        ...
+
     async def articles_since(self, since: datetime | None) -> list[CategoryItem]:
         """Articles published at or after `since` (None = all), with their current rows."""
         ...
