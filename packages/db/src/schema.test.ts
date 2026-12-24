@@ -3,8 +3,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { AXIS_IDS } from '@unbiased/shared';
+import { AXIS_IDS, CATEGORIES, TopicSchema } from '@unbiased/shared';
 import { getTableConfig } from 'drizzle-orm/pg-core';
+import { parse } from 'yaml';
 
 import { migrationsFolder } from './migrate.ts';
 import {
@@ -156,6 +157,18 @@ describe('axis seed', () => {
         assert.ok(text.en, `${axis.id}: missing en`);
         assert.ok(text.tr, `${axis.id}: missing tr`);
       }
+    }
+  });
+});
+
+describe('categories', () => {
+  it('are the ones the worker finds in data/topics/categories.yaml, labelled in en and tr', () => {
+    const file = new URL('../../../data/topics/categories.yaml', import.meta.url);
+    const sections = parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(CATEGORIES.map((c) => c.id).sort(), Object.keys(sections).sort());
+    for (const category of CATEGORIES) {
+      TopicSchema.parse(category);
+      assert.ok(category.name.tr, `${category.id}: missing tr`);
     }
   });
 });

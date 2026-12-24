@@ -29,17 +29,34 @@ Turkish or German, and readers must see its name in their UI language.
 has at least one of them (OR); the field combines with every other Filter field by AND.
 `GET /feed` takes it as `topics=economy,migration`. Clients send ids, never labels.
 
-**Assignment (worker, follow-up issue)**: a fixed, curated topic list is seeded with `en`
-and `tr` labels. The worker assigns topics after the embed step by comparing the article's
-multilingual embedding (BGE-M3) with an embedding of each topic's labels and descriptions
-in every language, keeping topics above a similarity threshold. This needs no paid LLM, works
-the same for any article language, and runs in CI. The assigner is versioned in
-`assigned_by`. Topics are not bias scores, so re-tagging replaces an article's rows instead
-of keeping history; `assigned_by` shows which assigner wrote each row.
+**Topics**: the ten reader-facing categories in `CATEGORIES` (`packages/shared/src/topic.ts`),
+a short form of the IPTC Media Topics top level, seeded with `en` and `tr` labels.
+
+**Assignment** (`worker.categorise`, #461; replaces the embedding plan first written here).
+An article gets up to two categories from two free signals:
+
+1. The outlet's own section: its URL, else its feed categories, matched against the section
+   names in `data/topics/categories.yaml` (`topic-section@…`).
+2. Without one, the categories most categorised articles of its event have (`topic-event@…`,
+   with their share as `confidence`).
+
+Articles with neither stay uncategorised. Other assigners write their own rows and rank
+between the two: an LLM, then a fine-tuned classifier for stories without a section that no
+LLM read (both planned). They take only articles with no rows or only `topic-event` ones, and
+upsert over the latter; the category step then steps back and lets their rows vote.
+
+In a survey of 1,583 live feed items from 28 launch outlets (2026-12-24), the section alone
+categorised 53%. The original plan compared BGE-M3 vectors with vectors of the topic labels;
+that needs a similarity threshold tuned on labelled articles, which we don't have, while an
+outlet's section is its editors' own choice.
+
+The first run after a worker start covers every stored article (the backfill), later runs the
+last 14 days.
+
+Topics are not bias scores, so re-tagging replaces an article's rows instead of keeping
+history; `assigned_by` shows which assigner wrote each row.
 
 ## Consequences
 
-- The topic filter ships now; it matches nothing until the worker (or a manual seed) writes
-  `article_topics` rows.
-- Adding a topic is a data change (insert a row with its labels), not a schema change.
-- Changing the assigner means bumping its version in `assigned_by`.
+- Adding a topic means adding it to `CATEGORIES` and `categories.yaml`; no schema change.
+- Changing the assigner or its terms means bumping its version in `assigned_by`.

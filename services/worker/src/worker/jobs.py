@@ -1,7 +1,8 @@
 """Background job runner (arq on Redis).
 
 Run with: `uv run arq worker.jobs.WorkerSettings`.
-Pipeline: fetch_feeds -> embed_articles -> score_articles, cluster_articles;
+Pipeline: fetch_feeds -> embed_articles -> score_articles, cluster_articles
+-> categorise_articles;
 merge_open_events, then delete_quiet_events, nightly.
 """
 
@@ -28,6 +29,7 @@ from worker.budget import (
     score_slots,
     secondary_budget,
 )
+from worker.categorise import SectionMatcher, categories_file, categorise
 from worker.classifier_scorer import ClassifierScorer
 from worker.cluster import cluster_pending
 from worker.config import Settings, get_settings
@@ -51,6 +53,7 @@ from worker.score_step import SCORE_WINDOW, score_pending
 from worker.scoring import DummyScorer, ScorerRegistry
 from worker.store import (
     PostgresArticleStore,
+    PostgresCategoryStore,
     PostgresClusterStore,
     PostgresEmbedStore,
     PostgresFetchStore,
@@ -219,6 +222,19 @@ async def cluster_articles(ctx: dict[str, Any]) -> dict[str, int]:
     return asdict(result)
 
 
+async def categorise_articles(ctx: dict[str, Any]) -> dict[str, int]:
+    """Cron job: tag articles with the reader-facing categories, from their outlet's
+    section or their event's other articles (`worker.categorise`). The first run after a
+    start covers every stored article, later runs the recent ones."""
+    store = PostgresCategoryStore(ctx["pool"])
+    everything = not ctx.get("categories_backfilled", False)
+    result = await categorise(
+        store, ctx["categories"], now=datetime.now(UTC), everything=everything
+    )
+    ctx["categories_backfilled"] = True
+    return asdict(result)
+
+
 async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:
     """Nightly cron job: merge open events whose centroids reach EVENT_MERGE_THRESHOLD
     and that share EVENT_MERGE_MIN_SHARED_ENTITIES named entities (`worker.merge`)."""
@@ -351,6 +367,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["topics"] = TopicFilter.build(
         load_topics(topics_file()), parse_skip_topics(settings.skip_topics)
     )
+    ctx["categories"] = SectionMatcher.build(load_topics(categories_file()))
     # One embedder for the life of the worker keeps the model in memory between runs.
     ctx["embedder"] = None
     if importlib.util.find_spec("sentence_transformers"):
@@ -393,6 +410,14 @@ class WorkerSettings:
             cluster_articles,
             # After embed_articles has stored the run's new vectors.
             minute=set(range(4, 60, FETCH_EVERY_MINUTES)),
+            timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
+        ),
+        cron(
+            categorise_articles,
+            # Half a minute after cluster_articles, so articles without a section can follow
+            # their event; minute 1 is left to the nightly jobs.
+            minute=set(range(4, 60, FETCH_EVERY_MINUTES)),
+            second=30,
             timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
         ),
         cron(

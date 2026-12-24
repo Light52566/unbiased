@@ -27,6 +27,8 @@
   up to date. An article is in at most one event (unique index on `article_id`).
   The nightly merge moves an absorbed event's `event_articles` rows (with their
   original `similarity`) to the kept event and deletes the absorbed one.
+- `article_topics`: an article's categories. The category step replaces only rows whose
+  `assigned_by` names one of its own assigners.
 """
 
 import json
@@ -39,6 +41,7 @@ from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from worker.categorise import ASSIGNER_NAMES, Assignment, CategoryItem
 from worker.cluster import ClusterItem, EventMatch, updated_centroid
 from worker.embed import EmbedItem
 from worker.extract import Article, summary_hash
@@ -515,6 +518,67 @@ class PostgresClusterStore:
                 # rolled back with it.
                 return False
         return True
+
+
+class PostgresCategoryStore:
+    """`worker.categorise.CategoryStore` on `article_topics`."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def articles_since(self, since: datetime | None) -> list[CategoryItem]:
+        # An article's URL may be the page's canonical one, not the feed's, so its feed item
+        # is found by URL or title among the source's items with the same time.
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT a.id::text, a.url, e.event_id::text,"
+                " coalesce((SELECT r.categories FROM raw_items r"
+                "  WHERE r.source_id = a.source_id AND r.published_at = a.published_at"
+                "  AND (r.url = a.url OR r.title = a.title)"
+                "  ORDER BY r.url = a.url DESC, r.id LIMIT 1), '{}'),"
+                " coalesce((SELECT jsonb_agg(jsonb_build_array("
+                "   t.topic_id, t.assigned_by, round(t.confidence::numeric, 3)))"
+                "  FROM article_topics t WHERE t.article_id = a.id"
+                "  AND split_part(t.assigned_by, '@', 1) = ANY(%s)), '[]'),"
+                " ARRAY(SELECT t.topic_id FROM article_topics t WHERE t.article_id = a.id"
+                "  AND split_part(t.assigned_by, '@', 1) <> ALL(%s)"
+                "  ORDER BY t.confidence DESC NULLS LAST, t.topic_id)"
+                " FROM articles a LEFT JOIN event_articles e ON e.article_id = a.id"
+                " WHERE %s::timestamptz IS NULL OR a.published_at >= %s"
+                " ORDER BY a.published_at, a.id",
+                (list(ASSIGNER_NAMES), list(ASSIGNER_NAMES), since, since),
+            )
+            rows = await cur.fetchall()
+        return [
+            CategoryItem(
+                id_,
+                url,
+                tuple(tags),
+                event,
+                frozenset(Assignment(*t) for t in current),
+                tuple(others),
+            )
+            for id_, url, event, tags, current, others in rows
+        ]
+
+    async def replace_categories(self, changes: Mapping[str, Sequence[Assignment]]) -> None:
+        async with self.pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+            await cur.execute(
+                "DELETE FROM article_topics WHERE article_id = ANY(%s::uuid[])"
+                " AND split_part(assigned_by, '@', 1) = ANY(%s)",
+                (list(changes), list(ASSIGNER_NAMES)),
+            )
+            # A category another assigner just wrote wins; an article pruned meanwhile is skipped.
+            await cur.executemany(
+                "INSERT INTO article_topics (article_id, topic_id, assigned_by, confidence)"
+                " SELECT a.id, %s, %s, %s FROM articles a WHERE a.id = %s"
+                " ON CONFLICT (article_id, topic_id) DO NOTHING",
+                [
+                    (a.topic_id, a.assigned_by, a.confidence, id_)
+                    for id_, assignments in changes.items()
+                    for a in assignments
+                ],
+            )
 
 
 class PostgresMergeStore:

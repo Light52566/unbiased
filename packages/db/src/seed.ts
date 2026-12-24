@@ -1,9 +1,9 @@
 import { eq, sql } from 'drizzle-orm';
-import type { AxisId } from '@unbiased/shared';
+import { CATEGORIES, type AxisId } from '@unbiased/shared';
 
 import { createDb, type Database } from './client.ts';
 import { isMain } from './is-main.ts';
-import { articles, biasAxes, rawItems, sources } from './schema.ts';
+import { articles, biasAxes, rawItems, sources, topics } from './schema.ts';
 import {
   loadSourceLists,
   normaliseHomepage,
@@ -97,7 +97,8 @@ export function renames(entries: SourceEntry[]): { from: string; to: string }[] 
 }
 
 /**
- * Inserts or updates the bias axes and the curated sources (matched on homepage URL).
+ * Inserts or updates the bias axes, the categories (`topics`) and the curated sources (matched
+ * on homepage URL).
  * Safe to run repeatedly. Throws before touching the database if a source list is invalid.
  *
  * Feed URLs are unique (sources_feed_url_key). When a curated entry's feed URL is held by
@@ -194,6 +195,10 @@ async function upsert(tx: Tx, rows: SourceRow[]): Promise<void> {
         positivePole: sql`excluded.positive_pole`,
       },
     });
+  await tx
+    .insert(topics)
+    .values(CATEGORIES.map(({ id, name }) => ({ id, name })))
+    .onConflictDoUpdate({ target: topics.id, set: { name: sql`excluded.name` } });
   if (!rows.length) return;
   await tx
     .insert(sources)
@@ -227,5 +232,7 @@ if (isMain(import.meta.url)) {
       `cleared feed_url ${r.feedUrl} on ${r.url} (now held by a curated source)\n`,
     );
   }
-  process.stdout.write(`seeded ${axisSeed.length} bias axes and ${result.sources} sources\n`);
+  process.stdout.write(
+    `seeded ${axisSeed.length} bias axes, ${CATEGORIES.length} categories and ${result.sources} sources\n`,
+  );
 }

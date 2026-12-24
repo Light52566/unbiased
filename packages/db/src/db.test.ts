@@ -8,11 +8,19 @@ import { after, before, describe, it } from 'node:test';
 
 import { fileURLToPath } from 'node:url';
 
+import { CATEGORIES } from '@unbiased/shared';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { createDb } from './client.ts';
 import { runMigrations } from './migrate.ts';
-import { articles, articleScores, EMBEDDING_DIMENSIONS, rawItems, sources } from './schema.ts';
+import {
+  articles,
+  articleScores,
+  EMBEDDING_DIMENSIONS,
+  rawItems,
+  sources,
+  topics,
+} from './schema.ts';
 import { seed } from './seed.ts';
 import { loadSourceLists } from './source-list.ts';
 
@@ -74,6 +82,13 @@ describe('database', { skip: url ? false : 'DATABASE_URL not set' }, () => {
       sql`SELECT indexdef FROM pg_indexes WHERE indexname = 'articles_embedding_hnsw_idx'`,
     );
     assert.match(String(idx[0]?.indexdef), /USING hnsw .*vector_cosine_ops/);
+  });
+
+  it('seeds the reader-facing categories with their labels', async () => {
+    const ids = CATEGORIES.map((c) => c.id);
+    const rows = await conn.db.select().from(topics).where(inArray(topics.id, ids));
+    assert.equal(rows.length, CATEGORIES.length);
+    assert.equal(rows.find((r) => r.id === 'economy')?.name.tr, 'Ekonomi');
   });
 
   it('keeps old scores when a new scorer version scores the same article and axis', async () => {

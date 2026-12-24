@@ -12,6 +12,7 @@ from worker.jobs import (
     MERGE_MINUTE,
     PRUNE_MINUTE,
     WorkerSettings,
+    categorise_articles,
     cluster_articles,
     delete_quiet_events,
     embed_articles,
@@ -111,7 +112,7 @@ async def test_ping_job_returns_pong() -> None:
 
 def test_worker_settings_register_jobs() -> None:
     assert ping in WorkerSettings.functions
-    fetch, embed, score, cluster, merge, prune = WorkerSettings.cron_jobs
+    fetch, embed, score, cluster, categorise, merge, prune = WorkerSettings.cron_jobs
     assert merge.coroutine is merge_open_events
     assert (merge.hour, merge.minute) == ({MERGE_HOUR_UTC}, {MERGE_MINUTE})
     assert MERGE_MINUTE % FETCH_EVERY_MINUTES != 0  # not in a 5-minute job's slot
@@ -120,6 +121,8 @@ def test_worker_settings_register_jobs() -> None:
     assert PRUNE_MINUTE > MERGE_MINUTE  # after the merge
     assert PRUNE_MINUTE % FETCH_EVERY_MINUTES not in (0, 2, 3, 4)  # free of 5-minute jobs
     assert cluster.coroutine is cluster_articles
+    assert categorise.coroutine is categorise_articles
+    assert (categorise.minute, categorise.second) == (cluster.minute, 30)
     assert cluster.minute == set(range(4, 60, FETCH_EVERY_MINUTES))
     assert score.coroutine is score_articles
     assert score.minute == set(range(3, 60, FETCH_EVERY_MINUTES))
