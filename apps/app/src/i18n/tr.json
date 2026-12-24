@@ -405,6 +405,8 @@
   "filters": {
     "open": "Filtreler",
     "title": "Haberleri filtrele",
+    "categories": "Kategoriler",
+    "unknownCategory": "Bilinmeyen kategori",
     "sources": "Kaynaklar",
     "countries": "Ülkeler",
     "languages": "Diller",

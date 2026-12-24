@@ -405,6 +405,8 @@
   "filters": {
     "open": "Filters",
     "title": "Filter stories",
+    "categories": "Categories",
+    "unknownCategory": "Unknown category",
     "sources": "Sources",
     "countries": "Countries",
     "languages": "Languages",

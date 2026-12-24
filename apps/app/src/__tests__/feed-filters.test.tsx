@@ -37,6 +37,7 @@ const turkish: Filter = {
   languages: ['tr'],
   dateRange: { from: '2026-12-01T00:00:00+03:00', to: '2026-12-08T00:00:00+03:00' },
   eventIds: ['3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c'],
+  topics: ['economy'],
   axisRanges: [
     { axis: 'economic', min: -0.5, max: 0.25 },
     { axis: 'government_alignment', min: 0.33 },
@@ -187,7 +188,7 @@ describe('filter in the URL', () => {
 describe('filter chips', () => {
   it('has one chip per constraint, each removable on its own', () => {
     const chips = filterChips(turkish);
-    expect(chips).toHaveLength(8);
+    expect(chips).toHaveLength(9);
     let filter = turkish;
     for (const chip of chips) {
       const before = filterChips(filter).length;
@@ -321,6 +322,37 @@ describe('feed filters on screen', () => {
 
     await act(async () => fireEvent.press(screen.getByLabelText(tr.clear)));
     expect(urlParams().toString()).toBe('');
+  });
+
+  it('filters by several categories, with Turkish labels and removable chips', async () => {
+    const fetchMock = mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+    view = await renderRouter(routes, { initialUrl: '/' });
+    await screen.findByText('Story 1');
+    await act(async () => fireEvent.press(screen.getByLabelText(tr.open)));
+    expect(screen.getByText(tr.categories)).toBeTruthy();
+
+    await act(async () => fireEvent.press(screen.getByLabelText('Ekonomi')));
+    await act(async () => fireEvent.press(screen.getByLabelText('Bilim ve Teknoloji')));
+    expect(urlParams().get('topics')).toBe('economy,science-tech');
+    expect(new URL(fetchMock.mock.calls.at(-1)![0]).searchParams.get('topics')).toBe(
+      'economy,science-tech',
+    );
+    expect(screen.getByLabelText('Ekonomi')).toBeChecked();
+    expect(screen.getByLabelText('Spor')).not.toBeChecked();
+
+    const chip = tr.remove.replace('{{label}}', 'Ekonomi');
+    await act(async () => fireEvent.press(screen.getByLabelText(chip)));
+    expect(urlParams().get('topics')).toBe('science-tech');
+  });
+
+  it('names categories in English, and one it does not know', async () => {
+    mockFeedPages({ items: [makeArticle(1)], nextCursor: null });
+    view = await renderRouter(routes, { initialUrl: '/?topics=arts-culture,retired' });
+    await screen.findByText('Story 1');
+    await act(async () => setLocale('en'));
+    expect(screen.getByText('Arts & Culture ✕')).toBeTruthy();
+    expect(screen.getByText(`${resources.en.filters.unknownCategory} ✕`)).toBeTruthy();
+    await act(async () => setLocale('tr'));
   });
 
   it('sets an axis range with Turkish pole labels and removes it with "Any"', async () => {
