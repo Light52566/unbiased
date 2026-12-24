@@ -33,11 +33,16 @@ from typing import Protocol
 from urllib.parse import unquote, urlsplit
 
 from worker.config import data_dir
-from worker.topics import CATEGORY_PARTS, normalise_term
+from worker.topics import CATEGORY_PARTS, load_topics, normalise_term
 
 #: Bump when the matching rules or `categories.yaml` change.
 SECTION_ASSIGNER = "topic-section@1.0.0"
 EVENT_ASSIGNER = "topic-event@1.0.0"
+#: Rows the score step writes from the LLM answers (`PostgresScoreStore.save_categories`).
+LLM_ASSIGNER = "topic-llm@1.0.0"
+#: Assigners whose rows an LLM's categories replace; any other row (a section's, or one set
+#: by hand) outranks the LLM.
+BELOW_LLM = ("topic-event", "topic-classifier", "topic-llm")
 ASSIGNERS = (SECTION_ASSIGNER, EVENT_ASSIGNER)
 #: What `assigned_by` starts with for rows this step owns, whatever their version.
 ASSIGNER_NAMES = tuple(a.split("@")[0] for a in ASSIGNERS)
@@ -52,6 +57,18 @@ _SEPARATORS = re.compile(r"[\s_-]+")
 def categories_file() -> Path:
     """`categories.yaml` in TOPICS_DIR, or `data/topics` in the source checkout."""
     return data_dir("TOPICS_DIR", "data/topics") / "categories.yaml"
+
+
+def category_ids() -> tuple[str, ...]:
+    """The ids of the reader-facing categories, in the order of `categories.yaml`."""
+    return tuple(load_topics(categories_file()))
+
+
+def majority(answers: Sequence[Sequence[str]]) -> list[str]:
+    """Categories in more than half of `answers`, most frequent first; an answer that
+    names none counts. Ties keep the order in which the answers named them."""
+    counts = Counter(c for answer in answers for c in dict.fromkeys(answer))
+    return [c for c, n in counts.most_common() if n * 2 > len(answers)][:MAX_CATEGORIES]
 
 
 def section_key(text: str) -> str:

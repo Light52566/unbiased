@@ -41,7 +41,13 @@ from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
-from worker.categorise import ASSIGNER_NAMES, Assignment, CategoryItem
+from worker.categorise import (
+    ASSIGNER_NAMES,
+    BELOW_LLM,
+    LLM_ASSIGNER,
+    Assignment,
+    CategoryItem,
+)
 from worker.category_classifier import LLM_SCORER_NAMES, CategoryCandidate
 from worker.cluster import ClusterItem, EventMatch, updated_centroid
 from worker.embed import EmbedItem
@@ -846,3 +852,20 @@ class PostgresScoreStore:
                 rows,
             )
             return max(cur.rowcount, 0)
+
+    async def save_categories(self, article_id: str, topic_ids: Sequence[str]) -> None:
+        async with self.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "SELECT 1 FROM article_topics WHERE article_id = %s"
+                " AND split_part(assigned_by, '@', 1) <> ALL(%s) LIMIT 1",
+                (article_id, list(BELOW_LLM)),
+            )
+            if await cur.fetchone():
+                return
+            await conn.execute("DELETE FROM article_topics WHERE article_id = %s", (article_id,))
+            await conn.execute(
+                "INSERT INTO article_topics (article_id, topic_id, assigned_by)"
+                " SELECT %s, id, %s FROM topics WHERE id = ANY(%s)"
+                " ON CONFLICT (article_id, topic_id) DO NOTHING",
+                (article_id, LLM_ASSIGNER, list(topic_ids)),
+            )

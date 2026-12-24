@@ -52,6 +52,7 @@ class MemoryScoreStore:
     def __init__(self, articles: Sequence[PendingArticle]) -> None:
         self.articles = list(articles)
         self.rows: dict[tuple[str, str, str], ScoreResult] = {}
+        self.categories: dict[str, list[str]] = {}
         #: (article id, axis, blend version) -> (failed attempts, next attempt time).
         self.attempts: dict[tuple[str, str, str], tuple[int, datetime]] = {}
 
@@ -95,6 +96,9 @@ class MemoryScoreStore:
                 self.rows[key] = r
                 new += 1
         return new
+
+    async def save_categories(self, article_id: str, topic_ids: Sequence[str]) -> None:
+        self.categories[article_id] = list(topic_ids)
 
 
 def tr_article(id_: str = "tr-1", title: str = TR_TITLE) -> PendingArticle:
@@ -329,6 +333,73 @@ async def add_tr_article(
              published_at or fetched_at, fetched_at, article_id),
         )  # fmt: skip
     return article_id
+
+
+def reply_with(*answers: Sequence[str]) -> FakeClient:
+    """An LLM naming the given categories, one answer per call."""
+    replies = iter(answers)
+
+    def reply(_: dict[str, Any]) -> str:
+        return json.dumps({"score": 0, "confidence": 0.5, "evidence": [], "rationale": "",
+                           "categories": next(replies)})  # fmt: skip
+
+    return FakeClient(reply)
+
+
+@pytest.mark.parametrize(
+    ("answers", "stored"),
+    [
+        ((["economy", "politics"], ["economy"], ["economy", "politics"]), ["economy", "politics"]),
+        ((["economy"], ["economy", "gardening"], ["health"]), ["economy"]),
+        ((["economy"], [], []), None),
+    ],
+)
+async def test_categories_most_llm_answers_agree_on_are_stored(
+    answers: tuple[list[str], ...], stored: list[str] | None
+) -> None:
+    store = MemoryScoreStore([tr_article()])
+    registry = ScorerRegistry()
+    registry.enable(fake_scorer(reply_with(*answers)))
+    result = await score_pending(store, SourcePriorScorer(), registry, now=NOW, limit=10)
+    assert result.scored == 3
+    assert store.categories.get("tr-1") == stored
+
+
+async def test_postgres_llm_categories_rank_below_the_section(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    store = PostgresScoreStore(pg_pool)
+    before = {"none": None, "event": "topic-event@1.0.0", "model": "topic-classifier@1.0.0+x",
+              "section": "topic-section@1.0.0", "hand": "manual"}  # fmt: skip
+    ids = {key: await add_tr_article(pg_pool, NOW) for key in before}
+    async with pg_pool.connection() as conn:
+        for topic in ("health", "economy"):
+            await conn.execute(
+                'INSERT INTO topics (id, name) VALUES (%s, \'{"en": "x"}\') ON CONFLICT DO NOTHING',
+                (topic,),
+            )
+        for key, assigner in before.items():
+            if assigner:
+                await conn.execute(
+                    "INSERT INTO article_topics (article_id, topic_id, assigned_by)"
+                    " VALUES (%s, 'health', %s)",
+                    (ids[key], assigner),
+                )
+    for id_ in ids.values():
+        await store.save_categories(id_, ["economy"])
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT article_id::text, topic_id, assigned_by FROM article_topics"
+        )
+        rows = {r[0]: r[1:] for r in await cur.fetchall()}
+    llm = ("economy", "topic-llm@1.0.0")
+    assert {key: rows[id_] for key, id_ in ids.items()} == {
+        "none": llm,
+        "event": llm,
+        "model": llm,
+        "section": ("health", "topic-section@1.0.0"),
+        "hand": ("health", "manual"),
+    }
 
 
 async def test_postgres_store_never_overwrites(pg_pool: AsyncConnectionPool[Any]) -> None:

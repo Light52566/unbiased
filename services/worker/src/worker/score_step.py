@@ -15,6 +15,10 @@ the same blend version the axis is no longer retried (#374). A scorer over its
 budget (`worker.budget`) is not a failure: the axis is tried again later, and until then
 the scorers that did answer are blended as above. With the whole budget spent nothing
 answers and the axis waits for the next UTC day.
+
+The LLM answers also name the article's categories (#855); those that more than half of this
+run's LLM answers agree on are stored as `topic-llm` rows, unless the outlet's section already
+gave the article a category.
 """
 
 import asyncio
@@ -26,6 +30,7 @@ from typing import Protocol
 
 from worker.blend import blend, blend_version, disagreement, widen
 from worker.budget import BudgetExhausted
+from worker.categorise import majority
 from worker.prior import SourceContext, SourcePriorScorer
 from worker.scoring import (
     AXIS_IDS,
@@ -35,6 +40,7 @@ from worker.scoring import (
     ScorerRegistry,
     check_score,
     is_classifier,
+    is_llm,
 )
 
 log = logging.getLogger(__name__)
@@ -103,6 +109,11 @@ class ScoreStore(Protocol):
 
     async def save_scores(self, article_id: str, results: Sequence[ScoreResult]) -> int:
         """Insert rows that are not stored yet; return how many were new. Never updates."""
+        ...
+
+    async def save_categories(self, article_id: str, topic_ids: Sequence[str]) -> None:
+        """Make `topic_ids` the article's categories, replacing those of its event or the
+        classifier. Does nothing if its section or a person gave it any."""
         ...
 
 
@@ -239,6 +250,13 @@ async def score_pending(
             failures.append((article.id, axis, versions[axis]))
     for article_id, rows in by_article.items():
         await store.save_scores(article_id, rows)
+        # Component rows of the LLMs only: not the prior, the blends or the classifiers.
+        answers = [r.categories for r in rows if is_llm(r.scorer_version)]
+        if categories := majority(answers):
+            try:
+                await store.save_categories(article_id, categories)
+            except Exception:
+                log.exception("storing the categories of article %s failed", article_id)
     if failures:
         await store.record_score_failures(failures, now=now, delay=retry_delay)
     return ScoreRunResult(

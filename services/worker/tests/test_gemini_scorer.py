@@ -124,7 +124,7 @@ async def test_scores_with_rubric_anchors_and_json_schema(
     config = body["generationConfig"]
     assert config["responseMimeType"] == "application/json"
     assert config["responseJsonSchema"]["required"] == ["score", "confidence", "evidence",
-                                                        "rationale"]  # fmt: skip
+                                                        "rationale", "categories"]  # fmt: skip
     assert config["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
     user = body["contents"][0]["parts"][0]["text"]
     assert f"Article language: {language}\nArticle country: {country}" in user
