@@ -3,7 +3,8 @@
 The prompt holds the axis rubric (`docs/rubrics/<axis>.md`) and the country's party anchors
 (`worker.anchors`). The model answers in structured JSON: score, confidence and verbatim
 quotes from the article. Quotes that are not found in the text are dropped, so every
-evidence span satisfies `quote == text[start:end]`.
+evidence span satisfies `quote == text[start:end]`. The same answer names up to two reader-facing
+categories (#855), so tagging a story costs no extra call; unknown ids are dropped.
 
 `version` folds in the model, every rubric and every country's `CountryAnchors.digest`, so
 changing any of them yields a new `scorer_version` and never overwrites old scores. Responses
@@ -26,6 +27,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from worker.anchors import ANCHORS_DIR, CountryAnchors, load_anchors, render_anchors
 from worker.budget import DailyBudget, Usage
+from worker.categorise import MAX_CATEGORIES, category_ids
 from worker.config import Settings, data_dir, get_settings
 from worker.scoring import AXIS_IDS, AxisId, EvidenceSpan, ScoreResult
 
@@ -33,7 +35,7 @@ log = logging.getLogger(__name__)
 
 RUBRICS_DIR = data_dir("RUBRICS_DIR", "docs/rubrics")
 #: Bump on any change to the prompt, output schema or post-processing below.
-BASE_VERSION = "llm-rubric@1.2.0"
+BASE_VERSION = "llm-rubric@1.3.0"
 #: Room for adaptive thinking plus the JSON answer; thinking tokens count against it.
 MAX_TOKENS = 4096
 #: A short structured answer needs little reasoning; low effort keeps cost and latency down.
@@ -54,6 +56,9 @@ Answer with:
 - confidence: a number from 0 to 1; lower it when the article says little about this axis
 - evidence: up to 5 short verbatim quotes from the article that support the score
 - rationale: one or two sentences in English
+- categories: what the article is about, whatever the axis: one or two of these ids, the main \
+one first, or an empty list if none clearly fits: {categories}. "world" is news from outside \
+the article's country. Travel, food, motoring and other lifestyle articles have none.
 
 Rubric:
 {rubric}"""
@@ -65,8 +70,9 @@ OUTPUT_SCHEMA: dict[str, object] = {
         "confidence": {"type": "number"},
         "evidence": {"type": "array", "items": {"type": "string"}},
         "rationale": {"type": "string"},
+        "categories": {"type": "array", "items": {"type": "string"}},
     },
-    "required": ["score", "confidence", "evidence", "rationale"],
+    "required": ["score", "confidence", "evidence", "rationale", "categories"],
     "additionalProperties": False,
 }
 
@@ -76,6 +82,8 @@ class LLMOutput(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     evidence: list[str]
     rationale: str
+    #: Optional here, so an answer without it still gives its score.
+    categories: list[str] = Field(default_factory=list)
 
 
 class LLMScoreError(RuntimeError):
@@ -145,6 +153,7 @@ class LLMRubricScorer:
         self._pricing = pricing
         self._cache = cache
         self._rubrics = {a: (rubrics_dir / f"{a}.md").read_text(encoding="utf-8") for a in AXIS_IDS}
+        self._categories = category_ids()
         # One snapshot of the anchors, so prompts always match the digests in `version`.
         self._anchors: dict[str, CountryAnchors] = {}
         for path in sorted(anchors_dir.glob("*.yaml")):
@@ -154,6 +163,7 @@ class LLMRubricScorer:
         self._unanchored: set[str] = set()
 
         h = hashlib.sha256(f"{self.base_version}\0{model}".encode())
+        h.update(f"\0categories:{','.join(self._categories)}".encode())
         for axis in AXIS_IDS:
             h.update(f"\0rubric:{axis}\0{self._rubrics[axis]}".encode())
         for country, anchors in sorted(self._anchors.items()):
@@ -189,8 +199,15 @@ class LLMRubricScorer:
             output = _parse(raw)
 
         evidence = locate_quotes(text, output.evidence)
+        known = [c for c in dict.fromkeys(output.categories) if c in self._categories]
         return ScoreResult(
-            axis, output.score, output.confidence, evidence, self.version, calibrated=False
+            axis,
+            output.score,
+            output.confidence,
+            evidence,
+            self.version,
+            calibrated=False,
+            categories=tuple(known[:MAX_CATEGORIES]),
         )
 
     async def _call(self, text: str, *, language: str, country: str, axis: AxisId) -> str:
@@ -201,7 +218,10 @@ class LLMRubricScorer:
             f"{render_anchors(anchors, country, axis)}\n\n"
             f"Article language: {language}\nArticle country: {country}\n\n" + wrap_article(text)
         )
-        response = await self._request(SYSTEM_PROMPT.format(rubric=self._rubrics[axis]), user)
+        system = SYSTEM_PROMPT.format(
+            rubric=self._rubrics[axis], categories=", ".join(self._categories)
+        )
+        response = await self._request(system, user)
         cost = self._pricing.cost(response.input_tokens, response.output_tokens)
         log.info(
             "llm-rubric call model=%s axis=%s country=%s language=%s "

@@ -111,7 +111,7 @@ async def test_cache_hits_skip_the_api_and_are_keyed_by_version() -> None:
 
 def test_version_folds_in_model_rubrics_and_anchor_digests(tmp_path: Path) -> None:
     base = fake_scorer()
-    assert base.version.startswith("llm-rubric@1.2.0+")
+    assert base.version.startswith("llm-rubric@1.3.0+")
     assert fake_scorer(model="claude-other").version != base.version
 
     anchors = tmp_path / "anchors"

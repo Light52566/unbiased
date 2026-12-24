@@ -59,6 +59,9 @@ class ScoreResult:
     #: Only on a blend: what it rests on besides the source prior, "llm", "classifier"
     #: (a trained model stood in for the LLMs) or "prior" (#694).
     basis: Basis | None = None
+    #: Only from an LLM: up to two topic ids the text is about, main one first (#855).
+    #: Not part of the score.
+    categories: tuple[str, ...] = ()
 
 
 class Scorer(Protocol):
@@ -110,6 +113,15 @@ CLASSIFIER_PREFIX = "clf-"
 def is_classifier(scorer_version: str) -> bool:
     """A trained classifier's result: a blend component, but not an LLM judge."""
     return scorer_version.startswith(CLASSIFIER_PREFIX)
+
+
+#: scorer_version prefixes of the LLM rubric scorers.
+LLM_PREFIXES = ("llm-rubric@", "gemini-rubric@")
+
+
+def is_llm(scorer_version: str) -> bool:
+    """An LLM judge's own result, not a blend that contains it."""
+    return scorer_version.startswith(LLM_PREFIXES)
 
 
 class ScorerRegistry:

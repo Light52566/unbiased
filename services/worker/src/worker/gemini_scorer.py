@@ -30,7 +30,7 @@ from worker.llm_scorer import (
 )
 
 #: Bump on any change to the request or response handling below.
-BASE_VERSION = "gemini-rubric@1.0.0"
+BASE_VERSION = "gemini-rubric@1.1.0"
 API_URL: Final = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 #: A short structured answer needs little reasoning; minimal keeps cost and latency down.
 THINKING_LEVEL: Final = "MINIMAL"

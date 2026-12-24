@@ -42,7 +42,8 @@ An article gets up to two categories from two free signals:
 
 Articles with neither stay uncategorised. Other assigners write their own rows and rank
 between the two: an LLM, then a fine-tuned classifier for stories without a section that no
-LLM read (both planned). They take only articles with no rows or only `topic-event` ones, and
+LLM read. The LLM scorers name categories in their scoring answer, and the score step stores
+those that more than half of an article's answers agree on (`topic-llm@…`, #855). They take only articles with no rows or only `topic-event` ones, and
 upsert over the latter; the category step then steps back and lets their rows vote.
 
 In a survey of 1,583 live feed items from 28 launch outlets (2026-12-24), the section alone
