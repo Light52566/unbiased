@@ -80,7 +80,7 @@ module = ["torch.*", "transformers.*", "onnxruntime.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["train_classifier"]
+module = ["train_classifier", "train_category"]
 disallow_subclassing_any = false
 
 [tool.pytest.ini_options]
