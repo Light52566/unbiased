@@ -85,10 +85,11 @@ export function orderFromParams(params: RouteParams): FeedOrder {
 
 /** One removable chip per constraint of a filter. */
 export type FilterChip =
-  | { kind: 'source' | 'country' | 'language' | 'event' | 'from' | 'to'; value: string }
+  | { kind: keyof typeof LISTS | 'from' | 'to'; value: string }
   | { kind: 'axis'; value: AxisId; min?: number; max?: number };
 
 const LISTS = {
+  category: 'topics',
   source: 'sourceIds',
   country: 'countries',
   language: 'languages',

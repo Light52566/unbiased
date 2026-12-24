@@ -1,4 +1,5 @@
 import {
+  CATEGORIES,
   DEFAULT_BALANCE_WEIGHTS,
   type Axis,
   type EventSummary,
@@ -100,6 +101,10 @@ export function FeedFilters({
   };
   const chipLabel = (chip: FilterChip): string => {
     switch (chip.kind) {
+      case 'category': {
+        const category = CATEGORIES.find((c) => c.id === chip.value);
+        return category ? localize(category.name, locale) : t('filters.unknownCategory');
+      }
       case 'source':
         return sources.find((s) => s.id === chip.value)?.name ?? t('filters.unknownSource');
       case 'country':
@@ -391,6 +396,14 @@ export function FeedFilters({
             <ScrollView contentContainerStyle={{ gap: spacing.lg }}>
               {/* Order first, events last: the event list is the longest section. */}
               {orderSections}
+              {section(
+                t('filters.categories'),
+                CATEGORIES.map(({ id, name }) =>
+                  pill(localize(name, locale), filter.topics?.includes(id) ?? false, () =>
+                    onChange(toggleValue(filter, 'topics', id)),
+                  ),
+                ),
+              )}
               {section(t('filters.date'), [
                 pill(t('filters.anyTime'), !from, () => setFrom()),
                 ...DATE_PRESETS.map((days) =>
