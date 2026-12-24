@@ -526,7 +526,7 @@ class PostgresCategoryStore:
     def __init__(self, pool: Pool) -> None:
         self.pool = pool
 
-    async def recent_articles(self, since: datetime) -> list[CategoryItem]:
+    async def articles_since(self, since: datetime | None) -> list[CategoryItem]:
         # An article's URL may be the page's canonical one, not the feed's, so its feed item
         # is found by URL or title among the source's items with the same time.
         async with self.pool.connection() as conn:
@@ -539,15 +539,26 @@ class PostgresCategoryStore:
                 " coalesce((SELECT jsonb_agg(jsonb_build_array("
                 "   t.topic_id, t.assigned_by, round(t.confidence::numeric, 3)))"
                 "  FROM article_topics t WHERE t.article_id = a.id"
-                "  AND split_part(t.assigned_by, '@', 1) = ANY(%s)), '[]')"
+                "  AND split_part(t.assigned_by, '@', 1) = ANY(%s)), '[]'),"
+                " ARRAY(SELECT t.topic_id FROM article_topics t WHERE t.article_id = a.id"
+                "  AND split_part(t.assigned_by, '@', 1) <> ALL(%s)"
+                "  ORDER BY t.confidence DESC NULLS LAST, t.topic_id)"
                 " FROM articles a LEFT JOIN event_articles e ON e.article_id = a.id"
-                " WHERE a.published_at >= %s ORDER BY a.published_at, a.id",
-                (list(ASSIGNER_NAMES), since),
+                " WHERE %s::timestamptz IS NULL OR a.published_at >= %s"
+                " ORDER BY a.published_at, a.id",
+                (list(ASSIGNER_NAMES), list(ASSIGNER_NAMES), since, since),
             )
             rows = await cur.fetchall()
         return [
-            CategoryItem(id_, url, tuple(tags), event, frozenset(Assignment(*t) for t in current))
-            for id_, url, event, tags, current in rows
+            CategoryItem(
+                id_,
+                url,
+                tuple(tags),
+                event,
+                frozenset(Assignment(*t) for t in current),
+                tuple(others),
+            )
+            for id_, url, event, tags, current, others in rows
         ]
 
     async def replace_categories(self, changes: Mapping[str, Sequence[Assignment]]) -> None:
@@ -557,7 +568,7 @@ class PostgresCategoryStore:
                 " AND split_part(assigned_by, '@', 1) = ANY(%s)",
                 (list(changes), list(ASSIGNER_NAMES)),
             )
-            # A category set by another assigner wins; an article pruned meanwhile is skipped.
+            # A category another assigner just wrote wins; an article pruned meanwhile is skipped.
             await cur.executemany(
                 "INSERT INTO article_topics (article_id, topic_id, assigned_by, confidence)"
                 " SELECT a.id, %s, %s, %s FROM articles a WHERE a.id = %s"

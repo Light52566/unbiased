@@ -6,15 +6,21 @@ Two free signals, no LLM:
    section names in `data/topics/categories.yaml`; only if it names no category are the feed's
    categories tried. URL first because feeds often list loose keywords there.
 2. The event. An article without a usable section takes the categories that more than half
-   of the sectioned articles in its event have, so other outlets covering the same story
+   of the categorised articles in its event have, so other outlets covering the same story
    (in any language) fill the gap.
+
+Other assigners (an LLM, a classifier, a person) add their own `article_topics` rows. They rank
+between the two signals: an article that has such rows gets none from this step, and those rows
+vote in its event like a section does. So an assigner of text should only take articles that
+have no rows yet, or only `topic-event` ones.
 
 An article gets at most `MAX_CATEGORIES`, the main one first. One with neither signal stays
 without a category, and the topic filter leaves it out.
 
 Every run works out the categories of all recent articles afresh and writes only what changed,
 so tags follow an event as it grows and a new assigner version replaces the old one's rows.
-Rows written by any other assigner (e.g. set by hand) are left alone.
+The first run after a worker start covers every stored article instead of the recent ones: it
+backfills older articles and applies new terms to them. It only matches strings, so it is free.
 """
 
 import re
@@ -37,7 +43,7 @@ ASSIGNERS = (SECTION_ASSIGNER, EVENT_ASSIGNER)
 ASSIGNER_NAMES = tuple(a.split("@")[0] for a in ASSIGNERS)
 
 MAX_CATEGORIES = 2
-#: Articles published longer ago keep the categories they have.
+#: Articles published longer ago keep their categories until the next full run.
 CATEGORY_WINDOW = timedelta(days=14)
 
 _SEPARATORS = re.compile(r"[\s_-]+")
@@ -59,7 +65,7 @@ class Assignment:
 
     topic_id: str
     assigned_by: str
-    #: Share of the event's sectioned articles that have the category; None for a section.
+    #: Share of the event's categorised articles that have it; None for a section.
     confidence: float | None = None
 
 
@@ -72,6 +78,8 @@ class CategoryItem:
     feed_categories: tuple[str, ...] = ()
     event_id: str | None = None
     current: frozenset[Assignment] = field(default_factory=frozenset)
+    #: Categories other assigners gave it.
+    others: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -111,15 +119,23 @@ def assign(items: Sequence[CategoryItem], matcher: SectionMatcher) -> dict[str, 
     votes: defaultdict[str, Counter[str]] = defaultdict(Counter)
     voters: Counter[str] = Counter()
     for item in items:
-        if item.event_id and sections[item.id]:
-            votes[item.event_id].update(sections[item.id])
+        ballot = item.others or sections[item.id]
+        if item.event_id and ballot:
+            votes[item.event_id].update(ballot)
             voters[item.event_id] += 1
     result: dict[str, list[Assignment]] = {}
     for item in items:
+        if item.others:
+            result[item.id] = []
+            continue
         if sections[item.id]:
             result[item.id] = [Assignment(c, SECTION_ASSIGNER) for c in sections[item.id]]
             continue
-        event = item.event_id or ""
+        if item.event_id is None:
+            # Quiet events are deleted (`worker.prune`); what their articles got stays.
+            result[item.id] = [a for a in item.current if a.assigned_by.startswith("topic-event@")]
+            continue
+        event = item.event_id
         # Sorted by votes, then id, so equal counts give the same answer on every run.
         ranked = sorted(votes[event].items(), key=lambda v: (-v[1], v[0]))
         result[item.id] = [
@@ -131,8 +147,8 @@ def assign(items: Sequence[CategoryItem], matcher: SectionMatcher) -> dict[str, 
 
 
 class CategoryStore(Protocol):
-    async def recent_articles(self, since: datetime) -> list[CategoryItem]:
-        """Articles published at or after `since`, with this step's current rows."""
+    async def articles_since(self, since: datetime | None) -> list[CategoryItem]:
+        """Articles published at or after `since` (None = all), with their current rows."""
         ...
 
     async def replace_categories(self, changes: Mapping[str, Sequence[Assignment]]) -> None:
@@ -144,7 +160,7 @@ class CategoryStore(Protocol):
 class CategoriseResult:
     """Counts from one run."""
 
-    #: Recent articles looked at.
+    #: Articles looked at.
     articles: int = 0
     #: Of those, articles with at least one category.
     categorised: int = 0
@@ -152,17 +168,18 @@ class CategoriseResult:
     changed: int = 0
 
 
-async def categorise_recent(
-    store: CategoryStore, matcher: SectionMatcher, *, now: datetime
+async def categorise(
+    store: CategoryStore, matcher: SectionMatcher, *, now: datetime, everything: bool = False
 ) -> CategoriseResult:
-    """Bring the categories of articles from the last `CATEGORY_WINDOW` up to date."""
-    items = await store.recent_articles(now - CATEGORY_WINDOW)
+    """Bring the categories of articles from the last `CATEGORY_WINDOW`, or of every
+    stored article with `everything`, up to date."""
+    items = await store.articles_since(None if everything else now - CATEGORY_WINDOW)
     wanted = assign(items, matcher)
     changes = {i.id: wanted[i.id] for i in items if frozenset(wanted[i.id]) != i.current}
     if changes:
         await store.replace_categories(changes)
     return CategoriseResult(
         articles=len(items),
-        categorised=sum(bool(a) for a in wanted.values()),
+        categorised=sum(bool(i.others or wanted[i.id]) for i in items),
         changed=len(changes),
     )

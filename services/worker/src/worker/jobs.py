@@ -29,7 +29,7 @@ from worker.budget import (
     score_slots,
     secondary_budget,
 )
-from worker.categorise import SectionMatcher, categories_file, categorise_recent
+from worker.categorise import SectionMatcher, categories_file, categorise
 from worker.classifier_scorer import ClassifierScorer
 from worker.cluster import cluster_pending
 from worker.config import Settings, get_settings
@@ -223,10 +223,16 @@ async def cluster_articles(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 async def categorise_articles(ctx: dict[str, Any]) -> dict[str, int]:
-    """Cron job: tag recent articles with the reader-facing categories, from their
-    outlet's section or their event's other articles (`worker.categorise`)."""
+    """Cron job: tag articles with the reader-facing categories, from their outlet's
+    section or their event's other articles (`worker.categorise`). The first run after a
+    start covers every stored article, later runs the recent ones."""
     store = PostgresCategoryStore(ctx["pool"])
-    return asdict(await categorise_recent(store, ctx["categories"], now=datetime.now(UTC)))
+    everything = not ctx.get("categories_backfilled", False)
+    result = await categorise(
+        store, ctx["categories"], now=datetime.now(UTC), everything=everything
+    )
+    ctx["categories_backfilled"] = True
+    return asdict(result)
 
 
 async def merge_open_events(ctx: dict[str, Any]) -> dict[str, int]:

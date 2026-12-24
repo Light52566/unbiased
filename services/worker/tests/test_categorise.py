@@ -17,7 +17,7 @@ from worker.categorise import (
     SectionMatcher,
     assign,
     categories_file,
-    categorise_recent,
+    categorise,
     section_key,
 )
 from worker.store import PostgresCategoryStore
@@ -93,6 +93,21 @@ def test_no_majority_no_event_or_no_section_in_the_event_gives_nothing() -> None
     assert result["c"] == result["d"] == result["e"] == []
 
 
+def test_rows_of_other_assigners_win_and_vote_in_the_event() -> None:
+    event = Assignment("economy", EVENT_ASSIGNER, 1.0)
+    llm = CategoryItem(
+        "llm", "https://example.com/gundem/1", (), "e", frozenset({event}), ("health",)
+    )
+    result = assign([llm, item("bare", "gundem", "e")], MATCHER)
+    assert result == {"llm": [], "bare": [Assignment("health", EVENT_ASSIGNER, 1.0)]}
+
+
+def test_event_categories_outlive_the_event() -> None:
+    event = Assignment("economy", EVENT_ASSIGNER, 0.667)
+    gone = CategoryItem("a", "https://example.com/gundem/1", (), None, frozenset({event}))
+    assert assign([gone], MATCHER) == {"a": [event]}
+
+
 async def test_postgres_run(pg_pool: AsyncConnectionPool[Any]) -> None:
     source, event = str(uuid.uuid4()), str(uuid.uuid4())
     ids = {k: str(uuid.uuid4()) for k in ("tagged", "sectioned", "bare", "manual", "old")}
@@ -142,12 +157,16 @@ async def test_postgres_run(pg_pool: AsyncConnectionPool[Any]) -> None:
         # An older version's row is replaced; a row set by hand is kept.
         await conn.execute(
             "INSERT INTO article_topics (article_id, topic_id, assigned_by)"
-            " VALUES (%s, 'health', 'topic-section@0.9.0'), (%s, 'sports', 'manual')",
+            " VALUES (%s, 'health', 'topic-section@0.9.0'), (%s, 'health', 'manual')",
             (ids["sectioned"], ids["manual"]),
         )
 
     store = PostgresCategoryStore(pg_pool)
-    assert await categorise_recent(store, MATCHER, now=NOW) == CategoriseResult(4, 4, 4)
+    assert await categorise(store, MATCHER, now=NOW) == CategoriseResult(4, 4, 3)
+    assert await categorise(store, MATCHER, now=NOW) == CategoriseResult(4, 4, 0)  # settled
+    # The full run also reaches the article published before the window.
+    everything = await categorise(store, MATCHER, now=NOW, everything=True)
+    assert everything == CategoriseResult(5, 5, 1)
     async with pg_pool.connection() as conn:
         cur = await conn.execute(
             "SELECT a.title, t.topic_id, t.assigned_by FROM article_topics t"
@@ -155,7 +174,8 @@ async def test_postgres_run(pg_pool: AsyncConnectionPool[Any]) -> None:
         )
         assert await cur.fetchall() == [
             ("bare", "economy", EVENT_ASSIGNER),
-            ("manual", "sports", "manual"),
+            ("manual", "health", "manual"),
+            ("old", "economy", SECTION_ASSIGNER),
             ("sectioned", "economy", SECTION_ASSIGNER),
             ("tagged", "arts-culture", SECTION_ASSIGNER),
         ]
