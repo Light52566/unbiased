@@ -105,5 +105,5 @@ republishes wire copy. Storing article text would need a licence (AP Media API, 
   ok, redirected (update the URL to the final one), empty (a feed with no items), not a feed,
   or failed. Agent sandboxes
   can't reach news sites, so run the **Check feeds** workflow (Actions tab, weekly and on
-  demand) and read its job summary instead. Tick **on_beta_pc** to run it from the home beta PC,
+  demand) and read its job summary instead. Tick **on_beta_pc** to run it from the beta server,
   for sites that block cloud servers (main branch only).

@@ -6,9 +6,9 @@ night and can be restored from any of the last 14 dumps.
 | | |
 |---|---|
 | What is backed up | The whole `unbiased` database (`pg_dump`, plain SQL, gzipped): every table, the pgvector extension and its indexes, and the migrations table |
-| How often | Once a day at 03:30 local time, or within an hour of the PC starting again if it was off then (hourly cron on the PC, `backup.sh --if-due`) |
+| How often | Once a day at 03:30 local time, or within an hour of the server starting again if it was off then (hourly cron on the server, `backup.sh --if-due`) |
 | Kept | The newest 14 dumps in `~/unbiased-beta/backups/`, plus copies at `BACKUP_REMOTE` (rclone) |
-| Worst-case data loss | About a day while the PC is on: everything since the last dump. The database does not change while the PC is off. If backups keep failing, a warning goes to `backups/backup.log` and Sentry once the newest is over 36 hours old |
+| Worst-case data loss | About a day while the server is on: everything since the last dump. The database does not change while the server is off. If backups keep failing, a warning goes to `backups/backup.log` and Sentry once the newest is over 36 hours old |
 | Restore time | 36 s to load a 161 MB dump on the beta PC (2026-12-23) |
 | Not in the dump | Redis (arq job queue and LLM response cache, both rebuilt by themselves) and the Hugging Face model cache |
 
@@ -85,5 +85,6 @@ Use when the live data is lost or damaged (a bad migration, a mistaken delete, a
 |---|---|---|---|---|---|
 | 2026-12-15 | Disposable pgvector:pg17 container, migrations and seed from `main` (73 sources, 3 axes) plus 2,190 synthetic articles with 1024-d embeddings | 337 KB, made with `backup.sh`'s `pg_dump` command | Passed: `--check` counts matched on all 24 tables; a real restore after deleting 73 articles brought back all 2,190, with the HNSW index; a cut gzip file and a dump cut short were refused with the live data untouched | Dump 1 s, restore 1 s | Claude (#61) |
 | 2026-12-23 | Beta PC, real data | `unbiased-2026-12-23.sql.gz`, 161 MB, made at 03:30 | Passed: `--check` loaded all 31 tables without an error; run at 22:03, no table had more rows in the backup than live, and none was empty that has rows live (articles 21,188 of 22,225, scores 98,673 of 106,364). No dumps exist for 2026-12-18 to 21 (#840) | Load 36 s, whole check 49 s | Ata (#839) |
+| 2026-12-27 | New cloud server, real data from Google Drive (`BACKUP_REMOTE`) | `unbiased-2026-12-26.sql.gz` | Passed: `--check` loaded all 31 tables without an error (articles 24,604, scores 116,610). The live column was nearly empty because the server was new. The real restore of `unbiased-2026-12-27.sql.gz` (188 MB, articles 24,701) followed in the move and loaded in 54 s | Load 36 s | Ata (#316) |
 
 `bash infra/prod/restore.test.sh` repeats the restore checks in CI on every pull request.
