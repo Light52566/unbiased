@@ -1,17 +1,17 @@
-# Continuous delivery from main to the closed beta, hosted on Ata's own PC.
+# Continuous delivery from main to the closed beta, hosted on one rented server.
 #
 #   1. CI must pass.
 #   2. Images for api, worker and web are built and pushed to GHCR
 #      (ghcr.io/<owner>/unbiased-<name>:<sha> and :main). Each image is skipped
 #      until its code exists.
-#   3. A GitHub Actions runner on the home PC (label `unbiased-beta`) copies
+#   3. A GitHub Actions runner on the server (label `unbiased-beta`) copies
 #      infra/prod/ into place, pulls the new images and restarts the stack with
 #      docker compose. The public URL comes from a Cloudflare Tunnel or Tailscale
-#      Funnel, so the PC opens no ports. Skipped until the variable BETA_RUNNER=true.
+#      Funnel, so the server opens no web ports. Skipped until the variable BETA_RUNNER=true.
 #   4. Phones get an over-the-air EAS Update on the `production` channel
 #      (JavaScript only; store builds come from release.yml). Skipped without EXPO_TOKEN.
 #
-# Server setup and the secrets this needs: docs/self-hosting.md
+# Server setup and the secrets this needs: docs/self-hosting.md, docs/runbooks/cloud-server.md
 name: Deploy
 
 on:
@@ -109,7 +109,7 @@ jobs:
               echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
             fi
           done
-          # The deploy job runs on the runner installed on the home PC. Without this
+          # The deploy job runs on the runner installed on the server. Without this
           # switch it would wait in the queue forever, so it stays off until the runner exists.
           if [ "$BETA_RUNNER" != true ]; then
             echo "::notice::BETA_RUNNER is not true; images are in GHCR but nothing was deployed (see docs/self-hosting.md)"
@@ -119,14 +119,14 @@ jobs:
           fi
 
   server:
-    name: Deploy to the home beta PC
+    name: Deploy to the beta server
     needs: gate
     if: needs.gate.outputs.ready == 'true'
-    # A GitHub Actions runner on the home PC picks this up, so nothing on the PC is
+    # A GitHub Actions runner on the server picks this up, so nothing on it is
     # reachable from the internet except through the tunnel.
     runs-on: [self-hosted, unbiased-beta]
-    timeout-minutes: 30   # a hung deploy on the PC must not block later ones
-    # Only push-to-main and manual runs may use the PC's runner. Never give this
+    timeout-minutes: 30   # a hung deploy on the server must not block later ones
+    # Only push-to-main and manual runs may use the server's runner. Never give this
     # label to a job that pull requests can trigger.
     environment:
       name: beta
@@ -172,7 +172,7 @@ jobs:
             curl -fsS http://127.0.0.1:8080/api/health && exit 0
             sleep 6
           done
-          echo "::error::the API did not answer on the PC after deploy"; exit 1
+          echo "::error::the API did not answer on the server after deploy"; exit 1
       - name: Health check (public URL)
         if: env.PUBLIC_URL != ''
         run: |

@@ -1,6 +1,6 @@
-# Production stack for the closed beta, running on the maintainer's own PC.
+# Production stack for the closed beta, running on one server.
 # The deploy workflow copies this folder to BETA_DIR (default ~/unbiased-beta) on the
-# PC; secrets live in BETA_DIR/.env (template: infra/prod/.env.example), and each deploy
+# server; secrets live in BETA_DIR/.env (template: infra/prod/.env.example), and each deploy
 # records its build (IMAGE_OWNER, IMAGE_TAG) in a managed block at the end of that file,
 # so a plain `docker compose up -d` keeps it. See docs/self-hosting.md.
 name: unbiased

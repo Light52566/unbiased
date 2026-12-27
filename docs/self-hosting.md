@@ -1,9 +1,13 @@
-# Hosting the closed beta on your own PC
+# Hosting the closed beta
 
-During the closed beta everything runs on the maintainer's own computer with
+> The beta moved from the maintainer's PC to a rented server on 2026-12-27. See
+> [runbooks/cloud-server.md](runbooks/cloud-server.md) for the server and for moving to another
+> one. The steps below set up the same stack on a PC, and steps 2 to 8 apply to both.
+
+During the closed beta everything runs on one computer with
 Docker: Caddy routes `/api` to the API and everything else to the web app, next to
-the Python worker, Postgres 17 + pgvector and Redis. Nothing on the PC is opened to
-the internet:
+the Python worker, Postgres 17 + pgvector and Redis. Nothing in the stack is
+opened to the internet:
 
 - **Deploys** come from a GitHub Actions runner installed on the PC. It picks up the
   Deploy workflow after each merge to `main`, pulls the new images from GHCR and
@@ -118,7 +122,7 @@ uses it as the client's key. A visitor's own `X-Forwarded-For` or `CF-Connecting
 cannot change the key. This only holds while the API has no published port, so keep it that
 way. To check the Caddy side, run `infra/prod/check-client-ip.sh` (needs Docker).
 
-## 4. GitHub Actions runner on the PC
+## 4. GitHub Actions runner
 
 1. Repo › Settings › Actions › Runners › **New self-hosted runner**. Pick **Linux** (also on
    Windows, because the runner lives in Ubuntu) and run the download and `config.sh` commands it shows, inside `~/actions-runner`.
