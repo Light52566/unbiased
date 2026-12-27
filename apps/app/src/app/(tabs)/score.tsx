@@ -30,6 +30,7 @@ export default function ScoreScreen() {
       }
       if (error.code === 'account_required') return t('score.accountRequired');
       if (error.code === 'plan_limit_reached') return t('score.limitReached');
+      if (error.code === 'scorer_busy') return t('score.busy');
       if (error.status === 503) return t('score.unavailable');
       if (error.status === 400) return t('score.invalid');
     }

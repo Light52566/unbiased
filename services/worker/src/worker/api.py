@@ -10,8 +10,8 @@ The language is detected from the text (the caller's `language` is only a fallba
 each score comes with a band that is wider for low confidence and for short text. With no
 LLM API key configured the endpoint answers 503, and so it does (with detail code
 `llm_budget_exhausted`) once LLM_DAILY_BUDGET_USD is spent for the current UTC day by
-any scorer, or with detail code `llm_disabled` while LLM scoring is switched off on the
-admin dashboard.
+any scorer, with detail code `llm_disabled` while LLM scoring is switched off on the
+admin dashboard, or with detail code `llm_rate_limited` when Claude's rate limit is reached.
 With SCORER=dummy it scores with the placeholder `DummyScorer` instead, key or not.
 The response also carries loaded-language highlights and a frame tag (`worker.flags`), which
 are separate from the axis scores.
@@ -35,6 +35,7 @@ from worker.flags import DummyFlagger, Flagger, FlagResult, FrameId, LLMFlagger,
 from worker.gemini_scorer import build_gemini_scorer
 from worker.llm_scorer import LLMScoreError, build_llm_scorer
 from worker.monitoring import init_monitoring
+from worker.rate_limit import RateLimited
 from worker.score_step import blend_axis
 from worker.scoring import (
     AXIS_IDS,
@@ -232,8 +233,9 @@ def _axis_score(result: ScoreResult, text: str, words: int) -> AxisScore:
         502: {"description": "The model gave no usable answer"},
         503: {
             "description": "No LLM API key, today's LLM budget is spent "
-            "(detail.code `llm_budget_exhausted`), or LLM scoring is switched off "
-            "(detail.code `llm_disabled`)"
+            "(detail.code `llm_budget_exhausted`), LLM scoring is switched off "
+            "(detail.code `llm_disabled`), or the LLM's rate limit is reached "
+            "(detail.code `llm_rate_limited`)"
         },
     },
 )
@@ -266,6 +268,9 @@ async def score(
         raise HTTPException(502, "The scorer gave no usable answer; try again") from e
     except LLMDisabled as e:
         detail = {"code": e.code, "message": "LLM scoring is switched off; try again later"}
+        raise HTTPException(503, detail) from e
+    except RateLimited as e:
+        detail = {"code": e.code, "message": "The scorer is busy; try again shortly"}
         raise HTTPException(503, detail) from e
     except BudgetExhausted as e:
         detail = {"code": e.code, "message": "Today's LLM scoring budget is spent; try tomorrow"}

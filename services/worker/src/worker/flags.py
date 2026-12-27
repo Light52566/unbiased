@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from typing import Final, Literal, Protocol, get_args
 
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, RateLimitError
 from pydantic import BaseModel, ValidationError
 
 from worker.budget import DailyBudget, Usage
@@ -35,6 +35,7 @@ from worker.llm_scorer import (
     locate_quotes,
     wrap_article,
 )
+from worker.rate_limit import RateLimited
 from worker.scoring import EvidenceSpan
 
 log = logging.getLogger(__name__)
@@ -186,16 +187,19 @@ class LLMFlagger:
         if self._budget is not None:
             await self._budget.check()
         user = f"Article language: {language}\nArticle country: {country}\n\n" + wrap_article(text)
-        response = await self._client.messages.create(
-            model=self._model,
-            max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user}],
-            output_config={
-                "effort": EFFORT,
-                "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
-            },
-        )
+        try:
+            response = await self._client.messages.create(
+                model=self._model,
+                max_tokens=MAX_TOKENS,
+                system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": user}],
+                output_config={
+                    "effort": EFFORT,
+                    "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+                },
+            )
+        except RateLimitError as e:
+            raise RateLimited(str(e)) from e
         usage = response.usage
         cost = self._pricing.cost(usage.input_tokens, usage.output_tokens)
         log.info(

@@ -14,7 +14,8 @@ the API. With no text scorer answering, the axis stays unblended. After `max_att
 the same blend version the axis is no longer retried (#374). A scorer over its
 budget (`worker.budget`) is not a failure: the axis is tried again later, and until then
 the scorers that did answer are blended as above. With the whole budget spent nothing
-answers and the axis waits for the next UTC day.
+answers and the axis waits for the next UTC day. A rate limit (`worker.rate_limit`) is not a
+failure either: the axis is tried again by the next run (#867).
 
 The LLM answers also name the article's categories (#855); those that more than half of this
 run's LLM answers agree on are stored as `topic-llm` rows, unless the outlet's section already
@@ -32,6 +33,7 @@ from worker.blend import blend, blend_version, disagreement, widen
 from worker.budget import BudgetExhausted
 from worker.categorise import majority
 from worker.prior import SourceContext, SourcePriorScorer
+from worker.rate_limit import RateLimited
 from worker.scoring import (
     AXIS_IDS,
     AxisId,
@@ -129,6 +131,8 @@ class ScoreRunResult:
     partial: int = 0
     #: (article, axis) pairs left for the next UTC day because the LLM budget is spent.
     over_budget: int = 0
+    #: Pairs left for the next run because the provider's rate limit was reached.
+    rate_limited: int = 0
 
 
 def blend_axis(
@@ -199,6 +203,7 @@ async def score_pending(
     )
     gate = asyncio.Semaphore(concurrency)
     over_budget: set[tuple[str, AxisId]] = set()
+    rate_limited: set[tuple[str, AxisId]] = set()
 
     async def run(article: PendingArticle, axis: AxisId) -> tuple[list[ScoreResult], bool] | None:
         """Rows to store and whether every scorer answered; None = nothing to store."""
@@ -213,6 +218,10 @@ async def score_pending(
                         text, language=article.language, country=article.country, axis=axis
                     )
                 check_score(r, text=text, axis=axis, scorer_version=scorer.version)
+            except RateLimited:
+                rate_limited.add((article.id, axis))
+                complete = False
+                continue
             except BudgetExhausted:
                 # Scored in full on the next UTC day (pending_scores is newest first); a
                 # blend of the scorers that did answer stands until then (#523).
@@ -239,6 +248,7 @@ async def score_pending(
     outcomes = await asyncio.gather(*(run(a, axis) for a, axis in jobs))
     by_article: dict[str, list[ScoreResult]] = {}
     failures: list[tuple[str, AxisId, str]] = []
+    waiting = over_budget | rate_limited  # tried again later without counting an attempt
     scored = partial = 0
     for (article, axis), outcome in zip(jobs, outcomes, strict=True):
         if outcome is not None:
@@ -246,7 +256,7 @@ async def score_pending(
             by_article.setdefault(article.id, []).extend(rows)
             scored += complete
             partial += not complete
-        if (outcome is None or not outcome[1]) and (article.id, axis) not in over_budget:
+        if (outcome is None or not outcome[1]) and (article.id, axis) not in waiting:
             failures.append((article.id, axis, versions[axis]))
     for article_id, rows in by_article.items():
         await store.save_scores(article_id, rows)
@@ -262,7 +272,8 @@ async def score_pending(
     return ScoreRunResult(
         articles=len(articles),
         scored=scored,
-        failed=len(jobs) - scored - len(over_budget),
+        failed=len(jobs) - scored - len(waiting),
         partial=partial,
-        over_budget=len(over_budget),
+        over_budget=len(over_budget - rate_limited),
+        rate_limited=len(rate_limited),
     )

@@ -49,6 +49,7 @@ from worker.prune import (
     prune_quiet_events,
     prune_snippets,
 )
+from worker.rate_limit import RateGate
 from worker.response_cache import RedisCache, RedisLike
 from worker.score_step import SCORE_WINDOW, score_pending
 from worker.scoring import DummyScorer, ScorerRegistry
@@ -331,7 +332,8 @@ def build_scorers(
     # Keys start with the scorer version, so both families can share one cache.
     cache: ResponseCache = RedisCache(redis) if redis is not None else MemoryCache()
     if settings.anthropic_api_key:
-        registry.enable(build_llm_scorer(settings, cache=cache, budget=budget))
+        gate = RateGate(settings.llm_input_tokens_per_minute)
+        registry.enable(build_llm_scorer(settings, cache=cache, budget=budget, gate=gate))
     else:
         log.warning("ANTHROPIC_API_KEY not set; no Claude rubric scorer")
     if settings.gemini_api_key:
