@@ -184,6 +184,14 @@ describe('score screen', () => {
     expect(await screen.findByText(tr.unavailable)).toBeTruthy();
   });
 
+  it('says to try again in a minute when the scorer is busy, in Turkish', async () => {
+    await act(() => setLocale('tr'));
+    mockScore(503, { error: 'scorer_busy', message: 'Busy' });
+    await scoreText('Vergiler düşecek.', tr);
+
+    expect(await screen.findByText(tr.busy)).toBeTruthy();
+  });
+
   it('asks a signed-out reader to sign in where accounts are on', async () => {
     mockAccounts(0);
     await renderRouter(routes, { initialUrl: '/score' });

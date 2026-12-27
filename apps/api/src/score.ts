@@ -37,6 +37,7 @@ export const ScoreErrorSchema = z
         '`scorer_failed`, `scorer_timeout` (502): retrying may succeed. ' +
         '`unavailable` (503): scoring is not configured. ' +
         "`llm_budget_exhausted` (503): today's LLM budget is spent; retry the next UTC day. " +
+        "`scorer_busy` (503): the LLM's rate limit is reached; retry in a minute. " +
         '`account_required` (401): sign in first. `plan_limit_reached` (403): the text has more ' +
         'words than the plan has left this month; see GET /me/usage.',
       example: 'scorer_timeout',
@@ -88,7 +89,10 @@ const scoreRoute = createRoute({
       }),
     },
     502: json(ScoreErrorSchema, 'The scorer failed or did not answer in time'),
-    503: json(ScoreErrorSchema, "Scoring is not configured, or today's LLM budget is spent"),
+    503: json(
+      ScoreErrorSchema,
+      "Scoring is not configured, today's LLM budget is spent, or the scorer is busy",
+    ),
   },
 });
 
@@ -135,18 +139,18 @@ const toWorker = (body: ScoreSnippetRequest) => ({
   language: body.language?.split('-')[0],
 });
 
-/** The worker's 503 body when the daily LLM budget is spent (#417). */
-const WorkerBudgetExhaustedSchema = z.object({
-  detail: z.object({ code: z.literal('llm_budget_exhausted') }),
+/** The worker's 503 body when the LLM budget is spent (#417) or its rate limit reached (#867). */
+const WorkerUnavailableSchema = z.object({
+  detail: z.object({ code: z.enum(['llm_budget_exhausted', 'llm_rate_limited']) }),
 });
 
-/** True when a worker 503 says the LLM budget is spent; consumes the body. */
-async function isBudgetExhausted(res: Response): Promise<boolean> {
+/** Why a worker 503 says it cannot score, if it is a known reason; consumes the body. */
+async function unavailableReason(res: Response) {
   try {
-    return WorkerBudgetExhaustedSchema.safeParse(await res.json()).success;
+    return WorkerUnavailableSchema.safeParse(await res.json()).data?.detail.code;
   } catch {
     // Not JSON: a plain "unavailable".
-    return false;
+    return undefined;
   }
 }
 
@@ -175,7 +179,16 @@ async function callWorker(
       signal,
     });
     if (res.status === 503) {
-      if (await isBudgetExhausted(res)) {
+      const reason = await unavailableReason(res);
+      if (reason === 'llm_rate_limited') {
+        return {
+          ok: false,
+          status: 503,
+          code: 'scorer_busy',
+          message: 'The scorer is busy; try again shortly',
+        };
+      }
+      if (reason === 'llm_budget_exhausted') {
         return {
           ok: false,
           status: 503,

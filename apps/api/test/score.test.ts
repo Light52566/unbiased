@@ -179,6 +179,13 @@ describe('POST /score', () => {
     expect(ScoreErrorSchema.parse(await res.json()).error).toBe('llm_budget_exhausted');
   });
 
+  it("answers 503 scorer_busy when the worker says the LLM's rate limit is reached", async () => {
+    const worker = stubWorker(() => jsonResponse({ detail: { code: 'llm_rate_limited' } }, 503));
+    const res = await post(makeApp(worker.fetch), { text: TURKISH_TEXT });
+    expect(res.status).toBe(503);
+    expect(ScoreErrorSchema.parse(await res.json()).error).toBe('scorer_busy');
+  });
+
   it.each([
     ['no API key', jsonResponse({ detail: 'Scoring is unavailable' }, 503)],
     ['another detail code', jsonResponse({ detail: { code: 'something_else' } }, 503)],

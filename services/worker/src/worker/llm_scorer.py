@@ -14,6 +14,8 @@ Subclasses for other providers (`worker.gemini_scorer`) override `base_version` 
 With a `DailyBudget`, each API call first checks the day's budget (raising `BudgetExhausted`
 once it is spent) and then adds its cost to the day's total; cache hits are free. If adding
 the cost fails, the failure is logged and the paid-for answer is still used.
+A Claude 429 raises `RateLimited`, also a `BudgetExhausted`; with a `RateGate` it pauses the
+calls after it too, and calls over the gate's tokens per minute are not sent (#867).
 """
 
 import hashlib
@@ -22,13 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Protocol
 
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, RateLimitError
 from pydantic import BaseModel, Field, ValidationError
 
 from worker.anchors import ANCHORS_DIR, CountryAnchors, load_anchors, render_anchors
 from worker.budget import DailyBudget, Usage
 from worker.categorise import MAX_CATEGORIES, category_ids
 from worker.config import Settings, data_dir, get_settings
+from worker.rate_limit import RateGate, RateLimited, estimate_tokens, retry_after_seconds
 from worker.scoring import AXIS_IDS, AxisId, EvidenceSpan, ScoreResult
 
 log = logging.getLogger(__name__)
@@ -146,8 +149,10 @@ class LLMRubricScorer:
         rubrics_dir: Path = RUBRICS_DIR,
         anchors_dir: Path = ANCHORS_DIR,
         budget: DailyBudget | None = None,
+        gate: RateGate | None = None,
     ) -> None:
         self._client = client
+        self._gate = gate
         self._budget = budget
         self._model = model
         self._pricing = pricing
@@ -253,16 +258,26 @@ class LLMRubricScorer:
 
     async def _request(self, system: str, user: str) -> LLMResponse:
         """One Claude call with the JSON-schema answer format."""
-        response = await self._client.messages.create(
-            model=self._model,
-            max_tokens=MAX_TOKENS,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            output_config={
-                "effort": EFFORT,
-                "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
-            },
-        )
+        estimated = estimate_tokens(system, user)
+        if self._gate is not None:
+            self._gate.acquire(estimated)
+        try:
+            response = await self._client.messages.create(
+                model=self._model,
+                max_tokens=MAX_TOKENS,
+                system=system,
+                messages=[{"role": "user", "content": user}],
+                output_config={
+                    "effort": EFFORT,
+                    "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+                },
+            )
+        except RateLimitError as e:
+            if self._gate is not None:
+                self._gate.pause(retry_after_seconds(e))
+            raise RateLimited(str(e)) from e
+        if self._gate is not None:
+            self._gate.settle(estimated, response.usage.input_tokens)
         failure = None
         if response.stop_reason in ("refusal", "max_tokens"):
             failure = f"stop_reason {response.stop_reason}"
@@ -317,10 +332,16 @@ def build_llm_scorer(
     settings: Settings | None = None,
     cache: ResponseCache | None = None,
     budget: DailyBudget | None = None,
+    gate: RateGate | None = None,
 ) -> LLMRubricScorer:
     """The scorer configured from env vars; the client reads ANTHROPIC_API_KEY."""
     s = settings or get_settings()
     pricing = Pricing(s.llm_input_usd_per_mtok, s.llm_output_usd_per_mtok)
     return LLMRubricScorer(
-        AsyncAnthropic(), model=s.llm_model, pricing=pricing, cache=cache, budget=budget
+        AsyncAnthropic(),
+        model=s.llm_model,
+        pricing=pricing,
+        cache=cache,
+        budget=budget,
+        gate=gate,
     )

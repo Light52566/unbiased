@@ -240,6 +240,7 @@
     "rateLimited": "Kısa sürede çok fazla metin puanladınız. Lütfen biraz bekleyip tekrar deneyin.",
     "rateLimitedIn_one": "Kısa sürede çok fazla metin puanladınız. Lütfen {{count}} saniye sonra tekrar deneyin.",
     "rateLimitedIn_other": "Kısa sürede çok fazla metin puanladınız. Lütfen {{count}} saniye sonra tekrar deneyin.",
+    "busy": "Puanlama şu anda yoğun. Lütfen bir dakika sonra tekrar deneyin.",
     "unavailable": "Puanlama şu anda bu sunucuda kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
     "budgetExhausted": "Bugünkü puanlama sınırına ulaşıldı. Lütfen yarın tekrar deneyin.",
     "invalid": "Bu metin puanlanamadı. Daha kısa bir metin deneyin.",

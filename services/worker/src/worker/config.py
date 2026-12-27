@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     llm_budget_slots: str = ""
     #: IANA time zone of LLM_BUDGET_SLOTS.
     llm_budget_timezone: str = "Europe/Istanbul"
+    #: Most Claude input tokens the score step sends per minute (#867). Keep it below the
+    #: organization's own limit, which other uses of the key share. 0 = no pacing.
+    llm_input_tokens_per_minute: int = Field(default=400_000, ge=0)
     #: Failed scoring attempts per article, axis and scorer version before the score step
     #: gives up on the pair (#374). Attempts are 10, 20, 40, ... minutes apart.
     score_max_attempts: int = Field(default=4, ge=1, le=20)
