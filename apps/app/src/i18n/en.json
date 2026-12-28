@@ -270,6 +270,19 @@
     "sources": "News sources",
     "intro": "How bias scores work"
   },
+  "feedback": {
+    "title": "Send feedback",
+    "intro": "Tell us what works, what doesn't or what you'd like to see. Your app version, platform and language are sent with it. If you're signed in, it's linked to your account.",
+    "label": "Your feedback",
+    "placeholder": "What should we know?",
+    "count": "{{count}} of {{max}} characters",
+    "send": "Send feedback",
+    "sending": "Sending",
+    "sent": "Thank you! Your feedback was sent.",
+    "tooLong": "That's too long. Keep it to {{max}} characters.",
+    "rateLimited": "You've sent several messages recently. Try again later.",
+    "error": "Couldn't send your feedback. Try again."
+  },
   "intro": {
     "title": "How bias scores work",
     "dialogLabel": "Introduction to bias scores",
@@ -351,11 +364,11 @@
       },
       {
         "title": "What we store and why",
-        "body": "Reading needs no account, and we store nothing that identifies you while you read.\n\nIf you make an account: your email address and name, how you sign in (email link, Apple or Google), your lists with their bookmarks and notes, and your synced settings (sources, bias axes, saved feeds), your plan, and how many words you had scored each month. We keep these to provide the account you asked for (GDPR art. 6(1)(b)).\n\nFor each signed-in device: the session's IP address and browser or app user agent, to keep you signed in and to protect accounts from abuse (art. 6(1)(f), legitimate interest).\n\nUsage count: the app makes a random id on first launch and sends it with feed requests. We store only its SHA-256 hash and the day, never with your account, IP or device details, to count active devices (art. 6(1)(f)). The app replaces the id with a new, unconnected one at least every 13 months. You can turn this off in Settings.\n\nWebsite statistics: on the website (not in the iOS and Android apps), Cloudflare Web Analytics loads a small script from Cloudflare that reports the page address, the page you came from, your country, browser, operating system and device type, and how fast the page loaded. We use it to see how much the site is used and to fix slow pages (art. 6(1)(f)). It sets no cookies and stores nothing on your device. Cloudflare sees your IP address when the script reports, but says it discards it without storing it and does not use it to recognise you. The usage count switch in Settings does not turn this off; a content blocker in your browser can.\n\nPasted snippets: text you paste into Score is stored with its detected language when you score it [purpose to confirm]. It is not linked to you or your account, so don't paste personal data."
+        "body": "Reading needs no account, and we store nothing that identifies you while you read.\n\nIf you make an account: your email address and name, how you sign in (email link, Apple or Google), your lists with their bookmarks and notes, and your synced settings (sources, bias axes, saved feeds), your plan, and how many words you had scored each month. We keep these to provide the account you asked for (GDPR art. 6(1)(b)).\n\nFor each signed-in device: the session's IP address and browser or app user agent, to keep you signed in and to protect accounts from abuse (art. 6(1)(f), legitimate interest).\n\nUsage count: the app makes a random id on first launch and sends it with feed requests. We store only its SHA-256 hash and the day, never with your account, IP or device details, to count active devices (art. 6(1)(f)). The app replaces the id with a new, unconnected one at least every 13 months. You can turn this off in Settings.\n\nWebsite statistics: on the website (not in the iOS and Android apps), Cloudflare Web Analytics loads a small script from Cloudflare that reports the page address, the page you came from, your country, browser, operating system and device type, and how fast the page loaded. We use it to see how much the site is used and to fix slow pages (art. 6(1)(f)). It sets no cookies and stores nothing on your device. Cloudflare sees your IP address when the script reports, but says it discards it without storing it and does not use it to recognise you. The usage count switch in Settings does not turn this off; a content blocker in your browser can.\n\nPasted snippets: text you paste into Score is stored with its detected language when you score it [purpose to confirm]. It is not linked to you or your account, so don't paste personal data.\n\nFeedback: when you send feedback from Settings, we store your message with the app version, platform (iOS, Android or web), app language and time, to fix problems and improve the app (art. 6(1)(f)). If you are signed in, it is linked to your account, included in Download my data and deleted with your account; otherwise it is not linked to you. Only our team reads it and it is never published, so don't include personal data you don't want us to keep."
       },
       {
         "title": "How long we keep it",
-        "body": "Account data: until you delete your account. Sessions: until they expire or you sign out. Sign-in links: until used or expired. Usage counts: 12 months. Website statistics: available to us for six months. Pasted snippets: 30 days. Database backups are kept for 14 days, so deleted data is gone from them within 14 days."
+        "body": "Account data: until you delete your account. Sessions: until they expire or you sign out. Sign-in links: until used or expired. Usage counts: 12 months. Website statistics: available to us for six months. Pasted snippets: 30 days. Feedback: until you delete your account if you sent it signed in, otherwise [retention period to confirm]. Database backups are kept for 14 days, so deleted data is gone from them within 14 days."
       },
       {
         "title": "Who processes it for us",
@@ -381,11 +394,11 @@
       },
       {
         "title": "Personal data processed and purposes",
-        "body": "Identity and contact data (name, email address), customer transaction data (lists, bookmarks, notes, settings), and transaction security data (session IP address and user agent, sign-in method) are processed to create and run your account, keep you signed in and secure the service. On the website, with or without an account, Cloudflare Web Analytics processes page visit data (page address, referring page, country, browser, operating system, device type, page speed) and, only while receiving it, your IP address, to measure use of the site and its speed."
+        "body": "Identity and contact data (name, email address), customer transaction data (lists, bookmarks, notes, settings), and transaction security data (session IP address and user agent, sign-in method) are processed to create and run your account, keep you signed in and secure the service. On the website, with or without an account, Cloudflare Web Analytics processes page visit data (page address, referring page, country, browser, operating system, device type, page speed) and, only while receiving it, your IP address, to measure use of the site and its speed. Feedback you send from Settings (your message, app version, platform, app language and time) is processed to fix problems and improve the service; if you are signed in, it is linked to your account."
       },
       {
         "title": "Legal grounds and method of collection",
-        "body": "The data is collected electronically through the app and website when you create and use an account, and by the Cloudflare Web Analytics script when you visit the website, based on art. 5(2)(c) (necessary for the performance of a contract) and art. 5(2)(f) (legitimate interest) of the KVKK. Website statistics rely on art. 5(2)(f)."
+        "body": "The data is collected electronically through the app and website when you create and use an account, and by the Cloudflare Web Analytics script when you visit the website, based on art. 5(2)(c) (necessary for the performance of a contract) and art. 5(2)(f) (legitimate interest) of the KVKK. Website statistics and feedback rely on art. 5(2)(f)."
       },
       {
         "title": "Transfers",
@@ -531,6 +544,13 @@
       "intro": "Sends a test error to Sentry to check the release and the stack trace.",
       "send": "Send test error",
       "sent": "Test error sent. Event id: {{id}}"
+    },
+    "feedback": {
+      "title": "Feedback",
+      "empty": "No feedback yet.",
+      "row": "{{date}} · version {{version}} · {{platform}} · {{language}} · {{who}}",
+      "account": "signed in",
+      "anonymous": "no account"
     },
     "wrongToken": "That token is not right. Try again.",
     "off": "The admin dashboard is off on this server. Set ADMIN_TOKEN to turn it on.",

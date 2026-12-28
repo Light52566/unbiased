@@ -3,10 +3,12 @@
 import {
   AdminSourceListSchema,
   AdminStatsSchema,
+  FeedbackListSchema,
   PlanListSchema,
   PlanReaderListSchema,
   type AdminSource,
   type AdminStats,
+  type Feedback,
   type LlmControlUpdate,
   type Plan,
   type PlanGrant,
@@ -94,4 +96,7 @@ export const adminApi = {
   /** Throws AdminError 404 when no account has the email. */
   grantPlan: async (token: string, grant: PlanGrant): Promise<PlanReader[]> =>
     PlanReaderListSchema.parse(await call(token, '/admin/plan-readers', grant)).readers,
+  /** Readers' feedback, newest first. */
+  feedback: async (token: string): Promise<Feedback[]> =>
+    FeedbackListSchema.parse(await call(token, '/admin/feedback')).feedback,
 };

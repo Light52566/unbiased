@@ -30,3 +30,6 @@ export const FeedbackSchema = FeedbackInputSchema.extend({
   createdAt: TimestampSchema,
 });
 export type Feedback = z.infer<typeof FeedbackSchema>;
+
+/** GET /admin/feedback: the newest messages first. */
+export const FeedbackListSchema = z.object({ feedback: z.array(FeedbackSchema) });

@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/react-native';
-import type { AdminSource, AdminStats, Plan, PlanReader } from '@unbiased/shared';
+import type { AdminSource, AdminStats, Feedback, Plan, PlanReader } from '@unbiased/shared';
 import { CLIENT_ID_HEADER } from '@unbiased/shared';
 import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
 
@@ -125,7 +125,33 @@ const haber: AdminSource = {
 const respond = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body }) as Response;
 
-function mockAdminApi({ status = 200, orphaned = false, lastError = 'read timed out' } = {}) {
+const feedbackItems: Feedback[] = [
+  {
+    id: '0b6c1f8e-7a2d-4f3b-9c11-5e2a7d4c8f01',
+    userId: 'u1',
+    text: 'Karanlık mod çok iyi olurdu',
+    appVersion: '1.4.0',
+    platform: 'android',
+    language: 'tr',
+    createdAt: '2026-12-27T18:30:00.000Z',
+  },
+  {
+    id: '2d9e4a7b-3c1f-4e8a-b6d2-9f0c1a2b3c4d',
+    userId: null,
+    text: 'The feed loads slowly on my phone',
+    appVersion: '1.3.2',
+    platform: 'web',
+    language: 'en',
+    createdAt: '2026-12-26T08:00:00.000Z',
+  },
+];
+
+function mockAdminApi({
+  status = 200,
+  orphaned = false,
+  lastError = 'read timed out',
+  feedback = feedbackItems,
+} = {}) {
   const withError = (s: AdminStats): AdminStats => ({
     ...s,
     failingSources: s.failingSources.map((f) => ({ ...f, lastError })),
@@ -166,6 +192,7 @@ function mockAdminApi({ status = 200, orphaned = false, lastError = 'read timed 
       return respond({ readers: [{ ...grant, grantedBy: 'admin' }] });
     }
     if (url.startsWith(`${apiBaseUrl}/admin/sources`)) return respond({ sources: [source] });
+    if (url === `${apiBaseUrl}/admin/feedback`) return respond({ feedback });
     return respond({}, 404);
   });
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -187,6 +214,37 @@ describe('Admin dashboard', () => {
     expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
     expect(screen.getByText('$3.5000')).toBeTruthy();
     expect(screen.getByText(/Claude key: set · Gemini key: missing/)).toBeTruthy();
+  });
+
+  it('lists feedback newest first with date, version, platform and language', async () => {
+    writeAdminToken(TOKEN);
+    const fetchMock = mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+
+    expect(await screen.findByText(en.feedback.title)).toBeTruthy();
+    const first = await screen.findByTestId(`feedback-${feedbackItems[0]!.id}`);
+    const row = (f: Feedback, who: string) =>
+      en.feedback.row
+        .replace('{{date}}', new Date(f.createdAt).toLocaleString())
+        .replace('{{version}}', f.appVersion)
+        .replace('{{platform}}', f.platform)
+        .replace('{{language}}', f.language)
+        .replace('{{who}}', who);
+    expect(within(first).getByText(row(feedbackItems[0]!, en.feedback.account))).toBeTruthy();
+    expect(within(first).getByText('Karanlık mod çok iyi olurdu')).toBeTruthy();
+    const second = screen.getByTestId(`feedback-${feedbackItems[1]!.id}`);
+    expect(within(second).getByText(row(feedbackItems[1]!, en.feedback.anonymous))).toBeTruthy();
+
+    const [, init] = fetchMock.mock.calls.find(([u]) => u === `${apiBaseUrl}/admin/feedback`)!;
+    expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('says when there is no feedback yet', async () => {
+    writeAdminToken(TOKEN);
+    mockAdminApi({ feedback: [] });
+    await renderRouter(routes, { initialUrl: '/admin' });
+
+    expect(await screen.findByText(en.feedback.empty)).toBeTruthy();
   });
 
   it('switches LLM scoring off and changes the period', async () => {
