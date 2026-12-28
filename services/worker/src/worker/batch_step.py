@@ -2,8 +2,10 @@
 
 Custom sources are the main variable scoring cost, and the provider's Batch API answers the
 same request at a lower price within a day. So every CUSTOM_BATCH_HOURS the batch job sends
-the pending (article, axis) pairs of custom sources to the Claude scorer as one batch, and
-each run collects the batches that have ended. Curated articles and pasted snippets keep the
+the pending (article, axis) pairs of custom sources to each LLM scorer (Claude, and Gemini
+since #911, through `scorer.batches`) as one batch per scorer, and each run collects the
+batches that have ended. Each scorer sees only the batches of its own model, so the two
+never collect, reconcile or time each other's. Curated articles and pasted snippets keep the
 real-time path.
 
 A batch and its requests are written to `llm_batches` / `llm_batch_items` before the provider
@@ -108,16 +110,20 @@ class BatchSpend:
 
 
 class BatchStore(ScoreStore, Protocol):
-    async def last_submitted_at(self) -> datetime | None:
-        """When the newest batch was written, None before the first."""
+    """Batches of every provider; the methods taking `model` see only that model's (#911)."""
+
+    async def last_submitted_at(self, model: str) -> datetime | None:
+        """When the newest batch of `model` was written, None before the first."""
         ...
 
-    async def stale_batches(self, *, before: datetime) -> list[tuple[str, datetime]]:
-        """(batch id, written at) of batches still `submitting` written before `before`."""
+    async def stale_batches(self, model: str, *, before: datetime) -> list[tuple[str, datetime]]:
+        """(batch id, written at) of `model`'s batches still `submitting` written before
+        `before`."""
         ...
 
-    async def open_batches(self) -> list[tuple[str, str]]:
-        """(batch id, provider id) of every batch the provider accepted and not yet ended."""
+    async def open_batches(self, model: str) -> list[tuple[str, str]]:
+        """(batch id, provider id) of `model`'s batches the provider accepted and not yet
+        ended."""
         ...
 
     async def claim(
@@ -205,25 +211,26 @@ async def run_batches(
     limit: int = BATCH_ARTICLES,
 ) -> BatchRunResult:
     """Collect ended batches, then send a new one if the last was sent `every` ago."""
-    client: Any = scorer.client
+    batches: Any = scorer.batches
+    model = scorer.model
     stale = {"released": 0, "adopted": 0, "held": 0}
-    for batch_id, written_at in await store.stale_batches(before=now - STALE_SUBMIT):
+    for batch_id, written_at in await store.stale_batches(model, before=now - STALE_SUBMIT):
         try:
-            stale[await reconcile(store, client, batch_id, written_at)] += 1
+            stale[await reconcile(store, batches, batch_id, written_at)] += 1
         except Exception:
             stale["held"] += 1
             log.exception("checking stale batch %s failed; its requests stay held", batch_id)
     collected = answered = failed = 0
     versions = blend_versions(prior, registry)
-    for batch_id, provider_id in await store.open_batches():
+    for batch_id, provider_id in await store.open_batches(model):
         try:
-            batch = await client.messages.batches.retrieve(provider_id)
+            batch = await batches.retrieve(provider_id)
             if batch.processing_status != "ended":
                 continue
             items = {i.custom_id: i for i in await store.batch_items(batch_id)}
             answers = []
             errored: list[tuple[str, AxisId, str]] = []
-            async for entry in await client.messages.batches.results(provider_id):
+            async for entry in await batches.results(provider_id):
                 if entry.custom_id in items and entry.result.type == "errored":
                     item = items[entry.custom_id]
                     errored.append((item.article_id, item.axis, versions[item.axis]))
@@ -251,7 +258,7 @@ async def run_batches(
         except Exception:
             log.exception("collecting batch %s failed; trying again next run", provider_id)
     result = BatchRunResult(collected, answered, failed, **stale)
-    last = await store.last_submitted_at()
+    last = await store.last_submitted_at(model)
     if last is not None and now - last < every:
         return result
     sent = await submit_batch(
@@ -261,19 +268,19 @@ async def run_batches(
     return BatchRunResult(collected, answered, failed, sent, **stale)
 
 
-async def reconcile(store: BatchStore, client: Any, batch_id: str, written_at: datetime) -> str:
+async def reconcile(store: BatchStore, batches: Any, batch_id: str, written_at: datetime) -> str:
     """Match a stale `submitting` batch against the provider's batch list by the token in
     its custom ids. Return "adopted", "released" (the provider has no such batch) or "held"
     (a batch that may be it is still running)."""
     ours = {i.custom_id for i in await store.batch_items(batch_id)}
     running = []
-    async for batch in client.messages.batches.list(limit=100):
+    async for batch in batches.list(limit=100):
         if batch.created_at < written_at - CLOCK_SKEW:
             break  # newest first: the rest were created before ours was written
         if batch.processing_status != "ended":
             running.append(batch.id)
             continue
-        async for entry in await client.messages.batches.results(batch.id):
+        async for entry in await batches.results(batch.id):
             if entry.custom_id in ours:
                 await store.submitted(batch_id, batch.id)
                 log.warning("stale batch %s found at the provider as %s", batch_id, batch.id)
@@ -292,8 +299,11 @@ async def reconcile(store: BatchStore, client: Any, batch_id: str, written_at: d
 
 
 def refused(error: Exception) -> bool:
-    """True when the provider surely did not take the batch (a 4xx answer)."""
+    """True when the provider surely did not take the batch (a 4xx answer, from the
+    Anthropic SDK or, for Gemini, httpx)."""
     status = getattr(error, "status_code", None)
+    if status is None:
+        status = getattr(getattr(error, "response", None), "status_code", None)
     return isinstance(status, int) and 400 <= status < 500
 
 
@@ -371,7 +381,7 @@ async def submit_batch(
         await store.take_score_places(ids, day=now.astimezone(UTC).date())
     requests = [{"custom_id": i.custom_id, "params": params[i.custom_id]} for i in items]
     try:
-        batch = await scorer.client.messages.batches.create(requests=requests)
+        batch = await scorer.batches.create(requests=requests)
     except Exception as e:
         if refused(e):
             await store.release(batch_id)

@@ -77,7 +77,7 @@ class MemoryScoreStore:
         limit: int,
         curated_only: bool = False,
         custom_cap: int | None = None,
-        batched: str | None = None,
+        batched: Sequence[str] | None = None,
         to_batch: str | None = None,
     ) -> list[PendingArticle]:
         day = now.astimezone(UTC).date()
@@ -90,7 +90,7 @@ class MemoryScoreStore:
             if (
                 batched
                 and not a.curated
-                and not any((a.id, axis, batched) in answered for axis in AXIS_IDS)
+                and not any((a.id, axis, v) in answered for axis in AXIS_IDS for v in batched)
             ):
                 continue
             missing = tuple(

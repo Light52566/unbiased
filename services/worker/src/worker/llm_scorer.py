@@ -227,6 +227,11 @@ class LLMRubricScorer:
         return self._client
 
     @property
+    def batches(self) -> Any:
+        """The provider's Batch API, as `worker.batch_step` calls it (#888)."""
+        return self._client.messages.batches
+
+    @property
     def model(self) -> str:
         return self._model
 

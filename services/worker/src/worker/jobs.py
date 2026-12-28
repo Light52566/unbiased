@@ -235,31 +235,38 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
         max_attempts=get_settings().score_max_attempts,
         custom_budget=ctx.get("custom_budget"),
         custom_cap=get_settings().custom_source_daily_articles,
-        batched=batcher.version if (batcher := ctx.get("batch_scorer")) else None,
+        batched=[s.version for s in ctx.get("batch_scorers", [])],
     )
     return asdict(result)
 
 
 async def run_custom_batches(ctx: dict[str, Any]) -> dict[str, int]:
     """Cron job: collect ended Batch API runs for custom sources, and send the pending
-    custom-source articles as a new batch once CUSTOM_BATCH_HOURS have passed (#888)."""
-    scorer: LLMRubricScorer | None = ctx.get("batch_scorer")
-    if scorer is None:
-        return {}
+    custom-source articles as a new batch per LLM scorer once CUSTOM_BATCH_HOURS have
+    passed (#888, #911). The result adds up the scorers' counts."""
     settings = get_settings()
-    result = await run_batches(
-        PostgresBatchStore(ctx["pool"]),
-        scorer,
-        SourcePriorScorer(),
-        ctx["scorers"],
-        now=datetime.now(UTC),
-        every=timedelta(hours=settings.custom_batch_hours),
-        discount=settings.llm_batch_discount,
-        budget=ctx.get("custom_budget"),
-        custom_cap=settings.custom_source_daily_articles,
-        max_attempts=settings.score_max_attempts,
-    )
-    return asdict(result)
+    total: dict[str, int] = {}
+    for scorer in ctx.get("batch_scorers", []):
+        try:
+            result = await run_batches(
+                PostgresBatchStore(ctx["pool"]),
+                scorer,
+                SourcePriorScorer(),
+                ctx["scorers"],
+                now=datetime.now(UTC),
+                every=timedelta(hours=settings.custom_batch_hours),
+                discount=settings.llm_batch_discount,
+                budget=ctx.get("custom_budget"),
+                custom_cap=settings.custom_source_daily_articles,
+                max_attempts=settings.score_max_attempts,
+            )
+        except Exception:
+            # One provider being down must not hold the other's batches back.
+            log.exception("custom-source batches of %s failed", scorer.model)
+            continue
+        for k, v in asdict(result).items():
+            total[k] = total.get(k, 0) + v
+    return total
 
 
 async def cluster_articles(ctx: dict[str, Any]) -> dict[str, int]:
@@ -399,16 +406,18 @@ def build_scorers(
     return registry
 
 
-def batch_scorer(settings: Settings, registry: ScorerRegistry) -> LLMRubricScorer | None:
-    """The scorer that sends custom-source articles through the Batch API (#888): Claude's,
-    when CUSTOM_BATCH_HOURS is above 0. None = they are scored in real time."""
+def batch_scorers(settings: Settings, registry: ScorerRegistry) -> list[LLMRubricScorer]:
+    """The scorers that send custom-source articles through their Batch API: Claude's
+    (#888) and Gemini's (#911), when CUSTOM_BATCH_HOURS is above 0. Empty = custom-source
+    articles are scored in real time."""
     if settings.custom_batch_hours <= 0:
-        return None
+        return []
+    found: dict[str, LLMRubricScorer] = {}
     for axis in AXIS_IDS:
         for scorer in registry.enabled(axis):
             if isinstance(scorer, LLMRubricScorer) and scorer.batchable:
-                return scorer
-    return None
+                found.setdefault(scorer.version, scorer)
+    return list(found.values())
 
 
 def enable_classifiers(registry: ScorerRegistry, model_dirs: str) -> None:
@@ -488,7 +497,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     ledger = PostgresSpendLedger(pool)
     batches = PostgresBatchStore(pool) if settings.custom_batch_hours > 0 else None
     ctx["scorers"] = build_scorers(settings, ledger, ctx["redis"], batches)
-    ctx["batch_scorer"] = batch_scorer(settings, ctx["scorers"])
+    ctx["batch_scorers"] = batch_scorers(settings, ctx["scorers"])
     # Custom sources pause before curated feeds once the day's spend nears the cap (#315).
     ctx["custom_budget"] = custom_sources_budget(settings, ledger, score_slots(settings))
 

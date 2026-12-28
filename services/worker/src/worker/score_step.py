@@ -98,7 +98,7 @@ class ScoreStore(Protocol):
         limit: int,
         curated_only: bool = False,
         custom_cap: int | None = None,
-        batched: str | None = None,
+        batched: Sequence[str] | None = None,
         to_batch: str | None = None,
     ) -> list[PendingArticle]:
         """Articles fetched after `fetched_after` missing the blended row of
@@ -112,9 +112,10 @@ class ScoreStore(Protocol):
         With `custom_cap`, an article of a custom source that has no scoring place yet is
         offered only while its source has taken fewer than `custom_cap` places on the UTC
         day of `now`, counting the newer articles offered with it (#314).
-        With `batched` (a scorer version), an article of a custom source is offered only once
-        a batch answered it for that version (#888). With `to_batch`, only articles of custom
-        sources are offered, each with the axes no live batch request of that version covers."""
+        With `batched` (scorer versions), an article of a custom source is offered only once
+        a batch answered it for one of those versions (#888, #911). With `to_batch`, only
+        articles of custom sources are offered, each with the axes no live batch request of
+        that version covers."""
         ...
 
     async def take_score_places(self, article_ids: Sequence[str], *, day: date) -> None:
@@ -213,7 +214,7 @@ async def score_pending(
     retry_delay: timedelta = SCORE_RETRY_DELAY,
     custom_budget: DailyBudget | None = None,
     custom_cap: int | None = None,
-    batched: str | None = None,
+    batched: Sequence[str] | None = None,
 ) -> ScoreRunResult:
     """Score a batch of pending articles. While `custom_budget` is spent (or paused),
     articles of custom sources are not picked, so they neither cost money nor take the
@@ -228,9 +229,12 @@ async def score_pending(
     cost of a custom source's articles is recorded per day and source
     (`worker.budget.scoring_source`).
 
-    With `batched` (the Claude scorer's version), articles of custom sources go through the
-    Batch API (`worker.batch_step`, #888): they are picked once a batch answered them, and
-    that scorer then reads the stored answer and never calls in real time for them."""
+    With `batched` (the versions of the batching LLM scorers), articles of custom sources go
+    through the Batch API (`worker.batch_step`, #888, #911): they are picked once a batch of
+    any of them answered, and those scorers then read the stored answers and never call in
+    real time for them. A scorer whose batch has not answered yet waits like one over
+    budget, so the blend of those that did stands until the full blend follows."""
+    batched = list(batched) if batched else None
     versions = blend_versions(prior, registry)
     curated_only = False
     if custom_budget is not None:

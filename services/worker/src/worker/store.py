@@ -836,10 +836,11 @@ class PostgresScoreStore:
         limit: int,
         curated_only: bool = False,
         custom_cap: int | None = None,
-        batched: str | None = None,
+        batched: Sequence[str] | None = None,
         to_batch: str | None = None,
     ) -> list[PendingArticle]:
         axes, versions = zip(*blend_versions.items(), strict=True)
+        batched_versions = list(batched) if batched else None
         day = now.astimezone(UTC).date()
         async with self.pool.connection() as conn:
             # `waiting`: an article of a custom source without a scoring place yet. Those
@@ -866,9 +867,9 @@ class PostgresScoreStore:
                 "   AND i.scorer_version = %s AND i.state <> 'failed'))) m"
                 " WHERE a.fetched_at > %s AND m.axes IS NOT NULL AND a.unscored_topic IS NULL"
                 " AND (s.is_curated OR NOT %s) AND (%s::text IS NULL OR NOT s.is_curated)"
-                " AND (s.is_curated OR %s::text IS NULL OR EXISTS (SELECT 1"
+                " AND (s.is_curated OR %s::text[] IS NULL OR EXISTS (SELECT 1"
                 "  FROM llm_batch_items i WHERE i.article_id = a.id"
-                "  AND i.scorer_version = %s AND i.state = 'answered'))),"
+                "  AND i.scorer_version = ANY(%s::text[]) AND i.state = 'answered'))),"
                 " r AS (SELECT c.*, row_number() OVER (PARTITION BY c.source_id, c.waiting"
                 "  ORDER BY c.published_at DESC, c.fetched_at DESC, c.id) AS rn FROM c)"
                 " SELECT r.id::text, r.title, r.summary, r.text, r.language, r.country,"
@@ -879,7 +880,7 @@ class PostgresScoreStore:
                 "     WHERE b.source_id = r.source_id AND b.score_day = %s)"
                 " ORDER BY r.published_at DESC, r.fetched_at DESC, r.id LIMIT %s",
                 (list(axes), list(versions), max_attempts, now, to_batch, to_batch,
-                 fetched_after, curated_only, to_batch, batched, batched,
+                 fetched_after, curated_only, to_batch, batched_versions, batched_versions,
                  custom_cap, custom_cap, day, limit),
             )  # fmt: skip
             rows = await cur.fetchall()
@@ -974,26 +975,29 @@ class PostgresScoreStore:
 class PostgresBatchStore(PostgresScoreStore):
     """`worker.batch_step.BatchStore` on `llm_batches` and `llm_batch_items` (#888)."""
 
-    async def last_submitted_at(self) -> datetime | None:
+    async def last_submitted_at(self, model: str) -> datetime | None:
         async with self.pool.connection() as conn:
-            cur = await conn.execute("SELECT max(submitted_at) FROM llm_batches")
+            cur = await conn.execute(
+                "SELECT max(submitted_at) FROM llm_batches WHERE model = %s", (model,)
+            )
             row = await cur.fetchone()
         return row[0] if row else None
 
-    async def stale_batches(self, *, before: datetime) -> list[tuple[str, datetime]]:
+    async def stale_batches(self, model: str, *, before: datetime) -> list[tuple[str, datetime]]:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
-                "SELECT id::text, submitted_at FROM llm_batches"
-                " WHERE status = 'submitting' AND submitted_at < %s ORDER BY submitted_at",
-                (before,),
+                "SELECT id::text, submitted_at FROM llm_batches WHERE model = %s"
+                " AND status = 'submitting' AND submitted_at < %s ORDER BY submitted_at",
+                (model, before),
             )
             return [(r[0], r[1]) for r in await cur.fetchall()]
 
-    async def open_batches(self) -> list[tuple[str, str]]:
+    async def open_batches(self, model: str) -> list[tuple[str, str]]:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
-                "SELECT id::text, provider_id FROM llm_batches WHERE status = 'in_progress'"
-                " ORDER BY submitted_at"
+                "SELECT id::text, provider_id FROM llm_batches"
+                " WHERE model = %s AND status = 'in_progress' ORDER BY submitted_at",
+                (model,),
             )
             return [(r[0], r[1]) for r in await cur.fetchall()]
 
