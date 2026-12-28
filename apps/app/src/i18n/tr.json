@@ -26,6 +26,8 @@
     "noSources": "Tüm kaynakları kapattınız, bu yüzden gösterilecek haber yok.",
     "chooseSources": "Kaynak seç",
     "defaultsFailed": "{{region}} için varsayılan kaynaklar yüklenemedi, bu yüzden tüm kaynaklardan haberler gösteriliyor.",
+    "noFreeOutlet": "Ücretsiz kaynaklar henüz {{region}} için haber sunmuyor, bu yüzden gösterilecek haber yok. Gold ve Diamond tüm kaynakları içerir.",
+    "switchRegion": "Bunun yerine {{region}} haberlerini göster",
     "scoredBy": {
       "llm": "LLM ile puanlandı",
       "classifier": "BERT ile puanlandı (LLM puanı bekleniyor)"
