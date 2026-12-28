@@ -6,6 +6,7 @@ import { demoMode } from '@/api/client';
 import { authClient } from '@/auth/client';
 import { useSourcePrefs } from '@/sources/useSourcePrefs';
 import { useDefaultSources } from '@/sources/useSources';
+import { isNewAccount, sendUsageEvent } from '@/usage/events';
 
 import {
   claimAccountSettings,
@@ -30,9 +31,15 @@ export function SettingsSync() {
   useEffect(() => {
     if (signedOut && !demoMode) void forgetAccountSettings();
   }, [signedOut]);
+  const createdAt = session.data?.user.createdAt;
   useEffect(() => {
     if (userId && !demoMode) noteSignIn();
   }, [userId]);
+  // Usage event (#920): a sign-in to an account made moments ago is a sign-up. Only sent if
+  // the reader agreed.
+  useEffect(() => {
+    if (userId && isNewAccount(createdAt)) void sendUsageEvent('sign_up');
+  }, [userId, createdAt]);
 
   if (!userId || demoMode) return null;
   return <AccountSync key={userId} userId={userId} />;

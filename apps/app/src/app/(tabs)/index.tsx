@@ -2,7 +2,7 @@ import type { FeedItem, FeedOrder, Filter } from '@unbiased/shared';
 import { StoryCard, type StoryCardBias } from '@unbiased/ui';
 import { getLocales } from 'expo-localization';
 import { router, useLocalSearchParams } from 'expo-router';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -29,6 +29,7 @@ import { useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
+import { onUsageConsentChange, sendUsageEvent } from '@/usage/events';
 
 export default function FeedScreen() {
   const { t, i18n } = useTranslation();
@@ -67,6 +68,15 @@ export default function FeedScreen() {
     />
   );
   const feed = useFeed(filter ?? {}, { enabled: ready && filter !== null, order });
+  // Usage event (#920): only sent if the reader agreed; at most once a day.
+  useEffect(() => {
+    if (!feed.isSuccess) return;
+    void sendUsageEvent('feed_open');
+    // On first start the feed usually loads before the reader answers: send it on a yes.
+    return onUsageConsentChange((consent) => {
+      if (consent === 'yes') void sendUsageEvent('feed_open');
+    });
+  }, [feed.isSuccess]);
   const [refreshing, setRefreshing] = useState(false);
   // Axes load only once a story has a score: an unscored feed needs no meters.
   const scored = anyScored(feed.data?.pages.flatMap((page) => page.items) ?? []);

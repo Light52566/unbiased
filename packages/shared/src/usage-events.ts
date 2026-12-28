@@ -9,8 +9,8 @@ export const UsageEventNameSchema = z.enum(USAGE_EVENTS);
 export type UsageEventName = z.infer<typeof UsageEventNameSchema>;
 
 /**
- * What the app sends: the event and its random install id (the same id as the
- * `x-unbiased-client` header). Strict: any other field is refused, so no free text, article
+ * What the app sends: the event and a random install id made only for usage events (not the
+ * `x-unbiased-client` id, so each can be turned off on its own). Strict: any other field is refused, so no free text, article
  * id or account id can be stored by mistake.
  */
 export const UsageEventInputSchema = z.strictObject({

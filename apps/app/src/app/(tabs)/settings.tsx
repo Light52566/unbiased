@@ -12,6 +12,7 @@ import { RegionPicker } from '@/components/RegionPicker';
 import { StatusLink } from '@/components/StatusLink';
 import { useTopBar } from '@/components/TopBar';
 import { UsageCountSetting } from '@/components/UsageCountSetting';
+import { UsageEventsSetting } from '@/components/UsageEventsSetting';
 import { UsageMeter } from '@/components/UsageMeter';
 import { resources, setLocale, supportedLocales, type Locale } from '@/i18n';
 import { layout } from '@/theme/layout';
@@ -120,6 +121,7 @@ export default function SettingsScreen() {
       <AccountSettings />
       <UsageMeter />
       <UsageCountSetting />
+      <UsageEventsSetting />
       <FeedbackForm />
     </PageScrollView>
   );
