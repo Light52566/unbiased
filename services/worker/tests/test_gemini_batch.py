@@ -36,6 +36,8 @@ class FakeGeminiBatches:
         self.ended: set[str] = set()
         #: Request keys answered with a blocked prompt instead of an answer.
         self.blocked: set[str] = set()
+        #: Batches that ended in another state (FAILED, EXPIRED) without inline answers.
+        self.states: dict[str, str] = {}
         self.live: list[httpx.Request] = []
         self.now = NOW
 
@@ -43,16 +45,17 @@ class FakeGeminiBatches:
         name = f"batches/{n}"
         batch = self.created[n - 1]
         done = name in self.ended
+        state = self.states.get(name, "SUCCEEDED" if done else "RUNNING")
         op: dict[str, Any] = {
             "name": name,
             "metadata": {
-                "state": "BATCH_STATE_SUCCEEDED" if done else "BATCH_STATE_RUNNING",
+                "state": f"BATCH_STATE_{state}",
                 "createTime": batch["at"],
                 "displayName": batch["displayName"],
             },
             "done": done,
         }
-        if done:
+        if done and state == "SUCCEEDED":
             answers = []
             for r in batch["inputConfig"]["requests"]["requests"]:
                 key = r["metadata"]["key"]
@@ -83,7 +86,8 @@ class FakeGeminiBatches:
         return httpx.Response(200, json=self.operation(int(path.rsplit("/", 1)[1])))
 
     def requests(self, n: int) -> list[dict[str, Any]]:
-        return self.created[n - 1]["inputConfig"]["requests"]["requests"]
+        requests: list[dict[str, Any]] = self.created[n - 1]["inputConfig"]["requests"]["requests"]
+        return requests
 
 
 def worker(
@@ -150,7 +154,8 @@ async def test_gemini_batches_custom_articles_once_and_charges_once() -> None:
     assert ledger.days[day] == pytest.approx(BATCH_USD * len(AXIS_IDS))
     assert ledger.usage[(day, "gemini-test")] == (1, 3000, 600)
     calls, tokens_in, tokens_out, usd = ledger.source_usage[(day, "own")]
-    assert (calls, tokens_in, tokens_out, usd) == (1, 3000, 600, pytest.approx(0.009))
+    assert (calls, tokens_in, tokens_out) == (1, 3000, 600)
+    assert usd == pytest.approx(0.009)
 
     # The score step scores the article from the stored answers, never live.
     scorer, registry = worker(fake, store, ledger)
@@ -176,6 +181,24 @@ async def test_a_blocked_answer_is_errored_and_not_charged() -> None:
     assert (done.answered, done.failed, done.submitted) == (len(AXIS_IDS) - 1, 1, 0)
     assert ledger.days[(NOW + EVERY).date()] == pytest.approx(BATCH_USD * (len(AXIS_IDS) - 1))
     assert len(store.attempts) == 1  # the blocked pair used its attempt
+
+
+@pytest.mark.parametrize("state", ["FAILED", "EXPIRED"])
+async def test_a_batch_that_ends_without_answers_is_sent_again(state: str) -> None:
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    fake = FakeGeminiBatches()
+    await run(store, fake, ledger, NOW, max_attempts=1)
+    fake.ended.add("batches/1")
+    fake.states["batches/1"] = state
+
+    done = await run(store, fake, ledger, NOW + EVERY, max_attempts=1)
+    # Like an expired Claude batch: every pair is pending again, uses no attempt, costs nothing.
+    assert (done.collected, done.answered, done.failed) == (1, 0, len(AXIS_IDS))
+    assert done.submitted == len(AXIS_IDS) and len(fake.created) == 2
+    assert [r["request"] for r in fake.requests(2)] == [r["request"] for r in fake.requests(1)]
+    assert store.attempts == {}
+    assert ledger.days.get((NOW + EVERY).date(), 0) == 0
 
 
 async def test_a_crash_after_create_is_found_in_the_list_and_never_sent_twice(
