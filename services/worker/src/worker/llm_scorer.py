@@ -16,6 +16,10 @@ once it is spent) and then adds its cost to the day's total; cache hits are free
 the cost fails, the failure is logged and the paid-for answer is still used.
 A Claude 429 raises `RateLimited`, also a `BudgetExhausted`; with a `RateGate` it pauses the
 calls after it too, and calls over the gate's tokens per minute are not sent (#867).
+Articles of custom sources can go through the Batch API instead (`worker.batch_step`, #888):
+the same request is sent in a batch and its answer stored under the same cache key, so the
+prompt and `version` do not change. While `budget.batch_only` is set a cache miss raises
+`AwaitingBatch` rather than calling.
 """
 
 import hashlib
@@ -28,7 +32,7 @@ from anthropic import AsyncAnthropic, RateLimitError
 from pydantic import BaseModel, Field, ValidationError
 
 from worker.anchors import ANCHORS_DIR, CountryAnchors, load_anchors, render_anchors
-from worker.budget import DailyBudget, Usage
+from worker.budget import AwaitingBatch, DailyBudget, Usage, batch_only
 from worker.categorise import MAX_CATEGORIES, category_ids
 from worker.config import Settings, data_dir, get_settings
 from worker.rate_limit import RateGate, RateLimited, estimate_tokens, retry_after_seconds
@@ -138,6 +142,8 @@ class LLMRubricScorer:
     axes: frozenset[AxisId] = frozenset(AXIS_IDS)
     #: Prefix of `version`; each provider has its own.
     base_version: str = BASE_VERSION
+    #: Articles of custom sources are scored through the Batch API when that is on (#888).
+    batchable: bool = True
 
     def __init__(
         self,
@@ -191,11 +197,12 @@ class LLMRubricScorer:
                 country,
                 country.lower(),
             )
-        content = hashlib.sha256(f"{axis}\0{language}\0{country}\0{text}".encode()).hexdigest()
-        key = f"{self.version}:{content}"
+        key = self.cache_key(text, language=language, country=country, axis=axis)
 
         raw = await self._cache.get(key) if self._cache is not None else None
         if raw is None:
+            if self.batchable and batch_only.get():
+                raise AwaitingBatch(f"{self.version} on {axis}: batch answer not stored yet")
             raw = await self._call(text, language=language, country=country, axis=axis)
             output = _parse(raw)
             if self._cache is not None:
@@ -215,17 +222,61 @@ class LLMRubricScorer:
             categories=tuple(known[:MAX_CATEGORIES]),
         )
 
-    async def _call(self, text: str, *, language: str, country: str, axis: AxisId) -> str:
-        anchors = self._anchors.get(country)
-        if self._budget is not None:
-            await self._budget.check()
+    @property
+    def client(self) -> Any:
+        return self._client
+
+    @property
+    def model(self) -> str:
+        return self._model
+
+    @property
+    def pricing(self) -> Pricing:
+        return self._pricing
+
+    def cache_key(self, text: str, *, language: str, country: str, axis: AxisId) -> str:
+        """The response cache key of an answer; batch answers are stored under it too."""
+        content = hashlib.sha256(
+            f"{axis}\0{language}\0{country.upper()}\0{text}".encode()
+        ).hexdigest()
+        return f"{self.version}:{content}"
+
+    def _prompt(self, text: str, *, language: str, country: str, axis: AxisId) -> tuple[str, str]:
+        """The (system, user) prompt for `text` on `axis`."""
+        country = country.upper()
         user = (
-            f"{render_anchors(anchors, country, axis)}\n\n"
+            f"{render_anchors(self._anchors.get(country), country, axis)}\n\n"
             f"Article language: {language}\nArticle country: {country}\n\n" + wrap_article(text)
         )
         system = SYSTEM_PROMPT.format(
             rubric=self._rubrics[axis], categories=", ".join(self._categories)
         )
+        return system, user
+
+    def _params(self, system: str, user: str) -> dict[str, Any]:
+        """`messages.create` arguments; also the `params` of a Batch API request (#888)."""
+        return {
+            "model": self._model,
+            "max_tokens": MAX_TOKENS,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+            "output_config": {
+                "effort": EFFORT,
+                "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
+            },
+        }
+
+    def batch_params(
+        self, text: str, *, language: str, country: str, axis: AxisId
+    ) -> dict[str, Any]:
+        """The Batch API `params` scoring `text` on `axis`: the same request as a live call."""
+        system, user = self._prompt(text, language=language, country=country, axis=axis)
+        return self._params(system, user)
+
+    async def _call(self, text: str, *, language: str, country: str, axis: AxisId) -> str:
+        if self._budget is not None:
+            await self._budget.check()
+        system, user = self._prompt(text, language=language, country=country, axis=axis)
         response = await self._request(system, user)
         cost = self._pricing.cost(response.input_tokens, response.output_tokens)
         log.info(
@@ -262,16 +313,7 @@ class LLMRubricScorer:
         if self._gate is not None:
             self._gate.acquire(estimated)
         try:
-            response = await self._client.messages.create(
-                model=self._model,
-                max_tokens=MAX_TOKENS,
-                system=system,
-                messages=[{"role": "user", "content": user}],
-                output_config={
-                    "effort": EFFORT,
-                    "format": {"type": "json_schema", "schema": OUTPUT_SCHEMA},
-                },
-            )
+            response = await self._client.messages.create(**self._params(system, user))
         except RateLimitError as e:
             if self._gate is not None:
                 self._gate.pause(retry_after_seconds(e))

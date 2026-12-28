@@ -2,7 +2,7 @@
 
 Run with: `uv run arq worker.jobs.WorkerSettings`.
 Pipeline: fetch_feeds -> embed_articles -> score_articles, cluster_articles
--> categorise_articles;
+-> categorise_articles; run_custom_batches sends custom-source articles to the Batch API;
 merge_open_events, then delete_quiet_events, nightly.
 """
 
@@ -20,6 +20,7 @@ from arq.connections import RedisSettings
 from arq.cron import CronJob, cron
 from psycopg_pool import AsyncConnectionPool
 
+from worker.batch_step import BatchAnswers, BatchStore, run_batches
 from worker.budget import (
     MemorySpendLedger,
     PostgresSpendLedger,
@@ -39,7 +40,7 @@ from worker.embed import MODEL_VERSION, BgeM3Embedder, Embedder, EmbedResult, em
 from worker.extract import Extractor, ExtractStatus, NoTitle, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.gemini_scorer import build_gemini_scorer
-from worker.llm_scorer import MemoryCache, ResponseCache, build_llm_scorer
+from worker.llm_scorer import LLMRubricScorer, MemoryCache, ResponseCache, build_llm_scorer
 from worker.merge import merge_events
 from worker.monitoring import init_monitoring
 from worker.netguard import GuardedTransport, Resolver, system_resolver
@@ -53,9 +54,10 @@ from worker.prune import (
 from worker.rate_limit import RateGate
 from worker.response_cache import RedisCache, RedisLike
 from worker.score_step import SCORE_WINDOW, score_pending
-from worker.scoring import DummyScorer, ScorerRegistry
+from worker.scoring import AXIS_IDS, DummyScorer, ScorerRegistry
 from worker.store import (
     PostgresArticleStore,
+    PostgresBatchStore,
     PostgresCategoryStore,
     PostgresClassifierCategoryStore,
     PostgresClusterStore,
@@ -82,6 +84,8 @@ EXTRACT_BATCH = 100
 EMBED_BATCH = 128
 #: Articles scored per run: 3 axes each, 8 LLM calls at once, inside the time limit.
 SCORE_BATCH = 40
+#: Batches are collected (and, every CUSTOM_BATCH_HOURS, sent) at these minutes (#888).
+BATCH_MINUTES = {11, 26, 41, 56}
 #: Articles put in events per run: two small queries each, well inside the time limit.
 CLUSTER_BATCH = 500
 #: The nightly event merge runs at 03:31 UTC (minute 1 avoids the 5-minute jobs' slots).
@@ -223,6 +227,29 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
         max_attempts=get_settings().score_max_attempts,
         custom_budget=ctx.get("custom_budget"),
         custom_cap=get_settings().custom_source_daily_articles,
+        batched=batcher.version if (batcher := ctx.get("batch_scorer")) else None,
+    )
+    return asdict(result)
+
+
+async def run_custom_batches(ctx: dict[str, Any]) -> dict[str, int]:
+    """Cron job: collect ended Batch API runs for custom sources, and send the pending
+    custom-source articles as a new batch once CUSTOM_BATCH_HOURS have passed (#888)."""
+    scorer: LLMRubricScorer | None = ctx.get("batch_scorer")
+    if scorer is None:
+        return {}
+    settings = get_settings()
+    result = await run_batches(
+        PostgresBatchStore(ctx["pool"]),
+        scorer,
+        SourcePriorScorer(),
+        ctx["scorers"],
+        now=datetime.now(UTC),
+        every=timedelta(hours=settings.custom_batch_hours),
+        discount=settings.llm_batch_discount,
+        budget=ctx.get("custom_budget"),
+        custom_cap=settings.custom_source_daily_articles,
+        max_attempts=settings.score_max_attempts,
     )
     return asdict(result)
 
@@ -312,12 +339,16 @@ async def delete_quiet_events(ctx: dict[str, Any]) -> dict[str, int]:
 
 
 def build_scorers(
-    settings: Settings, ledger: SpendLedger | None = None, redis: RedisLike | None = None
+    settings: Settings,
+    ledger: SpendLedger | None = None,
+    redis: RedisLike | None = None,
+    batches: BatchStore | None = None,
 ) -> ScorerRegistry:
     """Text scorers to run: the dummy scorer when SCORER=dummy, else the Claude rubric
     scorer when ANTHROPIC_API_KEY is set and the Gemini one when GEMINI_API_KEY is set.
     Both share one LLM_DAILY_BUDGET_USD cap when set (spend kept in `ledger`) and one
-    response cache: on `redis` when given, so answers survive a restart, else in memory."""
+    response cache: on `redis` when given, so answers survive a restart, else in memory.
+    With `batches`, a cache miss falls back to the stored Batch API answers (#888)."""
     registry = ScorerRegistry()
     if settings.scorer == "dummy":
         log.warning("SCORER=dummy; articles get placeholder scores, not real bias measures")
@@ -334,6 +365,8 @@ def build_scorers(
     )
     # Keys start with the scorer version, so both families can share one cache.
     cache: ResponseCache = RedisCache(redis) if redis is not None else MemoryCache()
+    if batches is not None:
+        cache = BatchAnswers(cache, batches)
     if settings.anthropic_api_key:
         gate = RateGate(settings.llm_input_tokens_per_minute)
         registry.enable(build_llm_scorer(settings, cache=cache, budget=budget, gate=gate))
@@ -346,6 +379,18 @@ def build_scorers(
         log.warning("no LLM API key set; scoring with the source prior only")
     enable_classifiers(registry, settings.classifier_model_dirs)
     return registry
+
+
+def batch_scorer(settings: Settings, registry: ScorerRegistry) -> LLMRubricScorer | None:
+    """The scorer that sends custom-source articles through the Batch API (#888): Claude's,
+    when CUSTOM_BATCH_HOURS is above 0. None = they are scored in real time."""
+    if settings.custom_batch_hours <= 0:
+        return None
+    for axis in AXIS_IDS:
+        for scorer in registry.enabled(axis):
+            if isinstance(scorer, LLMRubricScorer) and scorer.batchable:
+                return scorer
+    return None
 
 
 def enable_classifiers(registry: ScorerRegistry, model_dirs: str) -> None:
@@ -422,7 +467,9 @@ async def startup(ctx: dict[str, Any]) -> None:
         log.warning("sentence-transformers missing (uv group `embed`); articles stay unembedded")
     # LLM answers are cached in arq's Redis, so a restart does not pay for them again.
     ledger = PostgresSpendLedger(pool)
-    ctx["scorers"] = build_scorers(settings, ledger, ctx["redis"])
+    batches = PostgresBatchStore(pool) if settings.custom_batch_hours > 0 else None
+    ctx["scorers"] = build_scorers(settings, ledger, ctx["redis"], batches)
+    ctx["batch_scorer"] = batch_scorer(settings, ctx["scorers"])
     # Custom sources pause before curated feeds once the day's spend nears the cap (#315).
     ctx["custom_budget"] = custom_sources_budget(settings, ledger, score_slots(settings))
 
@@ -480,6 +527,12 @@ class WorkerSettings:
             delete_quiet_events,
             hour={MERGE_HOUR_UTC},
             minute={PRUNE_MINUTE},
+            timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
+        ),
+        cron(
+            run_custom_batches,
+            # Off the 5-minute jobs' slots and the nightly jobs' minutes.
+            minute=BATCH_MINUTES,
             timeout=timedelta(minutes=FETCH_EVERY_MINUTES - 1),
         ),
     ]

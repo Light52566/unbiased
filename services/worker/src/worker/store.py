@@ -27,6 +27,8 @@
   up to date. An article is in at most one event (unique index on `article_id`).
   The nightly merge moves an absorbed event's `event_articles` rows (with their
   original `similarity`) to the kept event and deletes the absorbed one.
+- `llm_batches` / `llm_batch_items`: Batch API runs for custom sources and their requests,
+  with the stored answers (`worker.batch_step`, #888).
 - `article_topics`: an article's categories. The category step replaces only rows whose
   `assigned_by` names one of its own assigners.
 """
@@ -41,6 +43,8 @@ from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from worker.batch_step import BatchAnswer, BatchItem, BatchSpend
+from worker.budget import add_source_usage, add_spend
 from worker.categorise import (
     ASSIGNER_NAMES,
     BELOW_LLM,
@@ -777,6 +781,8 @@ class PostgresScoreStore:
         limit: int,
         curated_only: bool = False,
         custom_cap: int | None = None,
+        batched: str | None = None,
+        to_batch: str | None = None,
     ) -> list[PendingArticle]:
         axes, versions = zip(*blend_versions.items(), strict=True)
         day = now.astimezone(UTC).date()
@@ -799,9 +805,15 @@ class PostgresScoreStore:
                 "  AND NOT EXISTS (SELECT 1 FROM article_score_attempts t"
                 "   WHERE t.article_id = a.id AND t.axis_id = v.axis"
                 "   AND t.scorer_version = v.version"
-                "   AND (t.attempts >= %s OR t.next_attempt_at > %s))) m"
+                "   AND (t.attempts >= %s OR t.next_attempt_at > %s))"
+                "  AND (%s::text IS NULL OR NOT EXISTS (SELECT 1 FROM llm_batch_items i"
+                "   WHERE i.article_id = a.id AND i.axis_id = v.axis"
+                "   AND i.scorer_version = %s AND i.state <> 'failed'))) m"
                 " WHERE a.fetched_at > %s AND m.axes IS NOT NULL AND a.unscored_topic IS NULL"
-                " AND (s.is_curated OR NOT %s)),"
+                " AND (s.is_curated OR NOT %s) AND (%s::text IS NULL OR NOT s.is_curated)"
+                " AND (s.is_curated OR %s::text IS NULL OR EXISTS (SELECT 1"
+                "  FROM llm_batch_items i WHERE i.article_id = a.id"
+                "  AND i.scorer_version = %s AND i.state = 'answered'))),"
                 " r AS (SELECT c.*, row_number() OVER (PARTITION BY c.source_id, c.waiting"
                 "  ORDER BY c.published_at DESC, c.fetched_at DESC, c.id) AS rn FROM c)"
                 " SELECT r.id::text, r.title, r.summary, r.text, r.language, r.country,"
@@ -811,7 +823,8 @@ class PostgresScoreStore:
                 "  - (SELECT count(*) FROM articles b"
                 "     WHERE b.source_id = r.source_id AND b.score_day = %s)"
                 " ORDER BY r.published_at DESC, r.fetched_at DESC, r.id LIMIT %s",
-                (list(axes), list(versions), max_attempts, now, fetched_after, curated_only,
+                (list(axes), list(versions), max_attempts, now, to_batch, to_batch,
+                 fetched_after, curated_only, to_batch, batched, batched,
                  custom_cap, custom_cap, day, limit),
             )  # fmt: skip
             rows = await cur.fetchall()
@@ -912,3 +925,112 @@ class PostgresScoreStore:
                 " ON CONFLICT (article_id, topic_id) DO NOTHING",
                 (article_id, LLM_ASSIGNER, list(topic_ids)),
             )
+
+
+class PostgresBatchStore(PostgresScoreStore):
+    """`worker.batch_step.BatchStore` on `llm_batches` and `llm_batch_items` (#888)."""
+
+    async def last_submitted_at(self) -> datetime | None:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute("SELECT max(submitted_at) FROM llm_batches")
+            row = await cur.fetchone()
+        return row[0] if row else None
+
+    async def release_stale(self, *, before: datetime) -> int:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "DELETE FROM llm_batches WHERE status = 'submitting' AND submitted_at < %s",
+                (before,),
+            )
+            return max(cur.rowcount, 0)
+
+    async def open_batches(self) -> list[tuple[str, str]]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT id::text, provider_id FROM llm_batches WHERE status = 'in_progress'"
+                " ORDER BY submitted_at"
+            )
+            return [(r[0], r[1]) for r in await cur.fetchall()]
+
+    async def claim(
+        self, model: str, items: Sequence[BatchItem], *, now: datetime
+    ) -> tuple[str, list[BatchItem]]:
+        async with self.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "INSERT INTO llm_batches (model, submitted_at) VALUES (%s, %s) RETURNING id::text",
+                (model, now),
+            )
+            row = await cur.fetchone()
+            assert row is not None
+            batch_id: str = row[0]
+            cur = await conn.execute(
+                "INSERT INTO llm_batch_items (batch_id, custom_id, article_id, axis_id,"
+                " scorer_version, source_id, cache_key)"
+                " SELECT %s::uuid, * FROM unnest(%s::text[], %s::uuid[], %s::text[], %s::text[],"
+                "  %s::uuid[], %s::text[])"
+                " ON CONFLICT (article_id, axis_id, scorer_version) WHERE state <> 'failed'"
+                " DO NOTHING RETURNING custom_id",
+                (batch_id, [i.custom_id for i in items], [i.article_id for i in items],
+                 [i.axis for i in items], [i.scorer_version for i in items],
+                 [i.source_id for i in items], [i.cache_key for i in items]),
+            )  # fmt: skip
+            taken = {r[0] for r in await cur.fetchall()}
+        return batch_id, [i for i in items if i.custom_id in taken]
+
+    async def submitted(self, batch_id: str, provider_id: str) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "UPDATE llm_batches SET provider_id = %s, status = 'in_progress' WHERE id = %s",
+                (provider_id, batch_id),
+            )
+
+    async def release(self, batch_id: str) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute("DELETE FROM llm_batches WHERE id = %s", (batch_id,))
+
+    async def batch_items(self, batch_id: str) -> list[BatchItem]:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT custom_id, article_id::text, axis_id, scorer_version, cache_key,"
+                " source_id::text FROM llm_batch_items WHERE batch_id = %s",
+                (batch_id,),
+            )
+            return [BatchItem(*r) for r in await cur.fetchall()]
+
+    async def finish(
+        self, batch_id: str, answers: Sequence[BatchAnswer], spend: BatchSpend, *, day: date
+    ) -> bool:
+        async with self.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "UPDATE llm_batches SET status = 'ended', ended_at = now()"
+                " WHERE id = %s AND status = 'in_progress' RETURNING id",
+                (batch_id,),
+            )
+            if await cur.fetchone() is None:
+                return False
+            await conn.execute(
+                "UPDATE llm_batch_items i SET state = 'answered', answer = a.answer"
+                " FROM unnest(%s::text[], %s::text[]) AS a(custom_id, answer)"
+                " WHERE i.batch_id = %s AND i.custom_id = a.custom_id",
+                ([a.custom_id for a in answers], [a.text for a in answers], batch_id),
+            )
+            await conn.execute(
+                "UPDATE llm_batch_items SET state = 'failed'"
+                " WHERE batch_id = %s AND state = 'submitted'",
+                (batch_id,),
+            )
+            if answers:
+                await add_spend(conn, day, spend.usd, spend.usage)
+                for source_id, (tokens_in, tokens_out, usd) in spend.by_source.items():
+                    await add_source_usage(conn, day, source_id, tokens_in, tokens_out, usd)
+        return True
+
+    async def batch_answer(self, cache_key: str) -> str | None:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT answer FROM llm_batch_items WHERE cache_key = %s AND state = 'answered'"
+                " LIMIT 1",
+                (cache_key,),
+            )
+            row = await cur.fetchone()
+        return row[0] if row else None

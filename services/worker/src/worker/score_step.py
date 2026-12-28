@@ -30,7 +30,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 
 from worker.blend import blend, blend_version, disagreement, widen
-from worker.budget import BudgetExhausted, DailyBudget, scoring_source
+from worker.budget import BudgetExhausted, DailyBudget, batch_only, scoring_source
 from worker.categorise import majority
 from worker.prior import SourceContext, SourcePriorScorer
 from worker.rate_limit import RateLimited
@@ -98,6 +98,8 @@ class ScoreStore(Protocol):
         limit: int,
         curated_only: bool = False,
         custom_cap: int | None = None,
+        batched: str | None = None,
+        to_batch: str | None = None,
     ) -> list[PendingArticle]:
         """Articles fetched after `fetched_after` missing the blended row of
         `blend_versions[axis]` on some axis, with those axes. Newest first by
@@ -109,7 +111,10 @@ class ScoreStore(Protocol):
         articles of custom sources are left out (#315).
         With `custom_cap`, an article of a custom source that has no scoring place yet is
         offered only while its source has taken fewer than `custom_cap` places on the UTC
-        day of `now`, counting the newer articles offered with it (#314)."""
+        day of `now`, counting the newer articles offered with it (#314).
+        With `batched` (a scorer version), an article of a custom source is offered only once
+        a batch answered it for that version (#888). With `to_batch`, only articles of custom
+        sources are offered, each with the axes no live batch request of that version covers."""
         ...
 
     async def take_score_places(self, article_ids: Sequence[str], *, day: date) -> None:
@@ -208,6 +213,7 @@ async def score_pending(
     retry_delay: timedelta = SCORE_RETRY_DELAY,
     custom_budget: DailyBudget | None = None,
     custom_cap: int | None = None,
+    batched: str | None = None,
 ) -> ScoreRunResult:
     """Score a batch of pending articles. While `custom_budget` is spent (or paused),
     articles of custom sources are not picked, so they neither cost money nor take the
@@ -220,7 +226,11 @@ async def score_pending(
     whole picked batch before scoring, so an article stopped by the rate limit or the
     budget keeps its place for that day and is retried without taking another. The LLM
     cost of a custom source's articles is recorded per day and source
-    (`worker.budget.scoring_source`)."""
+    (`worker.budget.scoring_source`).
+
+    With `batched` (the Claude scorer's version), articles of custom sources go through the
+    Batch API (`worker.batch_step`, #888): they are picked once a batch answered them, and
+    that scorer then reads the stored answer and never calls in real time for them."""
     versions = blend_versions(prior, registry)
     curated_only = False
     if custom_budget is not None:
@@ -236,6 +246,7 @@ async def score_pending(
         limit=limit,
         curated_only=curated_only,
         custom_cap=custom_cap,
+        batched=batched,
     )
     custom = [a.id for a in articles if not a.curated]
     if custom_cap is not None and custom:
@@ -249,9 +260,11 @@ async def score_pending(
         # Tags this article's LLM calls with its custom source. Reset afterwards so the
         # tag never leaks, even when `run` is awaited outside its own task.
         token = scoring_source.set(None if article.curated else article.source_id)
+        only = batch_only.set(batched is not None and not article.curated)
         try:
             return await score_axis(article, axis)
         finally:
+            batch_only.reset(only)
             scoring_source.reset(token)
 
     async def score_axis(
