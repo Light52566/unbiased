@@ -119,6 +119,9 @@ class Settings(BaseSettings):
     client_activity_retention_days: int = Field(default=365, ge=1)
     #: Days the nightly prune keeps pasted `snippets` before deleting them (#733).
     snippet_retention_days: int = Field(default=30, ge=1)
+    #: Days the nightly prune keeps feedback sent without an account (#904). Default 12
+    #: months; signed-in feedback stays until the account is deleted.
+    feedback_retention_days: int = Field(default=365, ge=1)
 
     @field_validator("llm_daily_budget_usd", "gemini_api_key", mode="before")
     @classmethod

@@ -14,6 +14,10 @@ status, for the admin dashboard) older than `FETCH_OUTCOME_RETENTION` (90 days).
 It also enforces the retention periods in the privacy policy (#733): `client_activity`
 rows (a hashed install id per day) older than CLIENT_ACTIVITY_RETENTION_DAYS (12 months)
 and pasted `snippets` older than SNIPPET_RETENTION_DAYS (30 days) are deleted.
+
+Feedback sent without an account is deleted after FEEDBACK_RETENTION_DAYS (12 months,
+#904). Feedback sent signed in is never touched here: it stays until the account is
+deleted, when it goes with it (`feedback.user_id` cascades on delete).
 """
 
 import logging
@@ -31,6 +35,8 @@ FETCH_OUTCOME_RETENTION = timedelta(days=90)
 #: Defaults agreed for the privacy policy (#733); configurable in `worker.config`.
 CLIENT_ACTIVITY_RETENTION = timedelta(days=365)
 SNIPPET_RETENTION = timedelta(days=30)
+#: Feedback sent without an account (#904); signed-in feedback goes with the account.
+FEEDBACK_RETENTION = timedelta(days=365)
 
 
 class PruneStore(Protocol):
@@ -49,6 +55,11 @@ class PruneStore(Protocol):
 
     async def delete_snippets_created_before(self, cutoff: datetime) -> int:
         """Delete `snippets` created before `cutoff`; return how many."""
+        ...
+
+    async def delete_anonymous_feedback_created_before(self, cutoff: datetime) -> int:
+        """Delete `feedback` sent without an account (no `user_id`) created before
+        `cutoff`; return how many. Feedback of signed-in readers stays."""
         ...
 
 
@@ -87,4 +98,13 @@ async def prune_snippets(
     """Delete the pasted snippets created more than `retention` before `now`."""
     deleted = await store.delete_snippets_created_before(now - retention)
     log.info("deleted %d snippets older than %s", deleted, retention)
+    return deleted
+
+
+async def prune_feedback(
+    store: PruneStore, *, now: datetime, retention: timedelta = FEEDBACK_RETENTION
+) -> int:
+    """Delete the feedback sent without an account more than `retention` before `now`."""
+    deleted = await store.delete_anonymous_feedback_created_before(now - retention)
+    log.info("deleted %d anonymous feedback messages older than %s", deleted, retention)
     return deleted
