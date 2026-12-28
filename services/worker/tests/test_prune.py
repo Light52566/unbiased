@@ -25,11 +25,13 @@ from worker.prune import (
     EVENT_RETENTION,
     FEEDBACK_RETENTION,
     SNIPPET_RETENTION,
+    USAGE_EVENT_RETENTION,
     prune_client_activity,
     prune_feedback,
     prune_fetch_outcomes,
     prune_quiet_events,
     prune_snippets,
+    prune_usage_events,
 )
 from worker.store import PostgresClusterStore, PostgresPruneStore, _vector
 
@@ -50,6 +52,7 @@ class RecordingStore:
         self.activity_days: list[date] = []
         self.snippet_cutoffs: list[datetime] = []
         self.feedback_cutoffs: list[datetime] = []
+        self.usage_days: list[date] = []
 
     async def delete_events_last_seen_before(self, cutoff: datetime) -> int:
         self.cutoffs.append(cutoff)
@@ -71,6 +74,10 @@ class RecordingStore:
         self.feedback_cutoffs.append(cutoff)
         return 4
 
+    async def delete_usage_events_before(self, day: date) -> int:
+        self.usage_days.append(day)
+        return 6
+
 
 def test_retention_defaults_match_the_privacy_policy() -> None:
     # Agreed by the maintainer (#733): 12 months of client activity, 30 days of snippets.
@@ -82,18 +89,34 @@ def test_retention_defaults_match_the_privacy_policy() -> None:
     # Proposed in #904: 12 months of feedback sent without an account.
     feedback = timedelta(days=settings.feedback_retention_days)
     assert feedback == FEEDBACK_RETENTION == timedelta(days=365)
+    # #320: 12 months of consented usage events.
+    usage = timedelta(days=settings.usage_event_retention_days)
+    assert usage == USAGE_EVENT_RETENTION == timedelta(days=365)
 
 
 def test_retention_is_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLIENT_ACTIVITY_RETENTION_DAYS", "90")
     monkeypatch.setenv("SNIPPET_RETENTION_DAYS", "7")
     monkeypatch.setenv("FEEDBACK_RETENTION_DAYS", "30")
+    monkeypatch.setenv("USAGE_EVENT_RETENTION_DAYS", "60")
     settings = Settings()
     assert (
         settings.client_activity_retention_days,
         settings.snippet_retention_days,
         settings.feedback_retention_days,
-    ) == (90, 7, 30)
+        settings.usage_event_retention_days,
+    ) == (90, 7, 30, 60)
+
+
+async def test_prune_deletes_usage_events_older_than_12_months(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = RecordingStore()
+    with caplog.at_level(logging.INFO, logger="worker.prune"):
+        assert await prune_usage_events(store, now=NOW) == 6
+    # 2026-12-12 minus 365 days: rows of 2025-12-12 stay, earlier ones go.
+    assert store.usage_days == [date(2025, 12, 12)]
+    assert "deleted 6 usage event rows" in caplog.text
 
 
 async def test_prune_deletes_anonymous_feedback_older_than_12_months(
@@ -204,7 +227,9 @@ class Db:
 async def db(pg_pool: AsyncConnectionPool[Any]) -> Db:
     source = str(uuid.uuid4())
     async with pg_pool.connection() as conn:
-        await conn.execute("TRUNCATE events, client_activity, snippets, feedback CASCADE")
+        await conn.execute(
+            "TRUNCATE events, client_activity, snippets, feedback, usage_events CASCADE"
+        )
         await conn.execute(
             "INSERT INTO sources (id, name, url, country, language)"
             " VALUES (%s, 'haber', 'https://haber.example/', 'TR', 'tr')",
@@ -294,6 +319,7 @@ async def test_job_returns_the_number_deleted(db: Db) -> None:
         "client_activity_deleted": 0,
         "snippets_deleted": 0,
         "feedback_deleted": 0,
+        "usage_events_deleted": 0,
     }
     assert await db.event_of("tr_quake") is None
     assert await db.event_of("en_derby") is not None
@@ -335,6 +361,7 @@ async def test_job_also_deletes_old_fetch_outcomes(db: Db) -> None:
         "client_activity_deleted": 0,
         "snippets_deleted": 0,
         "feedback_deleted": 0,
+        "usage_events_deleted": 0,
     }
     assert await db.one("SELECT count(*) FROM fetch_outcomes") == 1
 
@@ -403,6 +430,7 @@ async def test_job_deletes_activity_and_snippets_past_the_configured_retention(
             "client_activity_deleted": 1,
             "snippets_deleted": 1,
             "feedback_deleted": 0,
+            "usage_events_deleted": 0,
         }
     finally:
         get_settings.cache_clear()
@@ -462,3 +490,42 @@ async def test_job_deletes_anonymous_feedback_past_the_configured_retention(
         get_settings.cache_clear()
     assert result["feedback_deleted"] == 1
     assert await db.one("SELECT count(*) FROM feedback") == 2
+
+
+async def add_usage_event(db: Db, day: date, event: str = "feed_open") -> None:
+    async with db.pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO usage_events (day, event, install_hash) VALUES (%s, %s, %s)",
+            (day, event, uuid.uuid4().hex * 2),
+        )
+
+
+async def test_usage_events_older_than_12_months_are_deleted(db: Db) -> None:
+    today = NOW.date()
+    await add_usage_event(db, today, "sign_up")
+    await add_usage_event(db, today - timedelta(days=365), "snippet_scored")
+    await add_usage_event(db, today - timedelta(days=366))
+    await add_usage_event(db, today - timedelta(days=500), "limit_reached")
+
+    assert await prune_usage_events(PostgresPruneStore(db.pool), now=NOW) == 2
+
+    async with db.pool.connection() as conn:
+        cur = await conn.execute("SELECT day, event FROM usage_events ORDER BY day")
+        rows = await cur.fetchall()
+    assert rows == [(today - timedelta(days=365), "snippet_scored"), (today, "sign_up")]
+
+
+async def test_job_deletes_usage_events_past_the_configured_retention(
+    db: Db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("USAGE_EVENT_RETENTION_DAYS", "30")
+    get_settings.cache_clear()
+    try:
+        today = datetime.now(UTC).date()
+        await add_usage_event(db, today - timedelta(days=1))
+        await add_usage_event(db, today - timedelta(days=31))
+        result = await delete_quiet_events({"pool": db.pool})
+    finally:
+        get_settings.cache_clear()
+    assert result["usage_events_deleted"] == 1
+    assert await db.one("SELECT count(*) FROM usage_events") == 1

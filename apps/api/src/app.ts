@@ -40,6 +40,8 @@ import { registerSettingsRoutes } from './settings/routes.js';
 import { registerAccountRoutes } from './account/routes.js';
 import { registerFeedbackAdminRoute, registerFeedbackRoutes } from './feedback/routes.js';
 import type { FeedbackStore } from './feedback/store.js';
+import { registerUsageEventRoutes, registerUsageFunnelAdminRoute } from './usage-events/routes.js';
+import type { UsageEventStore } from './usage-events/store.js';
 import type { AccountStore } from './account/store.js';
 import { registerPlanAdminRoutes } from './plans/admin-routes.js';
 import { registerUsageRoute } from './plans/routes.js';
@@ -139,6 +141,10 @@ export interface AppDeps {
   feedback?: FeedbackStore;
   /** Per-client limit on POST /feedback. Defaults to 5 per hour by socket address. */
   feedbackRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
+  /** Consented usage events (#320); omit when there is no database (the routes answer 503). */
+  usageEvents?: UsageEventStore;
+  /** Per-client limit on POST /usage-events. Defaults to 60 per hour by socket address. */
+  usageEventsRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
   /** Reports unhandled errors (Sentry when SENTRY_DSN is set, see monitoring.ts). */
   reportError?: ReportError;
   /**
@@ -166,6 +172,8 @@ export const DEFAULT_MONITORING_RATE_LIMIT = 30;
 export const DEFAULT_MONITORING_RATE_WINDOW_MS = 60_000;
 export const DEFAULT_FEEDBACK_RATE_LIMIT = 5;
 export const DEFAULT_FEEDBACK_RATE_WINDOW_MS = 60 * 60_000;
+export const DEFAULT_USAGE_EVENTS_RATE_LIMIT = 60;
+export const DEFAULT_USAGE_EVENTS_RATE_WINDOW_MS = 60 * 60_000;
 
 /** Email address in a magic-link request body, lowercased; '' when there is none. */
 async function magicLinkEmail(c: Context): Promise<string> {
@@ -807,6 +815,18 @@ export function createApp(deps: AppDeps) {
       clientKey: deps.feedbackRateLimit?.clientKey ?? clientAddress(false),
     }),
   });
+  // Consented usage events come from signed-out installs too: rate limited per address.
+  registerUsageEventRoutes(app, {
+    usageEvents: deps.usageEvents,
+    rateLimit: rateLimit({
+      name: 'usage-events:ip',
+      store: deps.rateLimitStore,
+      limit: deps.usageEventsRateLimit?.limit ?? DEFAULT_USAGE_EVENTS_RATE_LIMIT,
+      windowMs: deps.usageEventsRateLimit?.windowMs ?? DEFAULT_USAGE_EVENTS_RATE_WINDOW_MS,
+      clientKey: deps.usageEventsRateLimit?.clientKey ?? clientAddress(false),
+    }),
+    now: deps.admin?.now,
+  });
   registerAdminRoutes(
     app,
     deps.admin ?? {
@@ -818,6 +838,7 @@ export function createApp(deps: AppDeps) {
 
   if (deps.plans) registerPlanAdminRoutes(app, deps.plans);
   registerFeedbackAdminRoute(app, deps.feedback);
+  registerUsageFunnelAdminRoute(app, deps.usageEvents, deps.admin?.now);
 
   app.doc31('/openapi.json', OPENAPI_CONFIG);
 

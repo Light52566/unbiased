@@ -29,6 +29,7 @@ import { createPgPlanStore } from './plans/store.js';
 import { createPgSettingsStore } from './settings/store.js';
 import { createPgAccountStore } from './account/store.js';
 import { createPgFeedbackStore } from './feedback/store.js';
+import { createPgUsageEventStore } from './usage-events/store.js';
 import { createPgSourceStore } from './sources/store.js';
 import { flushMonitoring, initMonitoring } from './monitoring.js';
 import { resolveVersion } from './version.js';
@@ -157,6 +158,12 @@ const app = createApp({
   feedbackRateLimit: {
     limit: envInt(process.env.FEEDBACK_RATE_LIMIT, 5),
     windowMs: envInt(process.env.FEEDBACK_RATE_WINDOW_SECONDS, 3600) * 1000,
+    clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
+  },
+  usageEvents: sql ? createPgUsageEventStore(sql) : undefined,
+  usageEventsRateLimit: {
+    limit: envInt(process.env.USAGE_EVENTS_RATE_LIMIT, 60),
+    windowMs: envInt(process.env.USAGE_EVENTS_RATE_WINDOW_SECONDS, 3600) * 1000,
     clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
   },
 });
