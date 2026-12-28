@@ -72,7 +72,10 @@ New stories show up within `s-maxage` (a minute), so there's normally nothing to
 removing an article or outlet that must disappear at once: Caching › Configuration › Purge
 Cache › Custom purge › prefix `beta.example.com/api/`.
 
-## Known gap
+## Active-user count
 
-Edge hits never reach the API, so the admin dashboard's active-client count (the
-`x-unbiased-client` header on `GET /feed`) only counts readers whose request missed the cache. Tracked in #875.
+Edge hits never reach the API, so the `x-unbiased-client` header on `GET /feed` only counts
+readers whose request missed the cache. The app also sends `POST /api/ping` with the same
+header once per UTC day (on launch and on return to the foreground, #875). Keep `/api/ping`
+out of the cache rule: it is a POST, so the rule above never matches it, and the API answers it
+`private, no-store`.
