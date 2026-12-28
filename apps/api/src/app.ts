@@ -38,6 +38,8 @@ import type { ListStore } from './lists/store.js';
 import { registerScoreRoute, type ScoreRouteDeps } from './score.js';
 import { registerSettingsRoutes } from './settings/routes.js';
 import { registerAccountRoutes } from './account/routes.js';
+import { registerFeedbackAdminRoute, registerFeedbackRoutes } from './feedback/routes.js';
+import type { FeedbackStore } from './feedback/store.js';
 import type { AccountStore } from './account/store.js';
 import { registerPlanAdminRoutes } from './plans/admin-routes.js';
 import { registerUsageRoute } from './plans/routes.js';
@@ -124,6 +126,10 @@ export interface AppDeps {
   account?: AccountStore;
   /** Plans and who holds one; omit when there is no database. */
   plans?: PlanStore;
+  /** Beta testers' feedback; omit when there is no database (POST /feedback then answers 503). */
+  feedback?: FeedbackStore;
+  /** Per-client limit on POST /feedback. Defaults to 5 per hour by socket address. */
+  feedbackRateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
   /** Reports unhandled errors (Sentry when SENTRY_DSN is set, see monitoring.ts). */
   reportError?: ReportError;
   /**
@@ -149,6 +155,8 @@ export const DEFAULT_MAGIC_LINK_EMAIL_RATE_LIMIT = 3;
 export const DEFAULT_MAGIC_LINK_RATE_WINDOW_MS = 15 * 60_000;
 export const DEFAULT_MONITORING_RATE_LIMIT = 30;
 export const DEFAULT_MONITORING_RATE_WINDOW_MS = 60_000;
+export const DEFAULT_FEEDBACK_RATE_LIMIT = 5;
+export const DEFAULT_FEEDBACK_RATE_WINDOW_MS = 60 * 60_000;
 
 /** Email address in a magic-link request body, lowercased; '' when there is none. */
 async function magicLinkEmail(c: Context): Promise<string> {
@@ -675,6 +683,17 @@ export function createApp(deps: AppDeps) {
   registerListRoutes(app, { lists: deps.lists });
   registerSettingsRoutes(app, { settings: deps.settings });
   registerAccountRoutes(app, { account: deps.account });
+  // Anyone may send feedback, so it is rate limited per client address.
+  registerFeedbackRoutes(app, {
+    feedback: deps.feedback,
+    rateLimit: rateLimit({
+      name: 'feedback:ip',
+      store: deps.rateLimitStore,
+      limit: deps.feedbackRateLimit?.limit ?? DEFAULT_FEEDBACK_RATE_LIMIT,
+      windowMs: deps.feedbackRateLimit?.windowMs ?? DEFAULT_FEEDBACK_RATE_WINDOW_MS,
+      clientKey: deps.feedbackRateLimit?.clientKey ?? clientAddress(false),
+    }),
+  });
   registerAdminRoutes(
     app,
     deps.admin ?? {
@@ -685,6 +704,7 @@ export function createApp(deps: AppDeps) {
   );
 
   if (deps.plans) registerPlanAdminRoutes(app, deps.plans);
+  registerFeedbackAdminRoute(app, deps.feedback);
 
   app.doc31('/openapi.json', OPENAPI_CONFIG);
 

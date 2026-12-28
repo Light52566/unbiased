@@ -34,6 +34,14 @@ export interface AccountExport {
   snippetUsage: { month: string; words: number }[];
   /** Sources the reader added. */
   ownSources: { name: string; url: string; addedAt: string }[];
+  /** Feedback the reader sent while signed in. */
+  feedback: {
+    text: string;
+    appVersion: string;
+    platform: string;
+    language: string;
+    sentAt: string;
+  }[];
 }
 
 /**
@@ -60,7 +68,7 @@ export function createPgAccountStore(sql: Sql): AccountStore {
         { id: string; name: string; email: string; email_verified: boolean; created_at: Date }[]
       >`select id, name, email, email_verified, created_at from "user" where id = ${userId}`;
       if (!u) return null;
-      const [accounts, sessions, lists, items, settings, [entitlement], usage, own] =
+      const [accounts, sessions, lists, items, settings, [entitlement], usage, own, feedback] =
         await Promise.all([
           sql<{ provider_id: string; created_at: Date }[]>`
           select provider_id, created_at from account where user_id = ${userId}
@@ -113,6 +121,17 @@ export function createPgAccountStore(sql: Sql): AccountStore {
           select s.name, s.url, u.created_at from user_sources u
           join sources s on s.id = u.source_id
           where u.user_id = ${userId} order by u.created_at`,
+          sql<
+            {
+              text: string;
+              app_version: string;
+              platform: string;
+              language: string;
+              created_at: Date;
+            }[]
+          >`
+          select text, app_version, platform, language, created_at from feedback
+          where user_id = ${userId} order by created_at`,
         ]);
       return {
         exportedAt: new Date().toISOString(),
@@ -163,6 +182,13 @@ export function createPgAccountStore(sql: Sql): AccountStore {
           : null,
         snippetUsage: usage.map(({ month, words }) => ({ month, words })),
         ownSources: own.map((s) => ({ name: s.name, url: s.url, addedAt: iso(s.created_at) })),
+        feedback: feedback.map((f) => ({
+          text: f.text,
+          appVersion: f.app_version,
+          platform: f.platform,
+          language: f.language,
+          sentAt: iso(f.created_at),
+        })),
       };
     },
 
@@ -178,7 +204,7 @@ export function createPgAccountStore(sql: Sql): AccountStore {
           delete from "user" where id = ${userId} returning email`;
         if (!u) return false;
         await markOrphanSources(tx, ownIds);
-        // Sessions, sign-in methods, lists (with their items) and settings go with the user
+        // Sessions, sign-in methods, lists (with their items), settings and feedback go with the user
         // (on delete cascade). Pending sign-in links name the email, not the user id: as the
         // identifier, or inside the JSON value (magic links).
         await tx`delete from verification

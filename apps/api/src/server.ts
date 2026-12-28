@@ -23,6 +23,7 @@ import { createPgListStore } from './lists/store.js';
 import { createPgPlanStore } from './plans/store.js';
 import { createPgSettingsStore } from './settings/store.js';
 import { createPgAccountStore } from './account/store.js';
+import { createPgFeedbackStore } from './feedback/store.js';
 import { createPgSourceStore } from './sources/store.js';
 import { flushMonitoring, initMonitoring } from './monitoring.js';
 import { resolveVersion } from './version.js';
@@ -142,6 +143,12 @@ const app = createApp({
   plans: sql ? createPgPlanStore(sql) : undefined,
   settings: sql ? createPgSettingsStore(sql) : undefined,
   account: sql ? createPgAccountStore(sql) : undefined,
+  feedback: sql ? createPgFeedbackStore(sql) : undefined,
+  feedbackRateLimit: {
+    limit: envInt(process.env.FEEDBACK_RATE_LIMIT, 5),
+    windowMs: envInt(process.env.FEEDBACK_RATE_WINDOW_SECONDS, 3600) * 1000,
+    clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
+  },
 });
 const port = Number(process.env.PORT ?? 3000);
 
