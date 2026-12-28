@@ -30,7 +30,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from worker.blend import blend, blend_version, disagreement, widen
-from worker.budget import BudgetExhausted
+from worker.budget import BudgetExhausted, DailyBudget
 from worker.categorise import majority
 from worker.prior import SourceContext, SourcePriorScorer
 from worker.rate_limit import RateLimited
@@ -75,6 +75,8 @@ class PendingArticle:
     source: SourceContext
     #: Axes still missing their blended row.
     axes: tuple[AxisId, ...]
+    #: False for an article of a custom (reader-added) source.
+    curated: bool = True
 
 
 def score_text(article: PendingArticle) -> str:
@@ -92,6 +94,7 @@ class ScoreStore(Protocol):
         now: datetime,
         max_attempts: int,
         limit: int,
+        curated_only: bool = False,
     ) -> list[PendingArticle]:
         """Articles fetched after `fetched_after` missing the blended row of
         `blend_versions[axis]` on some axis, with those axes. Newest first by
@@ -99,7 +102,8 @@ class ScoreStore(Protocol):
         stories and articles that keep failing cannot fill every batch.
         An axis is left out while its next attempt is after `now`, and for good once it
         has failed `max_attempts` times with that blend version. Articles with an
-        `unscored_topic` (e.g. sports, #846) are never pending."""
+        `unscored_topic` (e.g. sports, #846) are never pending. With `curated_only`,
+        articles of custom sources are left out (#315)."""
         ...
 
     async def record_score_failures(
@@ -192,14 +196,25 @@ async def score_pending(
     concurrency: int = 8,
     max_attempts: int = MAX_SCORE_ATTEMPTS,
     retry_delay: timedelta = SCORE_RETRY_DELAY,
+    custom_budget: DailyBudget | None = None,
 ) -> ScoreRunResult:
+    """Score a batch of pending articles. While `custom_budget` is spent (or paused),
+    articles of custom sources are not picked, so they neither cost money nor take the
+    batch's places from curated ones (#315); they are scored once it opens again."""
     versions = blend_versions(prior, registry)
+    curated_only = False
+    if custom_budget is not None:
+        try:
+            await custom_budget.check()
+        except BudgetExhausted:
+            curated_only = True
     articles = await store.pending_scores(
         versions,
         fetched_after=now - SCORE_WINDOW,
         now=now,
         max_attempts=max_attempts,
         limit=limit,
+        curated_only=curated_only,
     )
     gate = asyncio.Semaphore(concurrency)
     over_budget: set[tuple[str, AxisId]] = set()

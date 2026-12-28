@@ -2,7 +2,14 @@
 import { describe, expect, it, vi } from 'vitest';
 // Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import { createApp } from '../src/app.js';
-import { isAdmin, llmState, trackActiveClients, type AdminDeps } from '../src/admin.js';
+import {
+  DEFAULT_SPEND_SHARES,
+  isAdmin,
+  llmState,
+  spendSharesFromEnv,
+  trackActiveClients,
+  type AdminDeps,
+} from '../src/admin.js';
 import { periodStart, type AdminStore, type StatsSnapshot } from '../src/admin-store.js';
 import { AdminSourceListSchema, AdminStatsSchema, CLIENT_ID_HEADER } from '@unbiased/shared';
 
@@ -155,6 +162,52 @@ describe('admin routes', () => {
     expect(body.series[4]?.articlesScored).toBe(5);
     expect(body.series[0]?.articlesScored).toBe(0);
     expect(JSON.stringify(body)).not.toMatch(/sk-|api_key/i);
+  });
+
+  it('show the spend alert and the paused tiers for today’s spend (#315)', async () => {
+    const tiersAt = async (todaySpentUsd: number, overrides: Partial<AdminDeps> = {}) => {
+      const app = appWith(fakeStore({ todaySpentUsd }), overrides);
+      const res = await app.request('/admin/stats', { headers: auth });
+      return AdminStatsSchema.parse(await res.json()).llm.tiers;
+    };
+    expect(await tiersAt(0.4)).toEqual({
+      alertShare: 0.8,
+      customSourcesShare: 0.9,
+      snippetsShare: 0.95,
+      alert: false,
+      paused: [],
+    });
+    expect(await tiersAt(0.8)).toMatchObject({ alert: true, paused: [] });
+    expect((await tiersAt(0.9)).paused).toEqual(['custom_sources']);
+    expect((await tiersAt(0.95)).paused).toEqual(['custom_sources', 'snippets']);
+    expect((await tiersAt(1)).paused).toEqual(['custom_sources', 'snippets', 'curated']);
+    const shares = { alert: 0.5, customSources: 0.6, snippets: 0.7 };
+    expect(await tiersAt(0.6, { spendShares: shares })).toMatchObject({
+      alertShare: 0.5,
+      alert: true,
+      paused: ['custom_sources'],
+    });
+    // No budget, no tiers.
+    expect(await tiersAt(50, { envBudgetUsd: null })).toMatchObject({ alert: false, paused: [] });
+  });
+
+  it('read the share env vars and fall back to the defaults on bad values (#315)', () => {
+    const warn = vi.fn();
+    expect(spendSharesFromEnv({}, warn)).toEqual(DEFAULT_SPEND_SHARES);
+    expect(
+      spendSharesFromEnv(
+        { LLM_ALERT_SHARE: '0.5', LLM_CUSTOM_SOURCES_SHARE: '1', LLM_SNIPPETS_SHARE: ' ' },
+        warn,
+      ),
+    ).toEqual({ alert: 0.5, customSources: 1, snippets: DEFAULT_SPEND_SHARES.snippets });
+    expect(warn).not.toHaveBeenCalled();
+    for (const bad of ['90%', 'abc', '0', '-0.2', '1.5', 'Infinity']) {
+      expect(spendSharesFromEnv({ LLM_CUSTOM_SOURCES_SHARE: bad }, warn).customSources).toBe(
+        DEFAULT_SPEND_SHARES.customSources,
+      );
+    }
+    expect(warn).toHaveBeenCalledTimes(6);
+    expect(warn.mock.calls[0]?.[0]).toContain('LLM_CUSTOM_SOURCES_SHARE="90%"');
   });
 
   it('bucket year and all-time stats by month', async () => {

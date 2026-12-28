@@ -4,10 +4,13 @@ import {
   AdminStatsSchema,
   CLIENT_ID_HEADER,
   LlmControlUpdateSchema,
+  SPEND_TIERS,
   SourceActiveUpdateSchema,
   StatsPeriodSchema,
   type AdminStats,
+  type LlmSpendTiers,
   type LlmState,
+  type SpendTier,
   type StatsPeriod,
 } from '@unbiased/shared';
 import type { OpenAPIHono } from '@hono/zod-openapi';
@@ -31,10 +34,78 @@ export interface AdminDeps {
   envBudgetUsd: number | null;
   /** GEMINI_BUDGET_SHARE. */
   geminiBudgetShare: number;
+  /** LLM_ALERT_SHARE, LLM_CUSTOM_SOURCES_SHARE and LLM_SNIPPETS_SHARE (#315). */
+  spendShares?: SpendShares;
   providers: { anthropic: boolean; gemini: boolean };
   /** Per-client limit on admin requests (wrong tokens included). Default 30 a minute. */
   rateLimit?: Partial<Pick<RateLimitOptions, 'limit' | 'windowMs' | 'clientKey'>>;
   now?: () => Date;
+}
+
+export interface SpendShares {
+  alert: number;
+  customSources: number;
+  snippets: number;
+}
+
+/** The worker's defaults (services/worker/src/worker/config.py). */
+export const DEFAULT_SPEND_SHARES: SpendShares = { alert: 0.8, customSources: 0.9, snippets: 0.95 };
+
+/** A share env var: a number in (0, 1], else the default (the worker refuses such values). */
+function shareFromEnv(
+  name: string,
+  raw: string | undefined,
+  fallback: number,
+  warn: (message: string) => void,
+): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (Number.isFinite(value) && value > 0 && value <= 1) return value;
+  warn(`${name}=${JSON.stringify(raw)} is not a share in (0, 1]; using ${fallback}`);
+  return fallback;
+}
+
+/** LLM_ALERT_SHARE, LLM_CUSTOM_SOURCES_SHARE and LLM_SNIPPETS_SHARE, checked (#315). */
+export function spendSharesFromEnv(
+  env: Record<string, string | undefined>,
+  warn: (message: string) => void = console.warn,
+): SpendShares {
+  return {
+    alert: shareFromEnv('LLM_ALERT_SHARE', env.LLM_ALERT_SHARE, DEFAULT_SPEND_SHARES.alert, warn),
+    customSources: shareFromEnv(
+      'LLM_CUSTOM_SOURCES_SHARE',
+      env.LLM_CUSTOM_SOURCES_SHARE,
+      DEFAULT_SPEND_SHARES.customSources,
+      warn,
+    ),
+    snippets: shareFromEnv(
+      'LLM_SNIPPETS_SHARE',
+      env.LLM_SNIPPETS_SHARE,
+      DEFAULT_SPEND_SHARES.snippets,
+      warn,
+    ),
+  };
+}
+
+/** The spend tiers in force for today's spend: the alert and what is paused (#315). */
+export function spendTiers(
+  shares: SpendShares,
+  budgetUsd: number | null,
+  todaySpentUsd: number,
+): LlmSpendTiers {
+  const reached = (share: number) => budgetUsd !== null && todaySpentUsd >= budgetUsd * share;
+  const pauseAt: Record<SpendTier, number> = {
+    custom_sources: shares.customSources,
+    snippets: shares.snippets,
+    curated: 1,
+  };
+  return {
+    alertShare: shares.alert,
+    customSourcesShare: shares.customSources,
+    snippetsShare: shares.snippets,
+    alert: reached(shares.alert),
+    paused: SPEND_TIERS.filter((tier) => reached(pauseAt[tier])),
+  };
 }
 
 export const MIN_ADMIN_TOKEN_LENGTH = 24;
@@ -129,6 +200,7 @@ export async function buildStats(
       budgetSource: dashboardBudget !== null ? 'dashboard' : budget !== null ? 'env' : 'none',
       envBudgetUsd: deps.envBudgetUsd,
       geminiBudgetShare: deps.geminiBudgetShare,
+      tiers: spendTiers(deps.spendShares ?? DEFAULT_SPEND_SHARES, budget, snap.todaySpentUsd),
       todaySpentUsd: snap.todaySpentUsd,
       lastCallAt: snap.lastCallAt,
       providers: deps.providers,

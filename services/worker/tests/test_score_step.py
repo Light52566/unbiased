@@ -68,9 +68,12 @@ class MemoryScoreStore:
         now: datetime,
         max_attempts: int,
         limit: int,
+        curated_only: bool = False,
     ) -> list[PendingArticle]:
         pending = []
         for a in reversed(self.articles):
+            if curated_only and not a.curated:
+                continue
             missing = tuple(
                 axis
                 for axis, v in blend_versions.items()
@@ -457,6 +460,32 @@ async def test_postgres_pending_is_newest_first(pg_pool: AsyncConnectionPool[Any
     )
     assert fresh not in {a.id for a in pending}
     assert len(pending) == 3
+
+
+async def test_postgres_curated_only_leaves_custom_sources_out(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    # #315: while custom sources are paused, only curated articles are picked.
+    store = PostgresScoreStore(pg_pool)
+    own = await add_tr_article(pg_pool, NOW - timedelta(minutes=5), "Kendi kaynağımdan haber")
+    curated = await add_tr_article(pg_pool, NOW - timedelta(minutes=10))
+    async with pg_pool.connection() as conn:
+        await conn.execute(
+            "UPDATE sources SET is_curated = true"
+            " WHERE id = (SELECT source_id FROM articles WHERE id = %s)",
+            (curated,),
+        )
+    versions = blend_versions(SourcePriorScorer(), llm_registry())
+    after = NOW - timedelta(days=2)
+    every = await store.pending_scores(
+        versions, fetched_after=after, now=NOW, max_attempts=4, limit=10
+    )
+    assert {(a.id, a.curated) for a in every} >= {(own, False), (curated, True)}
+    only = await store.pending_scores(
+        versions, fetched_after=after, now=NOW, max_attempts=4, limit=10, curated_only=True
+    )
+    assert curated in {a.id for a in only}
+    assert all(a.curated for a in only)
 
 
 async def test_postgres_never_offers_unscored_topic_articles(

@@ -1,6 +1,7 @@
 """Daily LLM spend cap (#416), with the mocked LLM and Turkish text."""
 
 import logging
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
@@ -15,6 +16,7 @@ from worker import api
 from worker.api import app, get_scorers
 from worker.budget import (
     BudgetExhausted,
+    BudgetPaused,
     BudgetSlots,
     BudgetUnavailable,
     DailyBudget,
@@ -23,6 +25,7 @@ from worker.budget import (
     MemorySpendLedger,
     PostgresSpendLedger,
     Usage,
+    custom_sources_budget,
     daily_budget,
     primary_budget,
     score_slots,
@@ -30,7 +33,7 @@ from worker.budget import (
 )
 from worker.config import Settings
 from worker.prior import SourcePriorScorer
-from worker.score_step import score_pending
+from worker.score_step import PendingArticle, score_pending
 from worker.scoring import AXIS_IDS, ScorerRegistry
 
 NOW = datetime(2026, 12, 9, 21, 0, tzinfo=UTC)
@@ -402,6 +405,148 @@ def test_score_endpoint_answers_503_when_llm_scoring_is_off() -> None:
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "llm_disabled"
     assert client.messages.calls == []
+
+
+#: Budget 1 USD: alert at 0.5, custom sources pause at 0.6, snippets at 0.8, curated at 1.
+TIERED = Settings(
+    llm_daily_budget_usd=1.0,
+    llm_alert_share=0.5,
+    llm_custom_sources_share=0.6,
+    llm_snippets_share=0.8,
+)
+
+
+async def test_alert_is_logged_once_a_day_at_the_threshold(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = Clock(NOW)
+    ledger = MemorySpendLedger()
+    budget = DailyBudget(ledger, 1.0, alert_share=TIERED.llm_alert_share, now=clock)
+    with caplog.at_level(logging.WARNING, logger="worker.budget"):
+        await ledger.add(NOW.date(), 0.49)
+        await budget.check()
+        assert not [r for r in caplog.records if "spend alert" in r.message]
+        await ledger.add(NOW.date(), 0.01)
+        await budget.check()  # the alert does not stop scoring
+        await ledger.add(NOW.date(), 0.2)
+        await budget.check()
+        clock.now = NOW + timedelta(days=1)
+        await ledger.add(clock.now.date(), 0.5)
+        await budget.check()
+    alerts = [r.message for r in caplog.records if "spend alert" in r.message]
+    assert len(alerts) == 2  # once per UTC day, not once per check
+    assert "0.500000 of the 1.00 USD daily budget on 2026-12-09" in alerts[0]
+    assert "50% alert threshold" in alerts[0]
+
+
+async def test_tiers_pause_custom_sources_then_snippets_and_curated_last(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ledger = MemorySpendLedger()
+    curated = daily_budget(TIERED, ledger)
+    custom = custom_sources_budget(TIERED, ledger)
+    snippets = daily_budget(TIERED, ledger, purpose="snippet")
+    day = curated.today()
+    with caplog.at_level(logging.WARNING, logger="worker.budget"):
+        await ledger.add(day, 0.59)
+        for budget in (curated, custom, snippets):
+            await budget.check()
+        await ledger.add(day, 0.01)  # 0.6: custom sources pause
+        with pytest.raises(BudgetPaused):
+            await custom.check()
+        await snippets.check()
+        await curated.check()
+        await ledger.add(day, 0.2)  # 0.8: snippets pause too
+        with pytest.raises(BudgetPaused) as paused:
+            await snippets.check()
+        await curated.check()
+        await ledger.add(day, 0.2)  # 1.0: the hard cap stops curated feeds
+        with pytest.raises(BudgetExhausted) as spent:
+            await curated.check()
+    # A paused snippet answers like a spent budget (POST /score: 503 llm_budget_exhausted).
+    assert paused.value.code == "llm_budget_exhausted"
+    assert not isinstance(spent.value, BudgetPaused)
+    messages = [r.message for r in caplog.records if "paused:" in r.message]
+    assert [m.split(" paused")[0] for m in messages] == [
+        "LLM scoring of custom sources",
+        "LLM scoring of snippets",
+    ]
+    assert all("curated feeds go on" in m for m in messages)
+
+
+async def test_pause_log_does_not_promise_curated_feeds_once_the_cap_is_spent(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ledger = MemorySpendLedger()
+    custom = custom_sources_budget(TIERED, ledger)
+    await ledger.add(custom.today(), 1.0)  # the whole cap: curated feeds stop as well
+    with caplog.at_level(logging.WARNING, logger="worker.budget"), pytest.raises(BudgetPaused):
+        await custom.check()
+    messages = [r.message for r in caplog.records if "paused:" in r.message]
+    assert len(messages) == 1
+    assert "curated feeds go on" not in messages[0]
+
+
+async def test_tiers_follow_the_dashboard_budget() -> None:
+    ledger = MemorySpendLedger()
+    custom = custom_sources_budget(TIERED, ledger)
+    await ledger.add(custom.today(), 0.7)
+    with pytest.raises(BudgetPaused):
+        await custom.check()
+    ledger.llm_control = LLMControl(daily_budget_usd=2.0)  # pauses at 1.2 now
+    await custom.check()
+
+
+def custom_article(id_: str, title: str) -> PendingArticle:
+    return replace(tr_article(id_, title), curated=False)
+
+
+async def test_score_step_leaves_custom_sources_out_while_they_are_paused() -> None:
+    clock = Clock(NOW)
+    ledger = MemorySpendLedger()
+    client = FakeClient()
+    registry = ScorerRegistry()
+    registry.enable(fake_scorer(client, budget=DailyBudget(ledger, 1.0, now=clock)))
+    custom = DailyBudget(ledger, 1.0, tier="custom_sources", pause_share=0.6, now=clock)
+    # The custom article is the newest, so it would be scored first.
+    store = MemoryScoreStore([tr_article("tr-curated", "Haber"), custom_article("tr-own", "Kendi")])
+    prior = SourcePriorScorer()
+
+    await ledger.add(NOW.date(), 0.6)
+    run = await score_pending(store, prior, registry, now=NOW, limit=1, custom_budget=custom)
+    assert run.articles == 1 and run.scored == len(AXIS_IDS)
+    scored = {a for a, _, v in store.rows if v.startswith("blend@")}
+    assert scored == {"tr-curated"}
+
+    clock.now = NOW + timedelta(hours=3)  # the next UTC day: custom sources score again
+    run = await score_pending(store, prior, registry, now=clock.now, limit=10, custom_budget=custom)
+    assert run.scored == len(AXIS_IDS)
+    assert {a for a, _, v in store.rows if v.startswith("blend@")} == {"tr-curated", "tr-own"}
+
+
+def test_score_endpoint_answers_503_when_snippets_are_paused() -> None:
+    ledger = MemorySpendLedger()
+    ledger.days[datetime.now(UTC).date()] = 0.8  # below the 1 USD cap, at the snippet share
+    client = FakeClient()
+    scorer = fake_scorer(client, budget=daily_budget(TIERED, ledger, purpose="snippet"))
+    app.dependency_overrides[get_scorers] = lambda: registry_of(scorer)
+    try:
+        response = TestClient(app).post("/score", json={"text": "Merkez Bankası faizi tuttu."})
+    finally:
+        app.dependency_overrides.clear()
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "llm_budget_exhausted"
+    assert client.messages.calls == []
+
+
+def test_tier_shares_must_be_shares() -> None:
+    for bad in (0.0, 1.5):
+        with pytest.raises(ValidationError):
+            Settings(llm_alert_share=bad)
+        with pytest.raises(ValidationError):
+            Settings(llm_custom_sources_share=bad)
+        with pytest.raises(ValidationError):
+            Settings(llm_snippets_share=bad)
 
 
 def test_score_endpoint_answers_503_when_the_budget_is_spent() -> None:

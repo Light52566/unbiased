@@ -18,6 +18,28 @@ export type StatsPeriod = z.infer<typeof StatsPeriodSchema>;
 export const LlmStateSchema = z.enum(['off', 'no_key', 'budget_reached', 'active', 'idle']);
 export type LlmState = z.infer<typeof LlmStateSchema>;
 
+/** What pauses as the day's LLM spend grows, least essential first (#315). */
+export const SPEND_TIERS = ['custom_sources', 'snippets', 'curated'] as const;
+export const SpendTierSchema = z.enum(SPEND_TIERS);
+export type SpendTier = z.infer<typeof SpendTierSchema>;
+
+/**
+ * The spend tiers (#315), as shares of the budget in force: an alert at `alertShare`,
+ * custom sources pause at `customSourcesShare`, snippets at `snippetsShare` and curated
+ * feeds at the whole budget. Measured on today's whole budget; with LLM_BUDGET_SLOTS the
+ * worker may pause a tier earlier in the day, while only part of the budget is open.
+ */
+export const LlmSpendTiersSchema = z.object({
+  alertShare: z.number(),
+  customSourcesShare: z.number(),
+  snippetsShare: z.number(),
+  /** Today's spend reached `alertShare` of the budget. */
+  alert: z.boolean(),
+  /** What is paused by today's spend, in `SPEND_TIERS` order. Empty without a budget. */
+  paused: z.array(SpendTierSchema),
+});
+export type LlmSpendTiers = z.infer<typeof LlmSpendTiersSchema>;
+
 export const LlmStatusSchema = z.object({
   enabled: z.boolean(),
   state: LlmStateSchema,
@@ -29,6 +51,7 @@ export const LlmStatusSchema = z.object({
   envBudgetUsd: z.number().nullable(),
   /** Share of the budget Gemini may use (GEMINI_BUDGET_SHARE). */
   geminiBudgetShare: z.number(),
+  tiers: LlmSpendTiersSchema,
   todaySpentUsd: z.number(),
   lastCallAt: z.string().nullable(),
   /** Whether each provider's key is configured. The keys themselves never leave the server. */
