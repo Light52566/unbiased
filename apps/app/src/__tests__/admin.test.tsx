@@ -2,6 +2,7 @@ import * as Sentry from '@sentry/react-native';
 import type { AdminSource, AdminStats, Feedback, Plan, PlanReader } from '@unbiased/shared';
 import { CLIENT_ID_HEADER } from '@unbiased/shared';
 import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
 
 import { writeAdminToken } from '@/admin/api';
 import { apiBaseUrl } from '@/api/client';
@@ -437,6 +438,26 @@ describe('Admin dashboard', () => {
     expect(sent(fetchMock, '/admin/plans')).toEqual([
       { id: 'free', snippetWordsPerMonth: 250, customSources: 0, allSources: false },
     ]);
+  });
+
+  // Jest does no layout, so this checks the rule that keeps 320 px screens from scrolling
+  // sideways: a row holding buttons wraps. In Turkish, "Ücretsiz planını kaydet" next to its
+  // switch is wider than a 320 px card (#930).
+  it('lets the rows with buttons wrap on narrow screens', async () => {
+    writeAdminToken(TOKEN);
+    mockAdminApi();
+    await renderRouter(routes, { initialUrl: '/admin' });
+    await screen.findByText(haber.name);
+    const row = (name: string) => {
+      let node = screen.getByRole('button', { name }).parent;
+      while (node && StyleSheet.flatten(node.props.style)?.flexDirection !== 'row') {
+        node = node.parent;
+      }
+      return StyleSheet.flatten(node?.props.style);
+    };
+    for (const name of ['Save Free', 'Turn on 1', 'Turn off 1']) {
+      expect(row(name)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    }
   });
 
   it('gives a reader a plan until a day, and says when nobody has the email', async () => {

@@ -621,7 +621,7 @@ function Sources({ token }: { token: string }) {
         }}
       />
       {shown.length > 0 ? (
-        <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
           <Button
             label={t('admin.sources.allOn', { count: shown.length })}
             onPress={() => toggle.mutate({ ids: shown.map((s) => s.id), active: true })}
