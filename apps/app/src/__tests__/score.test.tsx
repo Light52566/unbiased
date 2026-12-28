@@ -219,6 +219,17 @@ describe('score screen', () => {
     expect(screen.getByText(/new words on January 1\./)).toBeTruthy();
   });
 
+  it('says the words are used up before anything is typed, in Turkish', async () => {
+    await act(() => setLocale('tr'));
+    fakeAuth.signIn('ayse@example.org');
+    mockAccounts(100);
+    await renderRouter(routes, { initialUrl: '/score' });
+    expect(await screen.findByText(tr.noWordsLeft.replace('{{day}}', '1 Ocak'))).toBeTruthy();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    const button = screen.getByRole('button', { name: tr.submit });
+    expect(button.props.accessibilityState.disabled).toBe(true);
+  });
+
   it('explains a limit reached on another device, sending the session', async () => {
     fakeAuth.signIn('ayse@example.org');
     const fetchMock = mockAccounts(0, 403);

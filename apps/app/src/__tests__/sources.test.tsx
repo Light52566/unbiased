@@ -306,6 +306,38 @@ describe('Source picker', () => {
       expect(screen.queryByLabelText(en.sources.urlLabel)).toBeNull();
     });
 
+    it('when the API says the plan is full, says so and reloads the usage', async () => {
+      fakeAuth.signIn('ayse@example.org');
+      const fetchMock = mockPlan(4, 5);
+      const answer = fetchMock.getMockImplementation()!;
+      let full = false;
+      // Another device used the last place: POST is refused, and usage now says 5 of 5.
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          full = true;
+          return respond({ error: 'plan_limit_reached', message: 'Full' }, 403);
+        }
+        if (url.endsWith('/me/usage') && full) {
+          return respond({
+            plan: { id: 'diamond', snippetWordsPerMonth: 5000, customSources: 5, allSources: true },
+            customSources: { used: 5, limit: 5 },
+            snippetWords: { used: 0, limit: 5000, resetsAt: '2027-01-01T00:00:00.000Z' },
+          });
+        }
+        return answer(url, init);
+      });
+      await renderRouter(routes, { initialUrl: '/sources' });
+      expect(await screen.findByText('Your own sources: 4 of 5.')).toBeTruthy();
+
+      await fireEvent.changeText(screen.getByLabelText(en.sources.urlLabel), 'https://a.example');
+      await act(async () => {
+        await fireEvent.press(screen.getByRole('button', { name: en.sources.add }));
+      });
+      expect(await screen.findByRole('alert')).toHaveTextContent(en.sources.limitReached);
+      expect(await screen.findByText(/^Your own sources: 5 of 5\. Remove one/)).toBeTruthy();
+      expect(screen.queryByLabelText(en.sources.urlLabel)).toBeNull();
+    });
+
     it('explains a full plan, and removing a source brings the form back', async () => {
       fakeAuth.signIn('ayse@example.org');
       await save({ off: [], on: [], custom: [added] });

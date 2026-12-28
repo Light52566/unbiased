@@ -123,9 +123,9 @@ export default function ScoreScreen() {
           })}
         </Text>
       ) : null}
-      {words && count > left ? (
+      {words && (count > left || left === 0) ? (
         <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.md }}>
-          {t('score.tooLong', {
+          {t(left === 0 ? 'score.noWordsLeft' : 'score.tooLong', {
             day: new Date(words.resetsAt).toLocaleDateString(i18n.language, {
               day: 'numeric',
               month: 'long',

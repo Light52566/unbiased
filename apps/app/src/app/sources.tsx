@@ -38,7 +38,7 @@ function addErrorKey(error: unknown) {
     if (error.code === 'language_required') return 'sources.languageRequired' as const;
     if (error.code === 'no_feed') return 'sources.noFeed' as const;
     if (error.code === 'account_required') return 'sources.accountRequired' as const;
-    if (error.code === 'plan_limit_reached') return 'sources.ownFull' as const;
+    if (error.code === 'plan_limit_reached') return 'sources.limitReached' as const;
     if (error.status === 429) return 'sources.rateLimited' as const;
   }
   return 'sources.addFailed' as const;
@@ -220,7 +220,9 @@ export default function SourcesScreen() {
       {formError ? (
         <Text style={muted}>{formError}</Text>
       ) : add.isError ? (
-        <Text style={muted}>{t(addErrorKey(add.error))}</Text>
+        <Text accessibilityRole="alert" style={muted}>
+          {t(addErrorKey(add.error))}
+        </Text>
       ) : add.isSuccess ? (
         <Text style={muted}>{t('sources.added', { name: add.data.name })}</Text>
       ) : null}

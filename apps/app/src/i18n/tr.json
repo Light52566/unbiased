@@ -63,6 +63,7 @@
     "ownNotInPlan": "Planınız kendi kaynaklarınızı eklemeyi içermiyor.",
     "ownUsed": "Kendi kaynaklarınız: {{used}} / {{limit}}.",
     "ownFull": "Yenisini eklemek için birini kaldırın.",
+    "limitReached": "Planınızdaki kendi kaynak hakkınızın tamamını kullandınız.",
     "remove": "Kaldır",
     "removeNamed": "{{name}} kaynağını kaldır",
     "removeFailed": "Bu kaynak kaldırılamadı. Tekrar deneyin."
@@ -250,7 +251,18 @@
     "accountRequired": "Metin puanlamak için giriş yapın. Ücretsiz hesap her ay belirli sayıda kelime içerir.",
     "limitReached": "Bu ay bu metne yetecek kelimeniz kalmadı.",
     "wordsLeft": "{{plan}} plan: bu ay {{limit}} kelimeden {{left}} kaldı. Bu metin: {{count}}.",
-    "tooLong": "Bu metin kalan kelimelerinizden uzun. Kısaltın ya da {{day}} günü yenilenecek kelimelerinizi bekleyin."
+    "tooLong": "Bu metin kalan kelimelerinizden uzun. Kısaltın ya da {{day}} günü yenilenecek kelimelerinizi bekleyin.",
+    "noWordsLeft": "Bu ayki kelimelerinizin tamamını kullandınız. Yeni kelimeleriniz {{day}} günü gelecek."
+  },
+  "usage": {
+    "title": "Kullanım",
+    "plan": "{{plan}} plan",
+    "words": "Bu ay puanlanan kelime: {{limit}} kelimeden {{used}}",
+    "wordsFull": "Bu ayki kelimelerinizin tamamını kullandınız.",
+    "resets": "Kelimeler {{day}} günü yenilenir.",
+    "own": "Kendi kaynaklarınız: {{limit}} kaynaktan {{used}}",
+    "ownNotInPlan": "Planınızda kendi kaynaklarınızı eklemek yok.",
+    "ownFull": "Yenisini eklemek için Haber kaynakları ekranından birini kaldırın."
   },
   "settings": {
     "title": "Ayarlar",
