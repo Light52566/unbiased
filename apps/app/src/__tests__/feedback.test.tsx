@@ -26,11 +26,11 @@ const FEEDBACK_URL = `${apiBaseUrl}/feedback`;
 const respond = (body: unknown, status = 200) =>
   ({ ok: status < 400, status, json: async () => body }) as Response;
 
-/** POST /feedback answers `status`; settings and the rest answer empty. */
-function mockApi(status = 204) {
+/** POST /feedback answers `status` (with `body` when given); settings and the rest answer empty. */
+function mockApi(status = 204, body: unknown = { error: 'x', message: 'x' }) {
   const fetchMock = jest.fn(async (url: string) => {
     if (url === FEEDBACK_URL) {
-      return status === 204 ? respond(null, 204) : respond({ error: 'x', message: 'x' }, status);
+      return status === 204 ? respond(null, 204) : respond(body, status);
     }
     if (url.endsWith('/me/settings'))
       return respond({ sources: null, axes: null, savedFeeds: null });
@@ -99,6 +99,40 @@ describe('feedback form in settings', () => {
 
     const tooLong = tr.tooLong.replace('{{max}}', String(FEEDBACK_MAX_LENGTH));
     expect(await screen.findByText(tooLong)).toBeTruthy();
+  });
+
+  it('shows the too-long message for a 400 about the text', async () => {
+    mockApi(400, {
+      error: 'invalid_request',
+      message: 'Invalid request',
+      issues: [{ path: ['text'], message: 'Too big' }],
+    });
+    await write('Uzun bir mesaj');
+    await fireEvent.press(sendButton());
+
+    const tooLong = tr.tooLong.replace('{{max}}', String(FEEDBACK_MAX_LENGTH));
+    expect(await screen.findByText(tooLong)).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'another field',
+      {
+        error: 'invalid_request',
+        message: 'Invalid request',
+        issues: [{ path: ['platform'], message: 'Invalid option' }],
+      },
+    ],
+    ['no issues', { error: 'invalid_request', message: 'Invalid request' }],
+    ['a body that is not JSON', null],
+  ])('shows the generic error for a 400 about %s', async (_, body) => {
+    mockApi(400, body);
+    await write('Bir mesaj');
+    await fireEvent.press(sendButton());
+
+    expect(await screen.findByText(tr.error)).toBeTruthy();
+    const tooLong = tr.tooLong.replace('{{max}}', String(FEEDBACK_MAX_LENGTH));
+    expect(screen.queryByText(tooLong)).toBeNull();
   });
 
   it('says to try later when rate limited, and keeps the text', async () => {
