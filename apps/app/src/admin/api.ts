@@ -96,7 +96,7 @@ export const adminApi = {
   /** Throws AdminError 404 when no account has the email. */
   grantPlan: async (token: string, grant: PlanGrant): Promise<PlanReader[]> =>
     PlanReaderListSchema.parse(await call(token, '/admin/plan-readers', grant)).readers,
-  /** Readers' feedback, newest first. */
-  feedback: async (token: string): Promise<Feedback[]> =>
-    FeedbackListSchema.parse(await call(token, '/admin/feedback')).feedback,
+  /** Readers' feedback, newest first: the newest `limit` messages (the API allows 1 to 1000). */
+  feedback: async (token: string, limit: number): Promise<Feedback[]> =>
+    FeedbackListSchema.parse(await call(token, `/admin/feedback?limit=${limit}`)).feedback,
 };

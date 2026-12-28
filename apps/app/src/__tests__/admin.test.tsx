@@ -5,6 +5,7 @@ import { fireEvent, renderRouter, screen, within } from 'expo-router/testing-lib
 
 import { writeAdminToken } from '@/admin/api';
 import { apiBaseUrl } from '@/api/client';
+import { FEEDBACK_MAX, FEEDBACK_PAGE_SIZE, feedbackFooter } from '@/admin/Feedback';
 import { endOfDay } from '@/admin/Plans';
 import { randomId, withClientId } from '@/api/clientId';
 import AdminScreen from '@/app/admin';
@@ -146,6 +147,19 @@ const feedbackItems: Feedback[] = [
   },
 ];
 
+/** `count` messages, newest first, alternating Turkish and English text. */
+function manyFeedback(count: number): Feedback[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    userId: null,
+    text: i % 2 ? `Message ${i}` : `Mesaj ${i}`,
+    appVersion: '1.4.0',
+    platform: 'web' as const,
+    language: i % 2 ? 'en' : 'tr',
+    createdAt: new Date(Date.UTC(2026, 11, 27) - i * 60_000).toISOString(),
+  }));
+}
+
 function mockAdminApi({
   status = 200,
   orphaned = false,
@@ -192,7 +206,10 @@ function mockAdminApi({
       return respond({ readers: [{ ...grant, grantedBy: 'admin' }] });
     }
     if (url.startsWith(`${apiBaseUrl}/admin/sources`)) return respond({ sources: [source] });
-    if (url === `${apiBaseUrl}/admin/feedback`) return respond({ feedback });
+    if (url.startsWith(`${apiBaseUrl}/admin/feedback?`)) {
+      const limit = Number(new URL(url).searchParams.get('limit'));
+      return respond({ feedback: feedback.slice(0, limit) });
+    }
     return respond({}, 404);
   });
   global.fetch = fetchMock as unknown as typeof fetch;
@@ -235,7 +252,9 @@ describe('Admin dashboard', () => {
     const second = screen.getByTestId(`feedback-${feedbackItems[1]!.id}`);
     expect(within(second).getByText(row(feedbackItems[1]!, en.feedback.anonymous))).toBeTruthy();
 
-    const [, init] = fetchMock.mock.calls.find(([u]) => u === `${apiBaseUrl}/admin/feedback`)!;
+    const [, init] = fetchMock.mock.calls.find(
+      ([u]) => u === `${apiBaseUrl}/admin/feedback?limit=${FEEDBACK_PAGE_SIZE}`,
+    )!;
     expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
   });
 
@@ -245,6 +264,38 @@ describe('Admin dashboard', () => {
     await renderRouter(routes, { initialUrl: '/admin' });
 
     expect(await screen.findByText(en.feedback.empty)).toBeTruthy();
+  });
+
+  it('loads more feedback until the list ends', async () => {
+    writeAdminToken(TOKEN);
+    const many = manyFeedback(FEEDBACK_PAGE_SIZE * 2 + 3);
+    const fetchMock = mockAdminApi({ feedback: many });
+    await renderRouter(routes, { initialUrl: '/admin' });
+
+    expect(await screen.findByTestId(`feedback-${many[FEEDBACK_PAGE_SIZE - 1]!.id}`)).toBeTruthy();
+    expect(screen.queryByTestId(`feedback-${many[FEEDBACK_PAGE_SIZE]!.id}`)).toBeNull();
+    expect(screen.queryByText(en.feedback.end)).toBeNull();
+
+    await fireEvent.press(screen.getByText(en.feedback.more));
+    expect(
+      await screen.findByTestId(`feedback-${many[FEEDBACK_PAGE_SIZE * 2 - 1]!.id}`),
+    ).toBeTruthy();
+    expect(fetchMock.mock.calls.map(([u]) => u)).toContain(
+      `${apiBaseUrl}/admin/feedback?limit=${FEEDBACK_PAGE_SIZE * 2}`,
+    );
+
+    await fireEvent.press(screen.getByText(en.feedback.more));
+    expect(await screen.findByTestId(`feedback-${many.at(-1)!.id}`)).toBeTruthy();
+    expect(screen.getByText(en.feedback.end)).toBeTruthy();
+    expect(screen.queryByText(en.feedback.more)).toBeNull();
+  });
+
+  it('offers more feedback until a short page or the API limit', () => {
+    expect(feedbackFooter(FEEDBACK_PAGE_SIZE, FEEDBACK_PAGE_SIZE)).toBe('more');
+    expect(feedbackFooter(FEEDBACK_PAGE_SIZE - 1, FEEDBACK_PAGE_SIZE)).toBe('end');
+    expect(feedbackFooter(0, FEEDBACK_PAGE_SIZE)).toBe('end');
+    expect(feedbackFooter(FEEDBACK_MAX, FEEDBACK_MAX)).toBe('max');
+    expect(feedbackFooter(FEEDBACK_MAX - 1, FEEDBACK_MAX)).toBe('end');
   });
 
   it('switches LLM scoring off and changes the period', async () => {
