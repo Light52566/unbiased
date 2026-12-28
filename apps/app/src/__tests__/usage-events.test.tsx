@@ -3,6 +3,7 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { USAGE_EVENTS } from '@unbiased/shared';
 import { renderRouter } from 'expo-router/testing-library';
+import { Appearance, StyleSheet } from 'react-native';
 
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedScreen from '@/app/(tabs)/index';
@@ -11,6 +12,7 @@ import RootLayout from '@/app/_layout';
 import { resources, setLocale } from '@/i18n';
 import { fakeAuth } from '@/test-utils/fakeAuth';
 import { mockFeedPages } from '@/test-utils/mockFeed';
+import { themes } from '@/theme/tokens';
 import type * as UsageEvents from '@/usage/events';
 import {
   isNewAccount,
@@ -172,6 +174,45 @@ describe('usage events question', () => {
     expect(yes.props.style).toEqual(no.props.style);
     expect(screen.getByLabelText(en.dialogLabel)).toBeTruthy();
   });
+
+  it('paints the question on the dark background in dark mode', async () => {
+    const scheme = jest.spyOn(Appearance, 'getColorScheme').mockReturnValue('dark');
+    try {
+      mockFeedPages({ items: [], nextCursor: null });
+      await renderRouter(routes, { initialUrl: '/' });
+      const question = await screen.findByText(en.question);
+      const dialog = screen.getByTestId('usage-consent');
+      expect(StyleSheet.flatten(dialog.props.style).backgroundColor).toBe(
+        themes.dark.colors.background,
+      );
+      expect(StyleSheet.flatten(question.props.style).color).toBe(themes.dark.colors.text);
+    } finally {
+      scheme.mockRestore();
+    }
+  });
+
+  it.each([
+    ['yes', 1],
+    ['no', 0],
+  ] as const)(
+    'when the feed loaded before the answer, %s sends feed_open %i time(s)',
+    async (answer, count) => {
+      resetUsageEvents();
+      const fetchMock = mockFeedPages({ items: [], nextCursor: null });
+      await renderRouter(routes, { initialUrl: '/' });
+      expect(await screen.findByText(resources.en.feed.empty)).toBeTruthy();
+      await screen.findByText(en.question);
+      await act(async () => {});
+      expect(usageCalls(fetchMock)).toHaveLength(0);
+
+      await press(
+        screen.getByRole('button', { name: answer === 'yes' ? en.yesLabel : en.noLabel }),
+      );
+      await act(async () => {});
+      // Only the feed open can be sent here: no sign-in, score or limit happens.
+      expect(usageCalls(fetchMock)).toHaveLength(count);
+    },
+  );
 
   it('has Turkish labels', async () => {
     await setLocale('tr');

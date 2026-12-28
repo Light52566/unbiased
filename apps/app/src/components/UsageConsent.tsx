@@ -26,6 +26,9 @@ export function UsageConsent({ onAnswer }: { onAnswer: (yes: boolean) => void })
 
   return (
     <ScrollView
+      testID="usage-consent"
+      // The modal is white by default; without this, dark-mode text sits on white.
+      style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={[
         layout.page,
         { flexGrow: 1, justifyContent: 'center', padding: spacing.lg, gap: spacing.md },
