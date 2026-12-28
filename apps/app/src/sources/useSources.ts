@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { sourcesQueryKey, type AddSourceRequest } from '@unbiased/shared';
+import { ApiError, sourcesQueryKey, type AddSourceRequest } from '@unbiased/shared';
 import { getLocales } from 'expo-localization';
 import { useEffect } from 'react';
 
@@ -81,14 +81,23 @@ export function useDefaultSources() {
   return { ...current, sources, defaults, known, ready, defaultsFailed };
 }
 
-/** POST /sources, then remember the source on this device and switch it on. */
+/**
+ * POST /sources, then remember the source on this device and switch it on. A refusal for a
+ * full plan reloads the usage, which may have changed on another device.
+ */
 export function useAddSource() {
   const refresh = useRefreshSources();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (request: AddSourceRequest) => readerApi.addSource(request),
     onSuccess: (source) => {
       updateSourcePrefs((prefs) => addCustomSource(prefs, source));
       refresh();
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'plan_limit_reached') {
+        void queryClient.invalidateQueries({ queryKey: usageQueryKey() });
+      }
     },
   });
 }

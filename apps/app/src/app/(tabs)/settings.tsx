@@ -10,6 +10,7 @@ import { PageScrollView } from '@/components/PageScroll';
 import { RegionPicker } from '@/components/RegionPicker';
 import { useTopBar } from '@/components/TopBar';
 import { UsageCountSetting } from '@/components/UsageCountSetting';
+import { UsageMeter } from '@/components/UsageMeter';
 import { resources, setLocale, supportedLocales, type Locale } from '@/i18n';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
@@ -98,6 +99,7 @@ export default function SettingsScreen() {
       </Link>
       <AxisSettings />
       <AccountSettings />
+      <UsageMeter />
       <UsageCountSetting />
     </PageScrollView>
   );

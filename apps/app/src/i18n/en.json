@@ -63,6 +63,7 @@
     "ownNotInPlan": "Your plan doesn't include adding your own sources.",
     "ownUsed": "Your own sources: {{used}} of {{limit}}.",
     "ownFull": "Remove one to add another.",
+    "limitReached": "You've used all the own sources in your plan.",
     "remove": "Remove",
     "removeNamed": "Remove {{name}}",
     "removeFailed": "Couldn't remove this source. Try again."
@@ -250,7 +251,18 @@
     "accountRequired": "Sign in to score text. A free account includes a monthly number of words.",
     "limitReached": "You don't have enough words left this month for this text.",
     "wordsLeft": "{{plan}} plan: {{left}} of {{limit}} words left this month. This text: {{count}}.",
-    "tooLong": "This text is longer than the words you have left. Shorten it, or wait for your new words on {{day}}."
+    "tooLong": "This text is longer than the words you have left. Shorten it, or wait for your new words on {{day}}.",
+    "noWordsLeft": "You've used all your words this month. Your new words arrive on {{day}}."
+  },
+  "usage": {
+    "title": "Usage",
+    "plan": "{{plan}} plan",
+    "words": "Words scored this month: {{used}} of {{limit}}",
+    "wordsFull": "You've used all your words this month.",
+    "resets": "Words reset on {{day}}.",
+    "own": "Your own sources: {{used}} of {{limit}}",
+    "ownNotInPlan": "Your plan doesn't include adding your own sources.",
+    "ownFull": "Remove one on the News sources screen to add another."
   },
   "settings": {
     "title": "Settings",
