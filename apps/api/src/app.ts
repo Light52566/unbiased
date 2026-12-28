@@ -9,6 +9,7 @@ import {
   type GetArticle,
 } from './articles.js';
 import { AXES_CACHE_CONTROL, AxisListSchema, type ListAxes } from './axes.js';
+import { defaultCacheControl, publicCache } from './cache.js';
 import {
   EVENT_LIST_WINDOW_DAYS,
   EVENT_MIN_SOURCES,
@@ -405,6 +406,9 @@ export function createApp(deps: AppDeps) {
     return c.text('Internal Server Error', 500);
   });
 
+  // No shared cache stores a response unless its route allows it (see publicCache below).
+  app.use('*', defaultCacheControl);
+
   // Only for local dev (Expo web on another port); production serves the app on the same origin.
   if (deps.corsOrigins?.length) {
     app.use(
@@ -483,6 +487,12 @@ export function createApp(deps: AppDeps) {
   const plans = canSignIn ? deps.plans : undefined;
   /** The outlets this reader may see (signed out counts as Free); undefined for every one. */
   const outlets = async (c: Context) => plans?.outlets(c.get('user')?.id ?? null);
+
+  // The shared corpus: public (CDN-cacheable) for signed-out readers, private once signed in.
+  const cachePublicReads = publicCache();
+  for (const path of ['/feed', '/events', '/events/:id', '/articles/:id']) {
+    app.use(path, (c, next) => (c.req.method === 'GET' ? cachePublicReads(c, next) : next()));
+  }
 
   if (deps.recordClient) app.use('/feed', trackActiveClients(deps.recordClient));
 
