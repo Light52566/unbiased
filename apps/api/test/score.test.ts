@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // app.js first: it loads @hono/zod-openapi, which must extend zod before shared schemas load.
 import { buildOpenApiDocument, createApp, type AppDeps } from '../src/app.js';
 import { SCORE_ERROR_CODES, ScoreSnippetResponseSchema } from '@unbiased/shared';
@@ -299,6 +299,37 @@ describe('POST /score with accounts', () => {
     const app = makeApp(worker.fetch, { auth, plans });
     expect((await post(app, { text }, as('ayse'))).status).toBe(502);
     expect(state.used).toBe(0);
+  });
+
+  it('costs no words when the worker call is aborted', async () => {
+    const worker = stubWorker(
+      (_call, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+        }),
+    );
+    const { plans, state } = wordStore(100);
+    const app = makeApp(worker.fetch, { auth, plans });
+    expect((await post(app, { text }, as('ayse'))).status).toBe(502);
+    expect(state.used).toBe(0);
+  });
+
+  it('costs no words when the worker call throws all the way out', async () => {
+    // The worker mock throws, and so does logging that failure, so the error escapes the call.
+    const worker = stubWorker(() => {
+      throw new TypeError('fetch failed');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+      throw new Error('log sink down');
+    });
+    try {
+      const { plans, state } = wordStore(100);
+      const app = makeApp(worker.fetch, { auth, plans });
+      expect((await post(app, { text }, as('ayse'))).status).toBe(500);
+      expect(state.used).toBe(0);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('stays open where no sign-in method is on', async () => {
