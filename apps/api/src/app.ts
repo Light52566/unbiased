@@ -62,11 +62,20 @@ import {
 /** Result of probing the database. `unconfigured` means DATABASE_URL is not set. */
 export type DbStatus = 'ok' | 'down' | 'unconfigured';
 
+/**
+ * Result of probing the worker's heartbeat: `ok` when a scheduled job finished recently,
+ * `stale` when the newest is too old, `never_run` before the first one, `unknown` when the
+ * database cannot tell.
+ */
+export type WorkerStatus = 'ok' | 'stale' | 'never_run' | 'unknown';
+
 export interface AppDeps {
   /** Version reported by /health (image tag, git sha or package version). */
   version: string;
   /** Probes the database. Must not throw; report failures as `down`. */
   checkDb: () => Promise<DbStatus>;
+  /** Probes the worker's heartbeat. Must not throw. Omit and /health/worker answers 503. */
+  checkWorker?: () => Promise<WorkerStatus>;
   /** Reads a feed page. Undefined when there is no database; /feed then answers 503. */
   listFeed?: ListFeed;
   /** Reads an events page. Undefined when there is no database; /events then answers 503. */
@@ -218,6 +227,75 @@ const healthRoute = createRoute({
     200: {
       description: 'API is running',
       content: { 'application/json': { schema: HealthSchema } },
+    },
+  },
+});
+
+/** Outside uptime checks must see the live answer, never a CDN or browser copy. */
+const UNCACHED = 'no-store';
+const noStoreHeader = {
+  'Cache-Control': { schema: { type: 'string' as const, example: UNCACHED } },
+};
+
+export const ReadySchema = z
+  .object({
+    status: z.enum(['ok', 'unavailable']).openapi({
+      description: '`ok` when the database answers',
+    }),
+  })
+  .openapi('Ready');
+
+const readyRoute = createRoute({
+  method: 'get',
+  path: '/health/ready',
+  tags: ['meta'],
+  summary: 'Readiness for outside uptime checks: is the database answering',
+  description:
+    'Unlike /health, answers 503 when the database does not answer (or is not configured). ' +
+    'Never cached; shows no internal details.',
+  responses: {
+    200: {
+      description: 'The database answers',
+      headers: noStoreHeader,
+      content: { 'application/json': { schema: ReadySchema } },
+    },
+    503: {
+      description: 'The database does not answer',
+      headers: noStoreHeader,
+      content: { 'application/json': { schema: ReadySchema } },
+    },
+  },
+});
+
+export const WorkerHealthSchema = z
+  .object({
+    status: z.enum(['ok', 'stale', 'never_run', 'unknown']).openapi({
+      description:
+        '`ok`: a scheduled worker job finished within WORKER_HEARTBEAT_MAX_AGE_MINUTES. ' +
+        '`stale`: none did. `never_run`: no job has finished yet (fresh install). ' +
+        '`unknown`: the database cannot be read.',
+    }),
+  })
+  .openapi('WorkerHealth');
+
+const workerHealthRoute = createRoute({
+  method: 'get',
+  path: '/health/worker',
+  tags: ['meta'],
+  summary: 'Worker liveness for outside uptime checks: did a scheduled job finish recently',
+  description:
+    'Answers 200 only when the worker finished a scheduled job recently, 503 otherwise ' +
+    '(including before its first run). Never cached; shows no internal details.',
+  responses: {
+    200: {
+      description: 'A scheduled job finished recently',
+      headers: noStoreHeader,
+      content: { 'application/json': { schema: WorkerHealthSchema } },
+    },
+    503: {
+      description: 'No scheduled job finished recently, or the state is unknown',
+      headers: noStoreHeader,
+      content: { 'application/json': { schema: WorkerHealthSchema } },
     },
   },
 });
@@ -502,6 +580,20 @@ export function createApp(deps: AppDeps) {
       },
       200,
     );
+  });
+
+  app.openapi(readyRoute, async (c) => {
+    c.header('Cache-Control', UNCACHED);
+    const db = await deps.checkDb();
+    return db === 'ok'
+      ? c.json({ status: 'ok' as const }, 200)
+      : c.json({ status: 'unavailable' as const }, 503);
+  });
+
+  app.openapi(workerHealthRoute, async (c) => {
+    c.header('Cache-Control', UNCACHED);
+    const status = deps.checkWorker ? await deps.checkWorker() : 'unknown';
+    return status === 'ok' ? c.json({ status }, 200) : c.json({ status }, 503);
   });
 
   // Plans apply only where readers can sign in; elsewhere everything stays open.

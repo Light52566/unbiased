@@ -270,7 +270,9 @@
     "title": "Settings",
     "language": "Language",
     "sources": "News sources",
-    "intro": "How bias scores work"
+    "intro": "How bias scores work",
+    "status": "Service status",
+    "statusHint": "Opens the status page in your browser"
   },
   "feedback": {
     "title": "Send feedback",

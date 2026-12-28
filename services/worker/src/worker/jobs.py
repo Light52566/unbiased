@@ -40,6 +40,7 @@ from worker.embed import MODEL_VERSION, BgeM3Embedder, Embedder, EmbedResult, em
 from worker.extract import Extractor, ExtractStatus, NoTitle, PageFetchError
 from worker.fetch import FeedFetcher, FetchStatus, FetchStore, RawItem, Source
 from worker.gemini_scorer import build_gemini_scorer
+from worker.heartbeat import HeartbeatStore
 from worker.llm_scorer import LLMRubricScorer, MemoryCache, ResponseCache, build_llm_scorer
 from worker.merge import merge_events
 from worker.monitoring import init_monitoring
@@ -64,6 +65,7 @@ from worker.store import (
     PostgresClusterStore,
     PostgresEmbedStore,
     PostgresFetchStore,
+    PostgresHeartbeatStore,
     PostgresMergeStore,
     PostgresPruneStore,
     PostgresScoreStore,
@@ -189,6 +191,10 @@ async def fetch_feeds(ctx: dict[str, Any]) -> dict[str, int]:
         unscored=ctx.get("unscored_topics"),
         now=fetcher.clock(),
     )
+    # Proof of life for GET /health/worker; only a run that got this far counts.
+    heartbeats: HeartbeatStore | None = ctx.get("heartbeats")
+    if heartbeats is not None:
+        await heartbeats.beat("fetch_feeds")
     return {
         "fetched": len(results),
         "failed": sum(r.status not in ok for r in results),
@@ -450,6 +456,7 @@ async def startup(ctx: dict[str, Any]) -> None:
         client, PostgresFetchStore(pool), max_concurrency=settings.fetch_concurrency
     )
     ctx["fetcher"] = fetcher
+    ctx["heartbeats"] = PostgresHeartbeatStore(pool)
     # Page fetches share the fetcher's robots.txt cache.
     page_client = guarded_client()
     ctx["page_http"] = page_client

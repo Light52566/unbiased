@@ -270,7 +270,9 @@
     "title": "Ayarlar",
     "language": "Dil",
     "sources": "Haber kaynakları",
-    "intro": "Yanlılık puanları nasıl çalışır"
+    "intro": "Yanlılık puanları nasıl çalışır",
+    "status": "Hizmet durumu",
+    "statusHint": "Durum sayfasını tarayıcınızda açar"
   },
   "feedback": {
     "title": "Geri bildirim gönder",

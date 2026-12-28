@@ -29,6 +29,8 @@
   original `similarity`) to the kept event and deletes the absorbed one.
 - `llm_batches` / `llm_batch_items`: Batch API runs for custom sources and their requests,
   with the stored answers (`worker.batch_step`, #888).
+- `worker_heartbeats`: when each scheduled job last finished (`worker.heartbeat`), read by
+  the API's GET /health/worker.
 - `article_topics`: an article's categories. The category step replaces only rows whose
   `assigned_by` names one of its own assigners.
 """
@@ -726,6 +728,21 @@ class PostgresMergeStore:
             )
             await conn.execute("DELETE FROM events WHERE id = ANY(%s::uuid[])", (gone,))
         return len(gone)
+
+
+class PostgresHeartbeatStore:
+    """`worker.heartbeat.HeartbeatStore` on `worker_heartbeats`."""
+
+    def __init__(self, pool: Pool) -> None:
+        self.pool = pool
+
+    async def beat(self, job: str) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "INSERT INTO worker_heartbeats (job, finished_at) VALUES (%s, now())"
+                " ON CONFLICT (job) DO UPDATE SET finished_at = EXCLUDED.finished_at",
+                (job,),
+            )
 
 
 class PostgresPruneStore:
