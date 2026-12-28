@@ -552,7 +552,10 @@
       "empty": "Henüz geri bildirim yok.",
       "row": "{{date}} · sürüm {{version}} · {{platform}} · {{language}} · {{who}}",
       "account": "giriş yapmış",
-      "anonymous": "hesapsız"
+      "anonymous": "hesapsız",
+      "more": "Daha fazla yükle",
+      "end": "Tüm geri bildirimler bu kadar.",
+      "max": "En yeni {{max}} mesaj gösteriliyor; panelin yükleyebileceği en fazla bu."
     },
     "wrongToken": "Anahtar doğru değil. Tekrar deneyin.",
     "off": "Bu sunucuda yönetim paneli kapalı. Açmak için ADMIN_TOKEN ayarlayın.",

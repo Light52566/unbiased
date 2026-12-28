@@ -552,7 +552,10 @@
       "empty": "No feedback yet.",
       "row": "{{date}} · version {{version}} · {{platform}} · {{language}} · {{who}}",
       "account": "signed in",
-      "anonymous": "no account"
+      "anonymous": "no account",
+      "more": "Load more",
+      "end": "That's all the feedback.",
+      "max": "Showing the newest {{max}} messages, the most the dashboard can load."
     },
     "wrongToken": "That token is not right. Try again.",
     "off": "The admin dashboard is off on this server. Set ADMIN_TOKEN to turn it on.",
