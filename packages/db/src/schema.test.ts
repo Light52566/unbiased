@@ -3,8 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { AXIS_IDS, CATEGORIES, TopicSchema } from '@unbiased/shared';
-import { getTableConfig } from 'drizzle-orm/pg-core';
+import { AXIS_IDS, CATEGORIES, TopicSchema, USAGE_EVENTS } from '@unbiased/shared';
+import { getTableConfig, PgDialect } from 'drizzle-orm/pg-core';
 import { parse } from 'yaml';
 
 import { migrationsFolder } from './migrate.ts';
@@ -16,6 +16,7 @@ import {
   rawItems,
   sourceFetchState,
   sources,
+  usageEvents,
 } from './schema.ts';
 import { axisSeed } from './seed.ts';
 
@@ -170,5 +171,35 @@ describe('categories', () => {
       TopicSchema.parse(category);
       assert.ok(category.name.tr, `${category.id}: missing tr`);
     }
+  });
+});
+
+/** The quoted values in an `x in ('a', 'b')` list, sorted. */
+function quotedValues(text: string): string[] {
+  const list = /\bin\s*\(([^)]*)\)/i.exec(text)?.[1];
+  assert.ok(list, `no in (...) list in: ${text}`);
+  return [...list.matchAll(/'([^']*)'/g)].map((m) => m[1]!).sort();
+}
+
+describe('usage_events', () => {
+  it('allows the same event names in the schema CHECK, the latest migration and USAGE_EVENTS', () => {
+    const shared = [...USAGE_EVENTS].sort();
+
+    const check = getTableConfig(usageEvents).checks.find(
+      (c) => c.name === 'usage_events_event_check',
+    );
+    assert.ok(check, 'usage_events_event_check is missing from schema.ts');
+    const schemaSql = new PgDialect().sqlToQuery(check.value).sql;
+    assert.deepEqual(quotedValues(schemaSql), shared, 'schema.ts CHECK differs from USAGE_EVENTS');
+
+    // The newest migration that (re)defines the constraint is what the database enforces.
+    const latest = readdirSync(migrationsFolder)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()
+      .map((f) => readFileSync(join(migrationsFolder, f), 'utf8'))
+      .flatMap((text) => [...text.matchAll(/"usage_events_event_check" CHECK \((.*)\)/g)])
+      .at(-1);
+    assert.ok(latest, 'no migration creates usage_events_event_check');
+    assert.deepEqual(quotedValues(latest[1]!), shared, 'migration CHECK differs from USAGE_EVENTS');
   });
 });
