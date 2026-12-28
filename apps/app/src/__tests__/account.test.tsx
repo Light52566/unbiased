@@ -178,6 +178,17 @@ describe('privacy pages', () => {
     },
   );
 
+  it.each([
+    ['en', 'The usage count switch in Settings does not turn this off'],
+    ['tr', "Ayarlar'daki kullanım sayısı seçeneği bunu kapatmaz"],
+  ] as const)(
+    'says the usage count switch does not turn off Cloudflare Web Analytics (%s)',
+    (locale, sentence) => {
+      const body = resources[locale].privacy.policy.map((section) => section.body).join('\n');
+      expect(body).toContain(sentence);
+    },
+  );
+
   it('opens the policy in Turkish from settings and links to the KVKK notice', async () => {
     mockApi();
     await renderRouter(routes, { initialUrl: '/settings' });
