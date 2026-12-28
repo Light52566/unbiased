@@ -32,7 +32,7 @@ from worker.fetch import (
 )
 from worker.jobs import MAX_EXTRACT_ATTEMPTS, extract_pending, fetch_feeds
 from worker.score_step import SCORE_WINDOW
-from worker.store import PostgresArticleStore, PostgresFetchStore
+from worker.store import PostgresArticleStore, PostgresFetchStore, PostgresHeartbeatStore
 from worker.topics import TopicFilter, load_topics, parse_skip_topics, topics_file
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -210,6 +210,42 @@ async def fetch_outcomes(pool: AsyncConnectionPool[Any]) -> list[tuple[Any, ...]
         )
         rows: list[tuple[Any, ...]] = await cur.fetchall()
         return rows
+
+
+class RecordingHeartbeats:
+    def __init__(self) -> None:
+        self.jobs: list[str] = []
+
+    async def beat(self, job: str) -> None:
+        self.jobs.append(job)
+
+
+async def test_fetch_job_records_a_heartbeat_only_when_it_finishes() -> None:
+    backend = Backend(MemoryFetchStore(), MemoryArticleStore())
+    await backend.add_source("https://haber.example.com.tr/rss", "TR", "tr")
+    ctx, _ = job_context(backend, lambda request: httpx.Response(404))
+    heartbeats = RecordingHeartbeats()
+    ctx["heartbeats"] = heartbeats
+
+    await fetch_feeds(ctx)
+    assert heartbeats.jobs == ["fetch_feeds"]
+
+    # A run that dies before the end proves nothing.
+    del ctx["extractor"]
+    with pytest.raises(KeyError):
+        await fetch_feeds(ctx)
+    assert heartbeats.jobs == ["fetch_feeds"]
+
+
+async def test_heartbeats_upsert_one_row_per_job(pg_pool: Any) -> None:
+    store = PostgresHeartbeatStore(pg_pool)
+    await store.beat("fetch_feeds")
+    await store.beat("fetch_feeds")
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT job, now() - finished_at < interval '1 minute' FROM worker_heartbeats"
+        )
+        assert await cur.fetchall() == [("fetch_feeds", True)]
 
 
 async def test_fetch_outcomes_are_counted_per_day_source_and_status(pg_pool: Any) -> None:

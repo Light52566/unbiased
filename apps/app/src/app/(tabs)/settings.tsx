@@ -9,6 +9,7 @@ import { AxisSettings } from '@/components/AxisSettings';
 import { FeedbackForm } from '@/components/FeedbackForm';
 import { PageScrollView } from '@/components/PageScroll';
 import { RegionPicker } from '@/components/RegionPicker';
+import { StatusLink } from '@/components/StatusLink';
 import { useTopBar } from '@/components/TopBar';
 import { UsageCountSetting } from '@/components/UsageCountSetting';
 import { UsageMeter } from '@/components/UsageMeter';
@@ -114,6 +115,7 @@ export default function SettingsScreen() {
       >
         {t('settings.intro')}
       </Link>
+      <StatusLink />
       <AxisSettings />
       <AccountSettings />
       <UsageMeter />

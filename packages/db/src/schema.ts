@@ -882,3 +882,12 @@ export const feedback = pgTable(
     check('feedback_platform_check', sql`${t.platform} in ('ios', 'android', 'web')`),
   ],
 );
+
+/**
+ * When each scheduled worker job last finished, one row per job (#319). Read by
+ * GET /health/worker so an outside monitor sees a stopped worker. Empty until the first run.
+ */
+export const workerHeartbeats = pgTable('worker_heartbeats', {
+  job: text('job').primaryKey(),
+  finishedAt: timestamp('finished_at', { withTimezone: true }).notNull(),
+});

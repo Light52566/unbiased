@@ -253,6 +253,13 @@
       "when": 1798448983237,
       "tag": "0035_llm_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798478811258,
+      "tag": "0036_worker_heartbeats",
+      "breakpoints": true
     }
   ]
 }

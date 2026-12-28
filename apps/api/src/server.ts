@@ -14,7 +14,12 @@ import { smtpMagicLinkSender } from './auth-email.js';
 import { FEED_PEER_LIMIT_DEFAULT, makeGetArticle } from './articles.js';
 import { makeListAxes } from './axes.js';
 import { parseCorsOrigins } from './cors.js';
-import { connect, makeDbCheck } from './db.js';
+import {
+  connect,
+  makeDbCheck,
+  makeWorkerCheck,
+  WORKER_HEARTBEAT_MAX_AGE_MINUTES_DEFAULT,
+} from './db.js';
 import { makeGetEvent, makeListEvents } from './events.js';
 import { makeListFeed } from './feed.js';
 import { Redis } from 'ioredis';
@@ -80,6 +85,11 @@ const app = createApp({
   version,
   reportError,
   checkDb: makeDbCheck(sql),
+  checkWorker: makeWorkerCheck(
+    sql,
+    envInt(process.env.WORKER_HEARTBEAT_MAX_AGE_MINUTES, WORKER_HEARTBEAT_MAX_AGE_MINUTES_DEFAULT) *
+      60_000,
+  ),
   rateLimitStore,
   listFeed: sql ? makeListFeed(sql) : undefined,
   listEvents: sql ? makeListEvents(sql) : undefined,
