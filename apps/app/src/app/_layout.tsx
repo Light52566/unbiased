@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useActivePing } from '@/api/activePing';
 import { makeQueryClient } from '@/api/queryClient';
 import { FirstRunIntro } from '@/components/FirstRunIntro';
 import { useHomeBackOptions } from '@/components/HomeBack';
@@ -24,6 +25,7 @@ export default function RootLayout() {
   const { t } = useTranslation();
   useDeviceLocale();
   useListSyncOnSignIn();
+  useActivePing();
   // Any screen can be the first one (a shared story link), so every header needs
   // a way out when there is no history. Event pages override this to lead to Events.
   const backOptions = useHomeBackOptions('feed');

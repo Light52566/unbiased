@@ -222,6 +222,20 @@ const healthRoute = createRoute({
   },
 });
 
+const pingRoute = createRoute({
+  method: 'post',
+  path: '/ping',
+  tags: ['meta'],
+  summary: 'Counts the app install in the `x-unbiased-client` header as active today',
+  description:
+    'The app sends this once a day. Signed-out GET /feed reads are often answered by the CDN ' +
+    'and never reach the API, so this uncached request keeps the active-user count right. ' +
+    'Answers 204 with or without a valid header.',
+  responses: {
+    204: { description: 'Noted' },
+  },
+});
+
 const PLAN_NOTE =
   'Where sign-in is on, readers whose plan lacks all outlets (and signed-out ones) get only ' +
   'stories from the free outlets.';
@@ -502,7 +516,14 @@ export function createApp(deps: AppDeps) {
     app.use(path, (c, next) => (c.req.method === 'GET' ? cachePublicReads(c, next) : next()));
   }
 
-  if (deps.recordClient) app.use('/feed', trackActiveClients(deps.recordClient));
+  // Active installs: from /feed when it reaches us, and from the app's daily POST /ping, which
+  // the CDN never caches (#875). One counter, so the same install is recorded once a day.
+  if (deps.recordClient) {
+    const trackClients = trackActiveClients(deps.recordClient);
+    app.use('/feed', trackClients);
+    app.use('/ping', (c, next) => (c.req.method === 'POST' ? trackClients(c, next) : next()));
+  }
+  app.openapi(pingRoute, (c) => c.body(null, 204));
 
   app.openapi(feedRoute, async (c) => {
     const params = c.req.valid('query');

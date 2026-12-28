@@ -81,6 +81,13 @@ jest.mock('@/intro/storage', () => {
 // Accounts: an in-memory session instead of Better Auth, secure store and the network.
 jest.mock('@/auth/client', () => jest.requireActual('@/test-utils/fakeAuth').fakeAuthModule);
 
+// The daily active-install ping (#875) would be an extra fetch in every screen test;
+// activePing.test.ts loads the real module.
+jest.mock('@/api/activePing', () => ({
+  ...jest.requireActual('@/api/activePing'),
+  useActivePing: () => {},
+}));
+
 jest.mock('@/lists/storage', () => {
   let stored: string | null = null;
   return {

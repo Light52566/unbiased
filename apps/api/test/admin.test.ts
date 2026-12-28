@@ -351,6 +351,28 @@ describe('active clients', () => {
     expect(hash).not.toContain(ID.replaceAll('-', ''));
   });
 
+  it('counts an install from POST /ping, which the CDN never caches (#875)', async () => {
+    const record = vi.fn(async () => {});
+    const app = createApp({
+      version: 'test',
+      checkDb: async () => 'ok',
+      listFeed: async () => ({ items: [], nextCursor: null }),
+      recordClient: record,
+    });
+    const ping = await app.request('/ping', {
+      method: 'POST',
+      headers: { [CLIENT_ID_HEADER]: ID },
+    });
+    expect(ping.status).toBe(204);
+    expect(ping.headers.get('cache-control')).toBe('private, no-store');
+    // A later feed read the same day (a cache miss) doesn't count the install twice.
+    await app.request('/feed', { headers: { [CLIENT_ID_HEADER]: ID } });
+    await app.request('/ping', { method: 'POST', headers: { [CLIENT_ID_HEADER]: 'nope' } });
+    expect((await app.request('/ping', { method: 'POST' })).status).toBe(204);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect((record.mock.calls[0] as unknown as [string, string])[1]).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it('counts the same install again on the next day', async () => {
     let now = new Date('2026-12-11T23:59:00Z');
     const record = vi.fn(async () => {});

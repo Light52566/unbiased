@@ -274,9 +274,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SEEN = 100_000;
 
 /**
- * Counts the app install behind a GET /feed as active today: the random install id in the
- * `x-unbiased-client` header is hashed and stored once per UTC day. Runs after the
- * response is built and never fails the request.
+ * Counts the app install behind a GET /feed or POST /ping as active today: the random
+ * install id in the `x-unbiased-client` header is hashed and stored once per UTC day. Runs
+ * after the response is built and never fails the request.
  */
 export function trackActiveClients(
   record: AdminStore['recordClient'],
