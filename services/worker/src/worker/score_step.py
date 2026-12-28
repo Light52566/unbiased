@@ -26,11 +26,11 @@ import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 
 from worker.blend import blend, blend_version, disagreement, widen
-from worker.budget import BudgetExhausted, DailyBudget
+from worker.budget import BudgetExhausted, DailyBudget, scoring_source
 from worker.categorise import majority
 from worker.prior import SourceContext, SourcePriorScorer
 from worker.rate_limit import RateLimited
@@ -77,6 +77,8 @@ class PendingArticle:
     axes: tuple[AxisId, ...]
     #: False for an article of a custom (reader-added) source.
     curated: bool = True
+    #: The source's id; custom sources are charged their LLM cost per day (#314).
+    source_id: str | None = None
 
 
 def score_text(article: PendingArticle) -> str:
@@ -95,6 +97,7 @@ class ScoreStore(Protocol):
         max_attempts: int,
         limit: int,
         curated_only: bool = False,
+        custom_cap: int | None = None,
     ) -> list[PendingArticle]:
         """Articles fetched after `fetched_after` missing the blended row of
         `blend_versions[axis]` on some axis, with those axes. Newest first by
@@ -103,7 +106,14 @@ class ScoreStore(Protocol):
         An axis is left out while its next attempt is after `now`, and for good once it
         has failed `max_attempts` times with that blend version. Articles with an
         `unscored_topic` (e.g. sports, #846) are never pending. With `curated_only`,
-        articles of custom sources are left out (#315)."""
+        articles of custom sources are left out (#315).
+        With `custom_cap`, an article of a custom source that has no scoring place yet is
+        offered only while its source has taken fewer than `custom_cap` places on the UTC
+        day of `now`, counting the newer articles offered with it (#314)."""
+        ...
+
+    async def take_score_places(self, article_ids: Sequence[str], *, day: date) -> None:
+        """Give each article (of a custom source) without a scoring place one on `day`."""
         ...
 
     async def record_score_failures(
@@ -197,10 +207,17 @@ async def score_pending(
     max_attempts: int = MAX_SCORE_ATTEMPTS,
     retry_delay: timedelta = SCORE_RETRY_DELAY,
     custom_budget: DailyBudget | None = None,
+    custom_cap: int | None = None,
 ) -> ScoreRunResult:
     """Score a batch of pending articles. While `custom_budget` is spent (or paused),
     articles of custom sources are not picked, so they neither cost money nor take the
-    batch's places from curated ones (#315); they are scored once it opens again."""
+    batch's places from curated ones (#315); they are scored once it opens again.
+
+    Articles of custom sources are scored once, like any other, and the scores are shared
+    by every reader following the source. With `custom_cap`, each custom source gets at
+    most that many articles scored per UTC day (#314); the others stay unscored and are
+    picked on a later day while still within `SCORE_WINDOW`. The LLM cost of a custom
+    source's articles is recorded per day and source (`worker.budget.scoring_source`)."""
     versions = blend_versions(prior, registry)
     curated_only = False
     if custom_budget is not None:
@@ -215,13 +232,19 @@ async def score_pending(
         max_attempts=max_attempts,
         limit=limit,
         curated_only=curated_only,
+        custom_cap=custom_cap,
     )
+    custom = [a.id for a in articles if not a.curated]
+    if custom_cap is not None and custom:
+        await store.take_score_places(custom, day=now.astimezone(UTC).date())
     gate = asyncio.Semaphore(concurrency)
     over_budget: set[tuple[str, AxisId]] = set()
     rate_limited: set[tuple[str, AxisId]] = set()
 
     async def run(article: PendingArticle, axis: AxisId) -> tuple[list[ScoreResult], bool] | None:
         """Rows to store and whether every scorer answered; None = nothing to store."""
+        # Each run is its own task (gather), so this only tags this article's LLM calls.
+        scoring_source.set(None if article.curated else article.source_id)
         text = score_text(article)
         calibrated = is_calibrated(article.country, article.language)
         results = [prior.prior(article.source, axis=axis, article_kind="news", now=now)]

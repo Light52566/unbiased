@@ -38,10 +38,15 @@ pauses earlier, at a share of it measured on the day's total spend: articles of 
 LLM_SNIPPETS_SHARE. A paused tier raises `BudgetPaused` (a `BudgetExhausted`, so callers
 treat it the same way). Every budget logs one warning a day once the total reaches
 LLM_ALERT_SHARE of the day's whole budget.
+
+Cost per custom source (#314): while the score step scores an article of a custom source it
+sets `scoring_source` to the source's id, and every call recorded meanwhile is also added to
+`custom_source_usage` for that day and source.
 """
 
 import logging
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time
 from typing import Any, Literal, Protocol
@@ -57,6 +62,8 @@ log = logging.getLogger(__name__)
 Purpose = Literal["snippet", "story"]
 #: What a budget pays for, from most to least essential (#315).
 Tier = Literal["curated", "custom_sources", "snippets"]
+#: The custom source whose article is being scored in this task (#314); None otherwise.
+scoring_source: ContextVar[str | None] = ContextVar("scoring_source", default=None)
 
 
 class BudgetExhausted(RuntimeError):
@@ -98,6 +105,8 @@ class Usage:
     output_tokens: int
     #: Set by `DailyBudget.record` from the budget's own purpose.
     purpose: Purpose = "story"
+    #: Set by `DailyBudget.record` from `scoring_source`: the custom source paying for it.
+    source_id: str | None = None
 
 
 class SpendLedger(Protocol):
@@ -115,6 +124,8 @@ class MemorySpendLedger:
         self.usage: dict[tuple[date, str], tuple[int, int, int]] = {}
         self.model_usd: dict[tuple[date, str], float] = {}
         self.purpose_usd: dict[tuple[date, Purpose], float] = {}
+        #: (day, custom source id) -> (calls, input tokens, output tokens, usd).
+        self.source_usage: dict[tuple[date, str], tuple[int, int, int, float]] = {}
         self.llm_control = LLMControl()
 
     async def spent(self, day: date) -> float:
@@ -129,6 +140,14 @@ class MemorySpendLedger:
             self.model_usd[(day, usage.model)] = self.model_usd.get((day, usage.model), 0.0) + usd
             key = (day, usage.purpose)
             self.purpose_usd[key] = self.purpose_usd.get(key, 0.0) + usd
+            if usage.source_id is not None:
+                c, i, o, u = self.source_usage.get((day, usage.source_id), (0, 0, 0, 0.0))
+                self.source_usage[(day, usage.source_id)] = (
+                    c + 1,
+                    i + usage.input_tokens,
+                    o + usage.output_tokens,
+                    u + usd,
+                )
             calls, tokens_in, tokens_out = self.usage.get((day, usage.model), (0, 0, 0))
             self.usage[(day, usage.model)] = (
                 calls + 1,
@@ -187,6 +206,17 @@ class PostgresSpendLedger:
                     " usd = u.usd + EXCLUDED.usd, updated_at = now()",
                     (day, usage.purpose, usage.input_tokens, usage.output_tokens, usd),
                 )
+                if usage.source_id is not None:
+                    await conn.execute(
+                        "INSERT INTO custom_source_usage AS u"
+                        " (day, source_id, calls, input_tokens, output_tokens, usd)"
+                        " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, source_id) DO UPDATE"
+                        " SET calls = u.calls + 1,"
+                        " input_tokens = u.input_tokens + EXCLUDED.input_tokens,"
+                        " output_tokens = u.output_tokens + EXCLUDED.output_tokens,"
+                        " usd = u.usd + EXCLUDED.usd, updated_at = now()",
+                        (day, usage.source_id, usage.input_tokens, usage.output_tokens, usd),
+                    )
 
     async def control(self) -> LLMControl:
         async with self.pool.connection() as conn:
@@ -357,7 +387,7 @@ class DailyBudget:
     async def record(self, usd: float, usage: Usage | None = None) -> None:
         if usd > 0 or usage is not None:
             if usage is not None:
-                usage = replace(usage, purpose=self.purpose)
+                usage = replace(usage, purpose=self.purpose, source_id=scoring_source.get())
             await self.ledger.add(self.today(), usd, usage)
 
 

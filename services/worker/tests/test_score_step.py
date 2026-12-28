@@ -4,8 +4,10 @@ import itertools
 import json
 import math
 import uuid
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -15,6 +17,7 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import ValidationError
 
 from worker.blend import blend, blend_version, uncertainty_band
+from worker.budget import DailyBudget, MemorySpendLedger, PostgresSpendLedger
 from worker.categorise import SectionMatcher, categories_file
 from worker.config import Settings
 from worker.jobs import build_scorers, score_articles
@@ -55,6 +58,8 @@ class MemoryScoreStore:
         self.categories: dict[str, list[str]] = {}
         #: (article id, axis, blend version) -> (failed attempts, next attempt time).
         self.attempts: dict[tuple[str, str, str], tuple[int, datetime]] = {}
+        #: Article id -> the UTC day it took its custom source's scoring place (#314).
+        self.score_day: dict[str, date] = {}
 
     def _held_back(self, key: tuple[str, str, str], now: datetime, max_attempts: int) -> bool:
         attempts, next_at = self.attempts.get(key, (0, now))
@@ -69,7 +74,10 @@ class MemoryScoreStore:
         max_attempts: int,
         limit: int,
         curated_only: bool = False,
+        custom_cap: int | None = None,
     ) -> list[PendingArticle]:
+        day = now.astimezone(UTC).date()
+        taken = Counter(a.source_id for a in self.articles if self.score_day.get(a.id) == day)
         pending = []
         for a in reversed(self.articles):
             if curated_only and not a.curated:
@@ -80,9 +88,18 @@ class MemoryScoreStore:
                 if (a.id, axis, v) not in self.rows
                 and not self._held_back((a.id, axis, v), now, max_attempts)
             )
-            if missing:
-                pending.append(PendingArticle(**{**a.__dict__, "axes": missing}))
+            if not missing:
+                continue
+            if custom_cap is not None and not a.curated and a.id not in self.score_day:
+                if taken[a.source_id] >= custom_cap:
+                    continue
+                taken[a.source_id] += 1
+            pending.append(PendingArticle(**{**a.__dict__, "axes": missing}))
         return pending[:limit]
+
+    async def take_score_places(self, article_ids: Sequence[str], *, day: date) -> None:
+        for id_ in article_ids:
+            self.score_day.setdefault(id_, day)
 
     async def record_score_failures(
         self, failures: Sequence[tuple[str, AxisId, str]], *, now: datetime, delay: timedelta
@@ -313,8 +330,11 @@ async def add_tr_article(
     fetched_at: datetime,
     title: str = TR_TITLE,
     published_at: datetime | None = None,
+    *,
+    source_id: str | None = None,
 ) -> str:
-    source_id, article_id = str(uuid.uuid4()), str(uuid.uuid4())
+    """A Turkish article, of a new custom source unless `source_id` is given."""
+    article_id = str(uuid.uuid4())
     async with pool.connection() as conn:
         for axis in AXIS_IDS:
             await conn.execute(
@@ -322,12 +342,14 @@ async def add_tr_article(
                 " VALUES (%s, '{}', '{}', '{}', '{}') ON CONFLICT DO NOTHING",
                 (axis,),
             )
-        ratings = [{"rater": "AllSides", "label": "Lean Left", "axis": "economic", "url": "x"}]
-        await conn.execute(
-            "INSERT INTO sources (id, name, url, country, language, kind, prior_ratings)"
-            " VALUES (%s, 'Haber', %s, 'TR', 'tr', 'newspaper', %s)",
-            (source_id, f"https://{source_id}.example.com.tr/", Jsonb(ratings)),
-        )
+        if source_id is None:
+            source_id = str(uuid.uuid4())
+            ratings = [{"rater": "AllSides", "label": "Lean Left", "axis": "economic", "url": "x"}]
+            await conn.execute(
+                "INSERT INTO sources (id, name, url, country, language, kind, prior_ratings)"
+                " VALUES (%s, 'Haber', %s, 'TR', 'tr', 'newspaper', %s)",
+                (source_id, f"https://{source_id}.example.com.tr/", Jsonb(ratings)),
+            )
         await conn.execute(
             "INSERT INTO articles (id, source_id, url, title, text, language, country,"
             " published_at, fetched_at, content_hash) VALUES (%s, %s, %s, %s, %s, 'tr', 'TR',"
@@ -611,3 +633,171 @@ async def test_postgres_caps_and_backs_off_failing_articles(
         limit=10,
     )
     assert pending == []
+
+
+# Custom sources: scored once for every reader, capped per source and day (#314)
+
+
+def custom_article(id_: str, source_id: str, title: str = TR_TITLE) -> PendingArticle:
+    return replace(tr_article(id_, title), curated=False, source_id=source_id)
+
+
+async def test_custom_sources_are_capped_per_utc_day() -> None:
+    # Turkish articles of two custom sources and a curated one, oldest first; cap 2 a day.
+    own = [custom_article(f"own-{i}", "own", f"Yerel meclis haberi {i}") for i in range(3)]
+    other = [custom_article(f"other-{i}", "other") for i in range(2)]
+    curated = [replace(tr_article(f"cur-{i}"), source_id="cur") for i in range(3)]
+    store = MemoryScoreStore([*own, *other, *curated])
+    registry = ScorerRegistry()
+    registry.enable(DummyScorer())
+    prior = SourcePriorScorer()
+
+    first = await score_pending(store, prior, registry, now=NOW, limit=50, custom_cap=2)
+    # Curated sources are not capped; each custom source gets its 2 newest articles.
+    assert first.articles == 7
+    taken = ("own-2", "own-1", "other-1", "other-0")
+    assert store.score_day == dict.fromkeys(taken, NOW.date())
+
+    later = await score_pending(
+        store, prior, registry, now=NOW + timedelta(hours=1), limit=50, custom_cap=2
+    )
+    assert later.articles == 0  # own-0 waits, unscored, for the next UTC day
+
+    tomorrow = NOW + timedelta(hours=4)  # 01:00 UTC on the next day
+    next_day = await score_pending(store, prior, registry, now=tomorrow, limit=50, custom_cap=2)
+    assert next_day.articles == 1
+    assert store.score_day["own-0"] == tomorrow.date()
+    versions = blend_versions(prior, registry)
+    assert all(("own-0", axis, versions[axis]) in store.rows for axis in AXIS_IDS)
+
+
+async def test_without_a_cap_custom_sources_are_not_limited() -> None:
+    store = MemoryScoreStore([custom_article(f"own-{i}", "own") for i in range(3)])
+    result = await score_pending(store, SourcePriorScorer(), ScorerRegistry(), now=NOW, limit=10)
+    assert result.articles == 3
+    assert store.score_day == {}
+
+
+async def test_llm_cost_is_recorded_per_custom_source_and_day() -> None:
+    ledger = MemorySpendLedger()
+    registry = ScorerRegistry()
+    registry.enable(fake_scorer(budget=DailyBudget(ledger, None, now=lambda: NOW)))
+    store = MemoryScoreStore([custom_article("own-1", "own"), tr_article("cur-1")])
+
+    result = await score_pending(
+        store, SourcePriorScorer(), registry, now=NOW, limit=10, custom_cap=30
+    )
+
+    assert result.scored == 2 * len(AXIS_IDS)
+    # The fake LLM bills 1000 input and 200 output tokens a call: 0.006 USD.
+    calls, tokens_in, tokens_out, usd = ledger.source_usage[(NOW.date(), "own")]
+    assert (calls, tokens_in, tokens_out) == (3, 3000, 600)
+    assert usd == pytest.approx(0.018)
+    assert list(ledger.source_usage) == [(NOW.date(), "own")]  # curated is not charged
+    assert ledger.days[NOW.date()] == pytest.approx(0.036)
+
+
+async def add_reader(pool: AsyncConnectionPool[Any], source_id: str) -> None:
+    user_id = uuid.uuid4().hex
+    async with pool.connection() as conn:
+        await conn.execute(
+            'INSERT INTO "user" (id, name, email) VALUES (%s, %s, %s)',
+            (user_id, "Okur", f"{user_id}@example.com"),
+        )
+        await conn.execute(
+            "INSERT INTO user_sources (user_id, source_id) VALUES (%s, %s)", (user_id, source_id)
+        )
+
+
+async def source_of(pool: AsyncConnectionPool[Any], article_id: str) -> str:
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT source_id::text FROM articles WHERE id = %s", (article_id,)
+        )
+        row = await cur.fetchone()
+    assert row is not None
+    return str(row[0])
+
+
+async def scored_articles(pool: AsyncConnectionPool[Any]) -> set[str]:
+    async with pool.connection() as conn:
+        cur = await conn.execute("SELECT DISTINCT article_id::text FROM article_scores")
+        return {r[0] for r in await cur.fetchall()}
+
+
+async def test_postgres_custom_source_followed_by_two_readers_is_scored_once(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    store = PostgresScoreStore(pg_pool)
+    article_id = await add_tr_article(pg_pool, NOW - timedelta(hours=1))
+    source_id = await source_of(pg_pool, article_id)
+    await add_reader(pg_pool, source_id)
+    await add_reader(pg_pool, source_id)
+    client = FakeClient()
+    budget = DailyBudget(PostgresSpendLedger(pg_pool), None, now=lambda: NOW)
+    registry = ScorerRegistry()
+    registry.enable(fake_scorer(client, budget=budget))
+    prior = SourcePriorScorer()
+
+    for _ in range(2):
+        await score_pending(store, prior, registry, now=NOW, limit=10, custom_cap=30)
+
+    # One LLM call and one blended score per axis, whatever the number of readers.
+    assert len(client.messages.calls) == len(AXIS_IDS)
+    versions = blend_versions(prior, registry)
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT axis_id, count(*) FROM article_scores"
+            " WHERE article_id = %s AND scorer_version = ANY(%s) GROUP BY axis_id",
+            (article_id, list(versions.values())),
+        )
+        assert dict(await cur.fetchall()) == dict.fromkeys(AXIS_IDS, 1)
+        cur = await conn.execute(
+            "SELECT day, source_id::text, calls, input_tokens, output_tokens, usd"
+            " FROM custom_source_usage"
+        )
+        rows = await cur.fetchall()
+    assert len(rows) == 1
+    day, source, calls, tokens_in, tokens_out, usd = rows[0]
+    assert (day, source, calls, tokens_in, tokens_out) == (NOW.date(), source_id, 3, 3000, 600)
+    assert float(usd) == pytest.approx(0.018)
+
+
+async def test_postgres_caps_custom_source_articles_per_day(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    store = PostgresScoreStore(pg_pool)
+    oldest = await add_tr_article(pg_pool, NOW - timedelta(hours=3), "Belediye bütçesi")
+    source_id = await source_of(pg_pool, oldest)
+    newer = [
+        await add_tr_article(pg_pool, NOW - timedelta(hours=h), f"Haber {h}", source_id=source_id)
+        for h in (2, 1)
+    ]
+    curated = [await add_tr_article(pg_pool, NOW - timedelta(minutes=m)) for m in (10, 20, 30)]
+    async with pg_pool.connection() as conn:
+        await conn.execute(
+            "UPDATE sources SET is_curated = true"
+            " WHERE id IN (SELECT source_id FROM articles WHERE id = ANY(%s::uuid[]))",
+            (curated,),
+        )
+    registry = ScorerRegistry()
+    registry.enable(DummyScorer())
+    prior = SourcePriorScorer()
+
+    async def run(now: datetime) -> set[str]:
+        before = await scored_articles(pg_pool)
+        await score_pending(store, prior, registry, now=now, limit=50, custom_cap=2)
+        return await scored_articles(pg_pool) - before
+
+    # Curated sources are not capped; the custom source gets its 2 newest articles.
+    assert await run(NOW) == {*newer, *curated}
+    assert await run(NOW + timedelta(hours=1)) == set()
+    # The next UTC day, still within the scoring window.
+    tomorrow = NOW + timedelta(hours=4)
+    assert await run(tomorrow) == {oldest}
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT id::text, score_day FROM articles WHERE source_id = %s", (source_id,)
+        )
+        days = dict(await cur.fetchall())
+    assert days == {newer[0]: NOW.date(), newer[1]: NOW.date(), oldest: tomorrow.date()}

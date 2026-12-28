@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     llm_alert_share: float = Field(default=0.8, gt=0, le=1)
     llm_custom_sources_share: float = Field(default=0.9, gt=0, le=1)
     llm_snippets_share: float = Field(default=0.95, gt=0, le=1)
+    #: Most articles of one custom (reader-added) source the score step takes on per UTC
+    #: day (#314). The rest wait, unscored, for a later day while they are still within
+    #: the scoring window. Curated sources are not capped.
+    custom_source_daily_articles: int = Field(default=30, ge=1)
     #: IANA time zone of LLM_BUDGET_SLOTS.
     llm_budget_timezone: str = "Europe/Istanbul"
     #: Most Claude input tokens the score step sends per minute (#867). Keep it below the
