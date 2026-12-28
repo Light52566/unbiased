@@ -1,0 +1,104 @@
+# Load test (5,000 monthly users)
+
+Checks that the open beta setup holds the traffic we expect before we invite readers (roadmap
+M6). The script is `apps/api/load/load.js` ([k6](https://grafana.com/docs/k6/latest/), v1 or
+newer). It is not run in CI. The staging run and its results are #910.
+
+## Safety first
+
+- **There is no default target.** `LOAD_BASE_URL` must be set, or k6 stops before any request.
+- **Production is refused.** Any target that is not local (localhost, `127.*`, `10.*`,
+  `172.16-31.*`, `192.168.*`, `*.local`) needs `LOAD_PRODUCTION_HOSTS`, the production
+  hostname(s), comma-separated. A target on that list is refused unless
+  `LOAD_ALLOW_PRODUCTION=yes`. Don't set that for #910.
+- **Snippet scoring is off.** `POST /score` calls a paid LLM, so the snippet flow only runs when
+  `LOAD_SNIPPETS` is set, and at most 50 calls per run (see below).
+
+The checks live in `apps/api/load/guard.js` and are tested in `guard.test.js` (part of
+`pnpm turbo run test`).
+
+## Running it
+
+Install k6 (`brew install k6`, or the binary from its releases page). Paths are relative to the
+repo root.
+
+**Smoke, against the local docker compose stack** (1 reader, 3 sessions, about 10 s):
+
+```sh
+docker compose -f infra/docker-compose.yml --profile app up -d
+LOAD_BASE_URL=http://localhost:3000 LOAD_PROFILE=smoke k6 run apps/api/load/load.js
+```
+
+An empty database still passes: feed and event lists come back empty and the story and event
+pages are skipped. Run the worker's fetch job first for a realistic run.
+
+**Full profile, against a staging copy** (13 minutes):
+
+```sh
+LOAD_BASE_URL=https://staging.example.org/api \
+LOAD_PRODUCTION_HOSTS=beta.example.com \
+k6 run apps/api/load/load.js
+```
+
+Behind Caddy the API is under `/api`; talking to the API container directly it isn't.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LOAD_BASE_URL` | none (required) | API root |
+| `LOAD_PRODUCTION_HOSTS` | none | Production hostnames; required for non-local targets |
+| `LOAD_ALLOW_PRODUCTION` | unset | `yes` lets the test hit a production host |
+| `LOAD_PROFILE` | `load` | `load` (the profile below) or `smoke` |
+| `LOAD_MULTIPLIER` | `1` | Scales the peak rate (0 to 20), e.g. `3` for headroom |
+| `LOAD_SNIPPETS` | `0` (off) | Number of `POST /score` calls, at most 50 |
+| `LOAD_SESSION_COOKIE` | unset | `Cookie` header of a test account, for `/score` where sign-in is on |
+
+### Turning on snippet scoring
+
+Each call scores a short text (one English, one Turkish) with the LLM, a few cents at most.
+Keep the count small:
+
+```sh
+LOAD_BASE_URL=... LOAD_PRODUCTION_HOSTS=... LOAD_SNIPPETS=5 \
+LOAD_SESSION_COOKIE='better-auth.session_token=...' k6 run apps/api/load/load.js
+```
+
+The calls run one at a time, 6 s apart, beside the reader traffic. Where sign-in is on, use a
+test account: the words count against its monthly plan. A 429 (the 10 per minute per-client
+limit) counts as expected, not as a failure.
+
+## The profile
+
+| Assumption | Value |
+|---|---|
+| Monthly users | 5,000 |
+| Daily active share | 20% → 1,000 a day |
+| Sessions per daily user | 2 → 2,000 sessions a day |
+| Busiest hour | 15% of the day → 300 sessions |
+| Busiest minute | 3× the busiest hour's average → **15 sessions a minute** |
+| Requests per session | 7: 2 feed pages, the event list, 2 events, 2 stories |
+| **Peak request rate** | **105 a minute, about 1.75 a second** (×`LOAD_MULTIPLIER`) |
+
+Every session is a signed-out reader. Its first feed page is one of four shared queries (all,
+US, Türkiye in Turkish, Germany and France), the pages the CDN caches; the second page uses a
+cursor. Sessions start at the given rate whatever the response times (arrival rate), ramp up
+over 2 minutes, hold the peak 10 minutes and ramp down 1 minute. The numbers live in
+`apps/api/load/profile.js`; change them and this table together (the test checks the rates).
+
+## Thresholds
+
+The run fails (k6 exits non-zero) when any of these is missed:
+
+| Metric | Limit |
+|---|---|
+| p95 of cached feed reads (`flow:feed, cached:yes`) | under 500 ms |
+| p95 of story pages and event pages | under 1,000 ms |
+| Failed requests (`http_req_failed`) | under 1% |
+| Checks (status 200) | over 99% |
+
+## Results
+
+Fill in one row per run (#910). Note the commit, the host size and whether the CDN was in front.
+
+| Date | Target | Commit | Profile × multiplier | Feed p95 (cached) | Story p95 | Event p95 | Error rate | Pass | Notes |
+|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | |
