@@ -891,3 +891,26 @@ export const workerHeartbeats = pgTable('worker_heartbeats', {
   job: text('job').primaryKey(),
   finishedAt: timestamp('finished_at', { withTimezone: true }).notNull(),
 });
+
+/**
+ * Consented usage events (POST /usage-events, #320): one row per install, event and UTC day,
+ * for the weekly funnel on the admin dashboard. `install_hash` is the SHA-256 of the app's
+ * random install id, as in `client_activity`; no account, IP, article or free text. The
+ * nightly prune deletes rows after USAGE_EVENT_RETENTION_DAYS (12 months).
+ */
+export const usageEvents = pgTable(
+  'usage_events',
+  {
+    day: date('day').notNull(),
+    /** One of USAGE_EVENTS in @unbiased/shared. */
+    event: text('event').notNull(),
+    installHash: char('install_hash', { length: 64 }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'usage_events_pkey', columns: [t.day, t.event, t.installHash] }),
+    check(
+      'usage_events_event_check',
+      sql`${t.event} in ('sign_up', 'feed_open', 'snippet_scored', 'limit_reached')`,
+    ),
+  ],
+);
