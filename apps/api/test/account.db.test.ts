@@ -57,6 +57,8 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     await sql`insert into entitlements (user_id, plan_id, granted_by)
       values (${id}, 'gold', 'admin')`;
     await sql`insert into snippet_usage (user_id, month, words) values (${id}, '2026-12-01', 42)`;
+    await sql`insert into feedback (user_id, text, app_version, platform, language)
+      values (${id}, ${'Arama çalışmıyor, ' + id}, '0.9.0', 'ios', 'tr')`;
     await sql`insert into verification (id, identifier, value, expires_at)
       values (${'v-' + id}, ${'magic-link-' + run + id},
               ${JSON.stringify({ type: 'magic-link', email: email(id).toUpperCase() })},
@@ -107,6 +109,14 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     expect(data.plan).toMatchObject({ plan: 'gold', grantedBy: 'admin', endsAt: null });
     expect(data.snippetUsage).toEqual([{ month: '2026-12', words: 42 }]);
     expect(data.ownSources).toEqual([expect.objectContaining({ name: 'Örnek Gazete' })]);
+    expect(data.feedback).toEqual([
+      expect.objectContaining({
+        text: `Arama çalışmıyor, ${ayse}`,
+        appVersion: '0.9.0',
+        platform: 'ios',
+        language: 'tr',
+      }),
+    ]);
     const text = JSON.stringify(data);
     expect(text).not.toContain('secret-token');
     expect(text).not.toContain(`t-${ayse}`); // session token
@@ -150,8 +160,11 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     expect(Object.keys(logged[0]!).sort()).toEqual(['erased_at', 'id']);
     expect(JSON.stringify(logged)).not.toContain(ayse);
 
-    // No row anywhere still names the reader by id or email.
+    // No row anywhere still names the reader by id or email (feedback.user_id and text included).
     expect(await mentions(ayse)).toEqual([]);
+    const [sent] = await sql<{ n: number }[]>`
+      select count(*)::int as n from feedback where user_id = ${ayse}`;
+    expect(sent!.n).toBe(0);
     expect(await mentions(email(ayse))).toEqual([]);
     // The articles they saved are public news, not theirs: they stay.
     const [counted] = await sql<{ n: number }[]>`
@@ -165,6 +178,7 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     const other = await app.request('/me/export', { headers: as(mehmet) });
     const data = AccountExportSchema.parse(await other.json());
     expect(data.lists[0]!.items).toHaveLength(1);
+    expect(data.feedback).toHaveLength(1);
     const [pending] = await sql<{ v: number }[]>`
       select count(*)::int as v from verification where id = ${'v-' + mehmet}`;
     expect(pending!.v).toBe(1);

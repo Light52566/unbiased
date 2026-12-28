@@ -20,6 +20,7 @@ const exported = (id: string): AccountExport => ({
   plan: null,
   snippetUsage: [],
   ownSources: [],
+  feedback: [],
 });
 
 function fakeStore() {

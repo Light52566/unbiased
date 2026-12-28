@@ -809,3 +809,30 @@ export const listItems = pgTable(
     check('list_items_note_check', sql`char_length(${t.note}) <= 1000`),
   ],
 );
+
+/**
+ * In-app feedback from beta testers (POST /feedback). Sent with or without an account; a
+ * signed-in reader's messages are in their export and go with their account. Only admins
+ * read them (GET /admin/feedback): never copied to public places such as GitHub issues.
+ */
+export const feedback = pgTable(
+  'feedback',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** The signed-in reader who sent it; null when sent without an account. */
+    userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    appVersion: text('app_version').notNull(),
+    /** `ios`, `android` or `web` (FEEDBACK_PLATFORMS in @unbiased/shared). */
+    platform: text('platform').notNull(),
+    /** The app's UI language (BCP 47). */
+    language: text('language').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('feedback_created_at_idx').on(t.createdAt.desc()),
+    index('feedback_user_id_idx').on(t.userId),
+    check('feedback_text_check', sql`char_length(${t.text}) between 1 and 2000`),
+    check('feedback_platform_check', sql`${t.platform} in ('ios', 'android', 'web')`),
+  ],
+);

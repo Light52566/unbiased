@@ -5,6 +5,7 @@ export * from './axis.ts';
 export * from './client.ts';
 export * from './common.ts';
 export * from './event.ts';
+export * from './feedback.ts';
 export * from './feed.ts';
 export * from './filter.ts';
 export * from './list.ts';

@@ -69,6 +69,15 @@ export const AccountExportSchema = z
       .nullable(),
     snippetUsage: z.array(z.object({ month: z.string(), words: z.number().int() })),
     ownSources: z.array(z.object({ name: z.string(), url: z.string(), addedAt: at })),
+    feedback: z.array(
+      z.object({
+        text: z.string(),
+        appVersion: z.string(),
+        platform: z.string(),
+        language: z.string(),
+        sentAt: at,
+      }),
+    ),
   })
   .openapi('AccountExport');
 
@@ -101,7 +110,8 @@ const exportRoute = createRoute({
     'Download everything stored about the signed-in reader (GDPR art. 15 and 20, KVKK art. 11)',
   description:
     'Profile, sign-in methods (without tokens), signed-in devices, lists with their items ' +
-    'and notes, synced settings, added sources, paid plan and words scored per month, as one JSON file.',
+    'and notes, synced settings, added sources, paid plan, words scored per month and feedback ' +
+    'sent while signed in, as one JSON file.',
   responses: { 200: json(AccountExportSchema, 'The reader’s data'), ...errors },
 });
 
@@ -113,7 +123,7 @@ const deleteRoute = createRoute({
   summary: 'Erase the signed-in reader’s account and all personal data (GDPR art. 17, KVKK art. 7)',
   description:
     'Deletes the account, its sessions and sign-in methods, lists and their items, synced ' +
-    'settings, paid plan and pending sign-in links, at once and for good. The reader is signed out. ' +
+    'settings, paid plan, feedback and pending sign-in links, at once and for good. The reader is signed out. ' +
     'Send `{"confirm": true}`. The reader must have signed in within the last 10 minutes; ' +
     'otherwise the answer is 403 `reauthentication_required` and they should sign in again. ' +
     'Each erasure is logged with its time only, never the user id or email.',
