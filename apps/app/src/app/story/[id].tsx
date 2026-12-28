@@ -6,7 +6,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { authClient } from '@/auth/client';
-import { HomeBackButton, useHomeBackOptions } from '@/components/HomeBack';
+import { HomeBackButton } from '@/components/HomeBack';
 import { PageScrollView } from '@/components/PageScroll';
 import { SaveButton } from '@/components/SaveButton';
 import { StoryScores } from '@/components/StoryScores';
@@ -39,7 +39,6 @@ export default function StoryScreen() {
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const article = useArticle(id);
-  const backOptions = useHomeBackOptions('feed');
   const notFound = id === undefined || (article.isError && isNotFound(article.error));
   const locked = article.isError && isPlanRequired(article.error);
   const signedIn = !!authClient.useSession().data;
@@ -51,10 +50,9 @@ export default function StoryScreen() {
   // Matches the server-rendered title, and keeps it right after in-app navigation.
   useDocumentTitle(article.data?.title ?? unavailable);
 
+  // The root layout adds the "‹ Feed" header control when there is no history.
   const header = (
-    <Stack.Screen
-      options={{ ...backOptions, title: article.data?.source.name ?? unavailable ?? '' }}
-    />
+    <Stack.Screen options={{ title: article.data?.source.name ?? unavailable ?? '' }} />
   );
 
   // No usable id: the query is skipped, so show not-found rather than a spinner.
