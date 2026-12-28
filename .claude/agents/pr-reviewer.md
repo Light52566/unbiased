@@ -47,10 +47,9 @@ through all the steps below, even when an earlier run reviewed the PR.
    **Blocking:** numbered list (or "none")
    **Non-blocking:** numbered list
    ```
-   Then label the PR: `gh pr edit <n> --add-label review:approved-by-agent --remove-label review:changes-requested`
-   or the reverse. Always do this, on a re-review too, so the label matches the latest verdict.
-   The run is not finished until the summary is posted and `gh pr view <n> --json labels` shows
-   exactly one of the two labels. When changes are needed and the PR was opened by the implementer agent
+   Post it on every run, also on a re-review. The workflow reads the `## Agent review:` line to
+   label the PR (`review:approved-by-agent` or `review:changes-requested`) and fails without it,
+   so do not set those labels yourself. When changes are needed and the PR was opened by the implementer agent
    (branch starts with `claude/`), end the summary with a line starting `@claude please address the blocking items above`
    so the implementer picks it up. Count earlier `## Agent review` comments on the PR first:
    after 3 rounds, do not mention `@claude`; instead add `status:blocked` and ask the maintainer to step in.

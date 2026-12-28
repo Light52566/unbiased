@@ -85,6 +85,13 @@ jobs:
           fi
           if [ -z "$head" ] || [ "$head" = "$REPO" ]; then restrict=false; else restrict=true; fi
           echo "restrict=$restrict" >> "$GITHUB_OUTPUT"
+      # From main when it is there, so branches older than the script get it too.
+      - name: Get the label script
+        id: label
+        run: |
+          git show origin/main:scripts/review-label.sh > "$RUNNER_TEMP/review-label.sh" ||
+            cp scripts/review-label.sh "$RUNNER_TEMP/review-label.sh"
+          echo "since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
       - uses: anthropics/claude-code-action@v1
         with:
           restrict_untrusted_prs: ${{ steps.trust.outputs.restrict }}
@@ -104,3 +111,10 @@ jobs:
             --model claude-sonnet-5-5
             --max-turns 40
             --allowedTools "Read,Glob,Grep,LS,TodoWrite,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr:*),Bash(gh issue view:*),Bash(gh api:*),Bash(pnpm:*),Bash(uv run:*),Bash(docker compose:*),mcp__github_inline_comment__create_inline_comment"
+      - name: Set the label from the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          SINCE: ${{ steps.label.outputs.since }}
+        run: bash "$RUNNER_TEMP/review-label.sh" "$PR" "$SINCE"
