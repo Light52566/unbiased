@@ -62,6 +62,33 @@ describe('public reads', () => {
     expect(res.headers.get('cache-control')).not.toMatch(/public|s-maxage/);
   });
 
+  describe('when the session lookup fails', () => {
+    const failing = createApp({
+      ...deps,
+      auth: {
+        ...bearerAuth(),
+        getSession: async () => {
+          throw new Error('session store down');
+        },
+      },
+    });
+
+    it.each([
+      ['a session cookie', { cookie: 'better-auth.session_token=abc' }],
+      ['an Authorization header', { authorization: 'Bearer ayse' }],
+    ])('is private for a request with %s', async (_, headers) => {
+      const res = await failing.request('/feed', { headers });
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe(PERSONAL_CACHE_CONTROL);
+    });
+
+    it('is still public for a request with no cookie or Authorization', async () => {
+      const res = await failing.request('/feed');
+      expect(res.status).toBe(200);
+      expect(res.headers.get('cache-control')).toBe(PUBLIC_CACHE_CONTROL);
+    });
+  });
+
   it('answers 304 with the cache headers for a matching If-None-Match', async () => {
     const first = await app.request('/events?languages=tr');
     const tag = first.headers.get('etag')!;
