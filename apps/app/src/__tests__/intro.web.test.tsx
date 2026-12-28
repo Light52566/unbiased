@@ -12,10 +12,20 @@ import { resources } from '@/i18n';
 import { mockFeedPages } from '@/test-utils/mockFeed';
 
 // The real module, plus the reset hook resetDevice() calls (beforeEach clears localStorage).
-jest.mock('@/intro/storage', () => ({
-  ...jest.requireActual('@/intro/storage'),
-  clearStoredForTests: () => {},
-}));
+// Each read of the flag is recorded, so a test can wait until FirstRunIntro has its answer.
+const mockReads: Promise<boolean>[] = [];
+jest.mock('@/intro/storage', () => {
+  const actual = jest.requireActual('@/intro/storage');
+  return {
+    ...actual,
+    clearStoredForTests: () => {},
+    readIntroSeen: () => {
+      const read: Promise<boolean> = actual.readIntroSeen();
+      mockReads.push(read);
+      return read;
+    },
+  };
+});
 
 jest.mock('expo-localization', () => ({
   getLocales: () => [{ languageCode: 'en', languageTag: 'en-US' }],
@@ -38,11 +48,29 @@ async function open() {
   document.body.appendChild(container);
   const root = createRoot(container);
   await act(async () => root.render(<ExpoRoot context={getMockContext(routes)} location="/" />));
-  await act(async () => {});
   return async () => {
     await act(async () => root.unmount());
     container.remove();
   };
+}
+
+/** Let timers and promises run until `done()` holds (about 2s at most). */
+async function waitFor(done: () => boolean) {
+  for (let i = 0; i < 200 && !done(); i++) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+  expect(done()).toBe(true);
+}
+
+/** Wait until the feed has asked for its first page and the intro flag has been read `reads` times. */
+async function settle(feed: jest.Mock, reads: number) {
+  await waitFor(() => feed.mock.calls.length > 0 && mockReads.length >= reads);
+  await act(async () => {
+    await Promise.all(mockReads);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
@@ -51,9 +79,11 @@ const button = (name: string) =>
 
 describe('first-run intro on web', () => {
   const importMode = process.env.EXPO_ROUTER_IMPORT_MODE;
+  let feed: jest.Mock;
   beforeEach(() => {
     localStorage.clear();
-    mockFeedPages({ items: [], nextCursor: null });
+    mockReads.length = 0;
+    feed = mockFeedPages({ items: [], nextCursor: null });
     process.env.EXPO_ROUTER_IMPORT_MODE = 'sync';
   });
   afterEach(() => {
@@ -64,6 +94,7 @@ describe('first-run intro on web', () => {
 
   it('opens once per browser as a modal dialog, and not again after it is skipped', async () => {
     const close = await open();
+    await settle(feed, 1);
 
     expect(dialog()?.getAttribute('aria-modal')).toBe('true');
     expect(dialog()?.getAttribute('aria-label')).toBe(en.dialogLabel);
@@ -75,9 +106,13 @@ describe('first-run intro on web', () => {
     expect(localStorage.getItem(KEY)).toBe('1');
     await close();
 
-    // A later visit in the same browser.
+    // A later visit in the same browser: once the feed has asked for its stories and the
+    // flag has been read (as seen), there is still no dialog.
+    feed = mockFeedPages({ items: [], nextCursor: null });
     const closeAgain = await open();
-    expect(document.body.textContent).toContain(resources.en.feed.empty);
+    await settle(feed, 2);
+    expect(mockReads).toHaveLength(2);
+    await expect(mockReads[1]).resolves.toBe(true);
     expect(dialog()).toBeNull();
     await closeAgain();
   });
