@@ -13,12 +13,21 @@ const url = process.env.DATABASE_URL;
 const TOKEN = 'test-admin-token-0123456789abcdef';
 
 describe.skipIf(!url)('plans on Postgres', () => {
+  let db: Sql;
   let sql: Sql;
   let plans: PlanStore;
   let app: ReturnType<typeof createApp>;
   const reader = `ayse-${randomUUID()}`;
   const email = `${reader}@example.org`;
   const sourceId = randomUUID();
+  // These tests change the plans' limits. Test files share one database and run at the same time,
+  // so they change a copy of the table that only `sql` sees, ahead of the real one.
+  const schema = `plans_${randomUUID().replaceAll('-', '')}`;
+  const withOwnPlans = () => {
+    const own = new URL(url!);
+    own.searchParams.set('search_path', `${schema},public`);
+    return connect(own.href)!;
+  };
 
   const call = (method: string, path: string, body?: unknown, token = TOKEN) =>
     app.request(path, {
@@ -33,7 +42,11 @@ describe.skipIf(!url)('plans on Postgres', () => {
     where plans.id = v.id`;
 
   beforeAll(async () => {
-    sql = connect(url)!;
+    db = connect(url)!;
+    await db`create schema ${db(schema)}`;
+    await db`create table ${db(schema)}.plans (like public.plans including all)`;
+    await db`insert into ${db(schema)}.plans select * from public.plans`;
+    sql = withOwnPlans();
     plans = createPgPlanStore(sql);
     await sql`insert into "user" (id, name, email) values (${reader}, 'Ayşe', ${email})`;
     await sql`insert into sources (id, name, url, country, language)
@@ -54,10 +67,12 @@ describe.skipIf(!url)('plans on Postgres', () => {
   });
 
   afterAll(async () => {
-    await reset();
+    if (!sql) return;
     await sql`delete from "user" where id = ${reader}`;
     await sql`delete from sources where id = ${sourceId}`;
-    await sql?.end({ timeout: 1 });
+    await sql.end({ timeout: 1 });
+    await db`drop schema ${db(schema)} cascade`;
+    await db.end({ timeout: 1 });
   });
 
   it('starts with the three plans and their limits', async () => {
@@ -79,6 +94,10 @@ describe.skipIf(!url)('plans on Postgres', () => {
     const [free, , diamond] = await plans.list();
     expect(free).toMatchObject({ snippetWordsPerMonth: 250, allSources: false });
     expect(diamond).toMatchObject({ snippetWordsPerMonth: 5000, customSources: 0 });
+    // The other test files' readers keep their places.
+    expect(await db`select custom_sources from plans where id = 'diamond'`).toEqual([
+      { custom_sources: 5 },
+    ]);
     for (const bad of [
       { id: 'platinum' },
       { id: 'free', snippetWordsPerMonth: -1 },
