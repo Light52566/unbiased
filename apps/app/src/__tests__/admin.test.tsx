@@ -42,6 +42,13 @@ function stats(enabled = true, budget: number | null = 1): AdminStats {
       budgetSource: 'env',
       envBudgetUsd: 1,
       geminiBudgetShare: 0.5,
+      tiers: {
+        alertShare: 0.8,
+        customSourcesShare: 0.9,
+        snippetsShare: 0.95,
+        alert: false,
+        paused: [],
+      },
       todaySpentUsd: 0.42,
       lastCallAt: '2026-12-11T09:55:00.000Z',
       providers: { anthropic: true, gemini: false },

@@ -75,6 +75,13 @@ class Settings(BaseSettings):
     #: in equal parts (#604): after the k-th of N slots, k/N of the day's budget may be
     #: spent, so later stories still get scored. Empty = the whole budget from the reset.
     llm_budget_slots: str = ""
+    #: Spend tiers (#315), shares of the day's budget measured on the day's total spend.
+    #: At LLM_ALERT_SHARE a warning is logged; at LLM_CUSTOM_SOURCES_SHARE articles of custom
+    #: (not curated) sources stop being scored; at LLM_SNIPPETS_SHARE POST /score answers 503.
+    #: Curated feeds go on to the whole budget. 1 = that tier never pauses before the cap.
+    llm_alert_share: float = Field(default=0.8, gt=0, le=1)
+    llm_custom_sources_share: float = Field(default=0.9, gt=0, le=1)
+    llm_snippets_share: float = Field(default=0.95, gt=0, le=1)
     #: IANA time zone of LLM_BUDGET_SLOTS.
     llm_budget_timezone: str = "Europe/Istanbul"
     #: Most Claude input tokens the score step sends per minute (#867). Keep it below the

@@ -775,12 +775,13 @@ class PostgresScoreStore:
         now: datetime,
         max_attempts: int,
         limit: int,
+        curated_only: bool = False,
     ) -> list[PendingArticle]:
         axes, versions = zip(*blend_versions.items(), strict=True)
         async with self.pool.connection() as conn:
             cur = await conn.execute(
                 "SELECT a.id::text, a.title, a.summary, a.text, a.language, a.country,"
-                " s.country, s.language, s.kind, s.prior_ratings, m.axes"
+                " s.country, s.language, s.kind, s.prior_ratings, m.axes, s.is_curated"
                 " FROM articles a JOIN sources s ON s.id = a.source_id,"
                 " LATERAL (SELECT array_agg(v.axis ORDER BY v.ord) AS axes"
                 "  FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY v(axis, version, ord)"
@@ -791,12 +792,13 @@ class PostgresScoreStore:
                 "   AND t.scorer_version = v.version"
                 "   AND (t.attempts >= %s OR t.next_attempt_at > %s))) m"
                 " WHERE a.fetched_at > %s AND m.axes IS NOT NULL AND a.unscored_topic IS NULL"
+                " AND (s.is_curated OR NOT %s)"
                 " ORDER BY a.published_at DESC, a.fetched_at DESC, a.id LIMIT %s",
-                (list(axes), list(versions), max_attempts, now, fetched_after, limit),
+                (list(axes), list(versions), max_attempts, now, fetched_after, curated_only, limit),
             )
             rows = await cur.fetchall()
         pending = []
-        for id_, title, summary, text, language, country, *src, ratings, missing in rows:
+        for id_, title, summary, text, language, country, *src, ratings, missing, curated in rows:
             s_country, s_language, kind = src
             source = SourceContext(
                 country=s_country,
@@ -805,7 +807,9 @@ class PostgresScoreStore:
                 prior_ratings=tuple(r for e in ratings if (r := _rating(e)) is not None),
             )
             pending.append(
-                PendingArticle(id_, title, summary, text, language, country, source, tuple(missing))
+                PendingArticle(
+                    id_, title, summary, text, language, country, source, tuple(missing), curated
+                )
             )
         return pending
 

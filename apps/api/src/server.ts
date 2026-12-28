@@ -4,6 +4,7 @@
 import '@hono/zod-openapi';
 import { serve } from '@hono/node-server';
 import { createPgAdminStore } from './admin-store.js';
+import { DEFAULT_SPEND_SHARES } from './admin.js';
 import { createApp } from './app.js';
 import { account, session, user, verification } from '@unbiased/db';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
@@ -116,6 +117,13 @@ const app = createApp({
     store: adminStore,
     envBudgetUsd: budgetEnv && Number.isFinite(Number(budgetEnv)) ? Number(budgetEnv) : null,
     geminiBudgetShare: Number(process.env.GEMINI_BUDGET_SHARE || 0.5),
+    spendShares: {
+      alert: Number(process.env.LLM_ALERT_SHARE || DEFAULT_SPEND_SHARES.alert),
+      customSources: Number(
+        process.env.LLM_CUSTOM_SOURCES_SHARE || DEFAULT_SPEND_SHARES.customSources,
+      ),
+      snippets: Number(process.env.LLM_SNIPPETS_SHARE || DEFAULT_SPEND_SHARES.snippets),
+    },
     providers: {
       anthropic: !!process.env.ANTHROPIC_API_KEY?.trim(),
       gemini: !!process.env.GEMINI_API_KEY?.trim(),

@@ -31,6 +31,13 @@ The score step can release the budget in slots through the day (`BudgetSlots`, #
 with N local times, an equal part opens at each, so after the k-th slot k/N of the day's
 budget may be spent and parts not used carry over. Before the first slot no paid call is
 made. Without slots (and always for POST /score) the whole budget is there from the reset.
+
+Spend tiers (#315): the budget is the hard cap for curated feeds. Less essential scoring
+pauses earlier, at a share of it measured on the day's total spend: articles of custom
+(reader-added, not curated) sources at LLM_CUSTOM_SOURCES_SHARE, then pasted snippets at
+LLM_SNIPPETS_SHARE. A paused tier raises `BudgetPaused` (a `BudgetExhausted`, so callers
+treat it the same way). Every budget logs one warning a day once the total reaches
+LLM_ALERT_SHARE of the day's whole budget.
 """
 
 import logging
@@ -48,6 +55,8 @@ log = logging.getLogger(__name__)
 
 #: What a call scored: text a reader pasted (POST /score) or a fetched article.
 Purpose = Literal["snippet", "story"]
+#: What a budget pays for, from most to least essential (#315).
+Tier = Literal["curated", "custom_sources", "snippets"]
 
 
 class BudgetExhausted(RuntimeError):
@@ -58,6 +67,11 @@ class BudgetExhausted(RuntimeError):
 
 class BudgetUnavailable(BudgetExhausted):
     """The spend ledger could not be read, so the budget is treated as spent (fail closed)."""
+
+
+class BudgetPaused(BudgetExhausted):
+    """The day's spend reached this tier's share of the budget (custom sources, snippets);
+    curated feeds still score up to the whole budget."""
 
 
 class LLMDisabled(BudgetExhausted):
@@ -220,7 +234,12 @@ class DailyBudget:
     Without `model` the share is measured on the day's total spend. With `model` it is
     measured on that model's own spend, and the whole budget still caps the total.
 
-    `purpose` only labels the recorded usage; both purposes draw on the same budget."""
+    `purpose` only labels the recorded usage; both purposes draw on the same budget.
+
+    `tier` names what this budget pays for. Below 1, `pause_share` pauses it once the day's
+    total reaches that share of the (open part of the) budget, before the hard cap (#315).
+    `alert_share` logs one warning a day once the total reaches that share of the day's
+    whole budget; None = no alert."""
 
     def __init__(
         self,
@@ -231,6 +250,9 @@ class DailyBudget:
         model: str | None = None,
         slots: BudgetSlots | None = None,
         purpose: Purpose = "story",
+        tier: Tier = "curated",
+        pause_share: float = 1.0,
+        alert_share: float | None = None,
         now: Callable[[], datetime] = utc_now,
     ) -> None:
         self.ledger = ledger
@@ -239,8 +261,13 @@ class DailyBudget:
         self.share = share
         self.model = model
         self.purpose: Purpose = purpose
+        self.tier: Tier = tier
+        self.pause_share = pause_share
+        self.alert_share = alert_share
         self._now = now
         self._capped: tuple[date, float] | None = None
+        self._paused: tuple[date, float] | None = None
+        self._alerted: date | None = None
         self._disabled_logged = False
 
     def today(self) -> date:
@@ -262,16 +289,16 @@ class DailyBudget:
                 log.warning("LLM scoring is switched off on the admin dashboard")
             raise LLMDisabled("LLM scoring is switched off")
         self._disabled_logged = False
-        base = control.daily_budget_usd if control.daily_budget_usd is not None else self.limit_usd
-        if base is None:
+        whole = control.daily_budget_usd if control.daily_budget_usd is not None else self.limit_usd
+        if whole is None:
             return
         released = self.slots.released(now) if self.slots else 1.0
-        base *= released
+        base = whole * released
         limit = base * self.share
         try:
-            spent = await self.ledger.spent(day)
+            total = spent = await self.ledger.spent(day)
             if self.model is not None:
-                if spent >= base:  # the whole cap, shared by every model
+                if total >= base:  # the whole cap, shared by every model
                     limit = base
                 else:
                     spent = await self.ledger.spent_by(day, self.model)
@@ -282,6 +309,30 @@ class DailyBudget:
                 day,
             )
             raise BudgetUnavailable(f"LLM spend ledger unreachable for {day}") from e
+        alert = self.alert_share is not None and total >= whole * self.alert_share
+        if alert and self._alerted != day:
+            self._alerted = day
+            log.warning(
+                "LLM spend alert: spent %.6f of the %.2f USD daily budget on %s (UTC),"
+                " past the %.0f%% alert threshold",
+                total,
+                whole,
+                day,
+                (self.alert_share or 0) * 100,
+            )
+        if self.pause_share < 1 and total >= base * self.pause_share:
+            if self._paused != (day, released):
+                self._paused = (day, released)
+                log.warning(
+                    "LLM scoring of %s paused: spent %.6f of %.2f USD (%.0f%% of the budget)"
+                    " on %s (UTC); curated feeds go on to the whole budget",
+                    self.tier.replace("_", " "),
+                    total,
+                    base,
+                    self.pause_share * 100,
+                    day,
+                )
+            raise BudgetPaused(f"LLM scoring of {self.tier} paused for {day}")
         if spent < limit:
             return
         if self._capped != (day, released):
@@ -320,8 +371,32 @@ def daily_budget(
     purpose: Purpose = "story",
 ) -> DailyBudget:
     """The budget from LLM_DAILY_BUDGET_USD (None = no cap unless the dashboard sets one).
-    Always built, so the dashboard's on/off switch and budget apply."""
-    return DailyBudget(ledger, settings.llm_daily_budget_usd, slots=slots, purpose=purpose)
+    Always built, so the dashboard's on/off switch and budget apply. Snippets pause at
+    LLM_SNIPPETS_SHARE of it (#315)."""
+    snippet = purpose == "snippet"
+    return DailyBudget(
+        ledger,
+        settings.llm_daily_budget_usd,
+        slots=slots,
+        purpose=purpose,
+        tier="snippets" if snippet else "curated",
+        pause_share=settings.llm_snippets_share if snippet else 1.0,
+        alert_share=settings.llm_alert_share,
+    )
+
+
+def custom_sources_budget(
+    settings: Settings, ledger: SpendLedger, slots: BudgetSlots | None = None
+) -> DailyBudget:
+    """The score step's gate for articles of custom (not curated) sources: paused once the
+    day's total reaches LLM_CUSTOM_SOURCES_SHARE of the budget (#315)."""
+    return DailyBudget(
+        ledger,
+        settings.llm_daily_budget_usd,
+        slots=slots,
+        tier="custom_sources",
+        pause_share=settings.llm_custom_sources_share,
+    )
 
 
 def secondary_budget(
@@ -335,6 +410,7 @@ def secondary_budget(
         share=settings.gemini_budget_share,
         model=settings.gemini_model,
         slots=slots,
+        alert_share=settings.llm_alert_share,
     )
 
 
@@ -349,4 +425,5 @@ def primary_budget(
         share=1.0 - settings.gemini_budget_share,
         model=settings.llm_model,
         slots=slots,
+        alert_share=settings.llm_alert_share,
     )

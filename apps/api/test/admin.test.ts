@@ -157,6 +157,33 @@ describe('admin routes', () => {
     expect(JSON.stringify(body)).not.toMatch(/sk-|api_key/i);
   });
 
+  it('show the spend alert and the paused tiers for today’s spend (#315)', async () => {
+    const tiersAt = async (todaySpentUsd: number, overrides: Partial<AdminDeps> = {}) => {
+      const app = appWith(fakeStore({ todaySpentUsd }), overrides);
+      const res = await app.request('/admin/stats', { headers: auth });
+      return AdminStatsSchema.parse(await res.json()).llm.tiers;
+    };
+    expect(await tiersAt(0.4)).toEqual({
+      alertShare: 0.8,
+      customSourcesShare: 0.9,
+      snippetsShare: 0.95,
+      alert: false,
+      paused: [],
+    });
+    expect(await tiersAt(0.8)).toMatchObject({ alert: true, paused: [] });
+    expect((await tiersAt(0.9)).paused).toEqual(['custom_sources']);
+    expect((await tiersAt(0.95)).paused).toEqual(['custom_sources', 'snippets']);
+    expect((await tiersAt(1)).paused).toEqual(['custom_sources', 'snippets', 'curated']);
+    const shares = { alert: 0.5, customSources: 0.6, snippets: 0.7 };
+    expect(await tiersAt(0.6, { spendShares: shares })).toMatchObject({
+      alertShare: 0.5,
+      alert: true,
+      paused: ['custom_sources'],
+    });
+    // No budget, no tiers.
+    expect(await tiersAt(50, { envBudgetUsd: null })).toMatchObject({ alert: false, paused: [] });
+  });
+
   it('bucket year and all-time stats by month', async () => {
     const month = { start: '2026-12-01', costUsd: 1, inputTokens: 10, outputTokens: 2 };
     const fetches = { fetchesOk: 0, fetchesFailed: 0, fetchesSkipped: 0 };

@@ -24,6 +24,7 @@ from worker.budget import (
     MemorySpendLedger,
     PostgresSpendLedger,
     SpendLedger,
+    custom_sources_budget,
     daily_budget,
     primary_budget,
     score_slots,
@@ -220,6 +221,7 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
         now=datetime.now(UTC),
         limit=SCORE_BATCH,
         max_attempts=get_settings().score_max_attempts,
+        custom_budget=ctx.get("custom_budget"),
     )
     return asdict(result)
 
@@ -418,7 +420,10 @@ async def startup(ctx: dict[str, Any]) -> None:
     else:
         log.warning("sentence-transformers missing (uv group `embed`); articles stay unembedded")
     # LLM answers are cached in arq's Redis, so a restart does not pay for them again.
-    ctx["scorers"] = build_scorers(settings, PostgresSpendLedger(pool), ctx["redis"])
+    ledger = PostgresSpendLedger(pool)
+    ctx["scorers"] = build_scorers(settings, ledger, ctx["redis"])
+    # Custom sources pause before curated feeds once the day's spend nears the cap (#315).
+    ctx["custom_budget"] = custom_sources_budget(settings, ledger, score_slots(settings))
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
