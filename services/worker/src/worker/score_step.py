@@ -216,8 +216,11 @@ async def score_pending(
     Articles of custom sources are scored once, like any other, and the scores are shared
     by every reader following the source. With `custom_cap`, each custom source gets at
     most that many articles scored per UTC day (#314); the others stay unscored and are
-    picked on a later day while still within `SCORE_WINDOW`. The LLM cost of a custom
-    source's articles is recorded per day and source (`worker.budget.scoring_source`)."""
+    picked on a later day while still within `SCORE_WINDOW`. Places are taken for the
+    whole picked batch before scoring, so an article stopped by the rate limit or the
+    budget keeps its place for that day and is retried without taking another. The LLM
+    cost of a custom source's articles is recorded per day and source
+    (`worker.budget.scoring_source`)."""
     versions = blend_versions(prior, registry)
     curated_only = False
     if custom_budget is not None:
@@ -243,8 +246,17 @@ async def score_pending(
 
     async def run(article: PendingArticle, axis: AxisId) -> tuple[list[ScoreResult], bool] | None:
         """Rows to store and whether every scorer answered; None = nothing to store."""
-        # Each run is its own task (gather), so this only tags this article's LLM calls.
-        scoring_source.set(None if article.curated else article.source_id)
+        # Tags this article's LLM calls with its custom source. Reset afterwards so the
+        # tag never leaks, even when `run` is awaited outside its own task.
+        token = scoring_source.set(None if article.curated else article.source_id)
+        try:
+            return await score_axis(article, axis)
+        finally:
+            scoring_source.reset(token)
+
+    async def score_axis(
+        article: PendingArticle, axis: AxisId
+    ) -> tuple[list[ScoreResult], bool] | None:
         text = score_text(article)
         calibrated = is_calibrated(article.country, article.language)
         results = [prior.prior(article.source, axis=axis, article_kind="news", now=now)]

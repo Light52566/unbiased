@@ -783,7 +783,9 @@ class PostgresScoreStore:
         async with self.pool.connection() as conn:
             # `waiting`: an article of a custom source without a scoring place yet. Those
             # are ranked per source, newest first, and kept only up to the places the
-            # source has left today (#314).
+            # source has left today (#314). An article that took its place on an earlier
+            # day but is still unscored (failures, retries) is not `waiting`: on purpose,
+            # its retries do not count against today's cap or any later day's.
             cur = await conn.execute(
                 "WITH c AS (SELECT a.id, a.title, a.summary, a.text, a.language, a.country,"
                 " s.country AS s_country, s.language AS s_language, s.kind, s.prior_ratings,"
