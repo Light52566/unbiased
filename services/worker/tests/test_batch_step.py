@@ -1,7 +1,7 @@
 """Batch API for custom sources (#888), with a fake provider and Turkish articles."""
 
 from collections.abc import AsyncIterator, Sequence
-from datetime import date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -21,7 +21,7 @@ from worker.budget import DailyBudget, LLMControl, MemorySpendLedger
 from worker.llm_scorer import LLMRubricScorer, MemoryCache
 from worker.prior import SourcePriorScorer
 from worker.score_step import blend_versions, score_pending, score_text
-from worker.scoring import AXIS_IDS, ScorerRegistry
+from worker.scoring import AXIS_IDS, AxisId, ScorerRegistry
 from worker.store import PostgresBatchStore
 
 EVERY = timedelta(hours=6)
@@ -38,6 +38,8 @@ class FakeBatches:
         self.ended: set[str] = set()
         #: (batch, request index) the provider lets expire instead of answering.
         self.expire: set[tuple[str, int]] = set()
+        #: Request indexes the provider answers with an error in every batch (#908).
+        self.error: set[int] = set()
         #: The provider's clock; `run` sets it.
         self.now = NOW
 
@@ -69,6 +71,11 @@ class FakeBatches:
                 if (batch_id, n) in self.expire:
                     yield SimpleNamespace(
                         custom_id=r["custom_id"], result=SimpleNamespace(type="expired")
+                    )
+                    continue
+                if n in self.error:
+                    yield SimpleNamespace(
+                        custom_id=r["custom_id"], result=SimpleNamespace(type="errored")
                     )
                     continue
                 message = SimpleNamespace(
@@ -131,11 +138,20 @@ class MemoryBatchStore(MemoryScoreStore):
         return list(self.items[batch_id])
 
     async def finish(
-        self, batch_id: str, answers: Sequence[BatchAnswer], spend: BatchSpend, *, day: date
+        self,
+        batch_id: str,
+        answers: Sequence[BatchAnswer],
+        spend: BatchSpend,
+        errored: Sequence[tuple[str, AxisId, str]] = (),
+        *,
+        now: datetime,
+        delay: timedelta,
     ) -> bool:
         if self.batches[batch_id]["status"] != "in_progress":
             return False
         self.batches[batch_id]["status"] = "ended"
+        day = now.astimezone(UTC).date()
+        await self.record_score_failures(errored, now=now, delay=delay)
         texts = {a.custom_id: a.text for a in answers}
         for i in self.items[batch_id]:
             answered = i.custom_id in texts
@@ -271,6 +287,41 @@ async def test_expired_requests_are_pending_again() -> None:
     assert batches.created[1][0]["params"] == batches.created[0][0]["params"]
     spent = ledger.days[(NOW + EVERY).date()]
     assert spent == pytest.approx(BATCH_USD * (len(AXIS_IDS) - 1))
+
+
+async def test_expired_requests_do_not_use_an_attempt() -> None:
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    client = batch_client()
+    batches: FakeBatches = client.messages.batches  # type: ignore[attr-defined]
+    now = NOW
+    for n in range(1, 4):  # more expiries than max_attempts
+        await run(store, client, ledger, now, max_attempts=1)
+        batches.expire.add((f"msgbatch_{n}", 0))
+        batches.ended.add(f"msgbatch_{n}")
+        now += EVERY
+    done = await run(store, client, ledger, now, max_attempts=1)
+    assert (done.failed, done.submitted) == (1, 1)  # still sent again
+    assert store.attempts == {}
+
+
+async def test_an_always_failing_request_is_sent_at_most_max_attempts_times() -> None:
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    client = batch_client()
+    batches: FakeBatches = client.messages.batches  # type: ignore[attr-defined]
+    batches.error.add(0)  # the first request of every batch errors (e.g. too large)
+    max_attempts, now = 3, NOW
+    for _ in range(max_attempts + 3):
+        await run(store, client, ledger, now, max_attempts=max_attempts)
+        batches.ended.update(f"msgbatch_{n}" for n in range(1, len(batches.created) + 1))
+        now += EVERY  # past the retry delay
+    failing = batches.created[0][0]["params"]
+    sent = [r for b in batches.created for r in b if r["params"] == failing]
+    assert len(sent) == max_attempts
+    _, registry = worker(client, store, ledger)
+    version = blend_versions(SourcePriorScorer(), registry)[AXIS_IDS[0]]
+    assert store.attempts[("own-1", AXIS_IDS[0], version)][0] == max_attempts
 
 
 async def test_no_batch_while_custom_sources_are_paused() -> None:
@@ -415,6 +466,29 @@ async def test_postgres_batch_survives_a_restart(pg_pool: AsyncConnectionPool[An
     # Two axes from stored answers; the axis whose request expired waits for its batch.
     assert (result.scored, result.over_budget) == (len(AXIS_IDS) - 1, 1)
     assert client.messages.calls == []
+
+
+async def test_postgres_errored_request_uses_an_attempt(
+    pg_pool: AsyncConnectionPool[Any],
+) -> None:
+    ledger = MemorySpendLedger()
+    article = await add_tr_article(pg_pool, NOW - timedelta(minutes=5))
+    client = batch_client()
+    batches: FakeBatches = client.messages.batches  # type: ignore[attr-defined]
+    batches.error.add(0)
+    store = PostgresBatchStore(pg_pool)
+    await run(store, client, ledger, NOW, max_attempts=1)
+    batches.ended.add("msgbatch_1")
+    done = await run(store, client, ledger, NOW + EVERY, max_attempts=1)
+    # The errored pair used its only attempt: collected but not sent again.
+    assert (done.failed, done.submitted) == (1, 0)
+    _, registry = worker(client, store, ledger)
+    version = blend_versions(SourcePriorScorer(), registry)[AXIS_IDS[0]]
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT article_id::text, axis_id, scorer_version, attempts FROM article_score_attempts"
+        )
+        assert [tuple(r) for r in await cur.fetchall()] == [(article, AXIS_IDS[0], version, 1)]
 
 
 async def test_postgres_crash_after_create_is_adopted(
