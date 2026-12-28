@@ -35,6 +35,10 @@ export const defaultCacheControl: MiddlewareHandler = async (c, next) => {
  * For the public reads: an ETag (and a 304 for a matching If-None-Match) on every 200, and
  * Cache-Control that is public for signed-out readers and private for signed-in ones.
  * Needs `user` from sessionMiddleware, so register it after that.
+ *
+ * A request with a cookie or Authorization header is treated as personal even when `user` is
+ * null: sessionMiddleware sets null when the lookup fails, and a signed-in reader's answer
+ * must never land in a shared cache.
  */
 export function publicCache(): MiddlewareHandler {
   const withEtag = etag();
@@ -42,10 +46,9 @@ export function publicCache(): MiddlewareHandler {
     // Outside the ETag middleware: its 304 keeps only the ETag header.
     await withEtag(c, next);
     if (!CACHEABLE.has(c.res.status)) return;
-    c.res.headers.set(
-      'Cache-Control',
-      c.get('user') ? PERSONAL_CACHE_CONTROL : PUBLIC_CACHE_CONTROL,
-    );
+    const headers = c.req.raw.headers;
+    const personal = c.get('user') || headers.has('cookie') || headers.has('authorization');
+    c.res.headers.set('Cache-Control', personal ? PERSONAL_CACHE_CONTROL : PUBLIC_CACHE_CONTROL);
     // Shared caches that honour Vary must not hand an anonymous copy to a signed-in reader.
     c.res.headers.append('Vary', 'Cookie, Authorization');
   };
