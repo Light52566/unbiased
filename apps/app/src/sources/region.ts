@@ -66,3 +66,28 @@ export function defaultSourceIds(
 }
 
 export { countryName } from '@/i18n/names';
+
+/**
+ * True when curated outlets cover the region but the reader's plan includes none of them
+ * (GET /sources marks them all `locked`), as on Free for a country with no free outlet.
+ * A region nothing curated covers is false: its feed draws on every outlet.
+ */
+export function noFreeOutlet(fromApi: Source[], region: Region): boolean {
+  const countries = regionCountries(region);
+  const local = fromApi.filter((s) => s.isCurated && countries.includes(s.country));
+  return local.length > 0 && local.every((s) => s.locked);
+}
+
+/**
+ * Where to send a reader whose region has no free outlet: the EU for a member state, else
+ * the region the device suggests, else the United States; the first that differs from
+ * `region` and has an outlet in the plan. Null when none does.
+ */
+export function fallbackRegion(
+  fromApi: Source[],
+  region: Region,
+  suggested: Region,
+): Region | null {
+  const candidates: Region[] = [...(EU_COUNTRIES.includes(region) ? ['EU'] : []), suggested, 'US'];
+  return candidates.find((c) => c !== region && !noFreeOutlet(fromApi, c)) ?? null;
+}

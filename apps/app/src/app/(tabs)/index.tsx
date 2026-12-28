@@ -1,5 +1,6 @@
 import type { FeedItem, FeedOrder, Filter } from '@unbiased/shared';
 import { StoryCard, type StoryCardBias } from '@unbiased/ui';
+import { getLocales } from 'expo-localization';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +24,7 @@ import { useTopBar } from '@/components/TopBar';
 import { refreshSettings } from '@/settings/sync';
 import { toSavedArticle } from '@/lists/model';
 import { feedFilterFor, pickerSources, setRegion } from '@/sources/prefs';
+import { detectRegion, fallbackRegion, noFreeOutlet } from '@/sources/region';
 import { useDefaultSources } from '@/sources/useSources';
 import { updateSourcePrefs } from '@/sources/useSourcePrefs';
 import { layout } from '@/theme/layout';
@@ -162,6 +164,21 @@ export default function FeedScreen() {
 
   const articles = feed.data.pages.flatMap((page) => page.items);
 
+  // On a plan without every outlet, a region whose outlets are all locked has an empty
+  // feed: say why, and offer a region the plan covers.
+  const lockedOut = !urlFilter.sourceIds && !!sources.data && noFreeOutlet(sources.data, region);
+  const fallback =
+    lockedOut && sources.data
+      ? fallbackRegion(sources.data, region, detectRegion(getLocales()))
+      : null;
+  const emptyState = lockedOut
+    ? message(
+        t('feed.noFreeOutlet', { region: regionName(region) }),
+        fallback ? () => updateSourcePrefs((p) => setRegion(p, fallback)) : undefined,
+        fallback ? t('feed.switchRegion', { region: regionName(fallback) }) : undefined,
+      )
+    : message(t('feed.empty'));
+
   const footer = feed.isFetchingNextPage ? (
     <ActivityIndicator
       accessibilityLabel={t('feed.loading')}
@@ -259,7 +276,7 @@ export default function FeedScreen() {
           {firstRunCard}
         </View>
       }
-      ListEmptyComponent={message(t('feed.empty'))}
+      ListEmptyComponent={emptyState}
       ListFooterComponent={footer}
     />
   );

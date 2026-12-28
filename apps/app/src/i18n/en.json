@@ -26,6 +26,8 @@
     "noSources": "You've switched off every source, so there's nothing to show.",
     "chooseSources": "Choose sources",
     "defaultsFailed": "Couldn't load the default sources for {{region}}, so you're seeing stories from every source.",
+    "noFreeOutlet": "The free outlets don't cover {{region}} yet, so there are no stories to show. Gold and Diamond include every outlet.",
+    "switchRegion": "Show {{region}} instead",
     "scoredBy": {
       "llm": "Scored by LLM",
       "classifier": "Scored by BERT (LLM score pending)"
