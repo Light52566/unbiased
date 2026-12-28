@@ -12,19 +12,19 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@better-auth/expo": "1.7.30",
-    "@hono/node-server": "^2.1.13",
-    "@hono/zod-openapi": "^1.6.4",
+    "@better-auth/expo": "1.7.32",
+    "@hono/node-server": "^2.2.0",
+    "@hono/zod-openapi": "^1.7.0",
     "@sentry/node": "^11.28.0",
     "@unbiased/db": "workspace:*",
     "@unbiased/shared": "workspace:*",
-    "better-auth": "1.7.30",
+    "better-auth": "1.7.32",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.3",
+    "hono": "^5.0.5",
     "ioredis": "^6.2.0",
     "nodemailer": "^10.6.7",
     "postgres": "^4.3.0",
-    "tldts": "^7.6.9",
+    "tldts": "^7.6.10",
     "zod": "^4.6.7"
   },
   "devDependencies": {
