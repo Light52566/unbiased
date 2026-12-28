@@ -231,6 +231,7 @@ describe('Admin dashboard', () => {
     expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
     expect(screen.getByText('$3.5000')).toBeTruthy();
     expect(screen.getByText(/Claude key: set · Gemini key: missing/)).toBeTruthy();
+    expect(screen.getByText(en.totals.activeUsersNote)).toBeTruthy();
   });
 
   it('lists feedback newest first with date, version, platform and language', async () => {

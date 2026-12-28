@@ -288,24 +288,29 @@ function Totals({ stats }: { stats: AdminStats }) {
   ];
   const { colors, spacing, fontSize, radius } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-      {tiles.map(([label, value]) => (
-        <View
-          key={label}
-          accessible
-          accessibilityLabel={`${label}: ${value}`}
-          style={{
-            flexGrow: 1,
-            flexBasis: 150,
-            padding: spacing.md,
-            borderRadius: radius.md,
-            backgroundColor: colors.surface,
-          }}
-        >
-          <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>{label}</Text>
-          <Text style={{ color: colors.text, fontSize: fontSize.lg }}>{value}</Text>
-        </View>
-      ))}
+    <View style={{ gap: spacing.xs }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+        {tiles.map(([label, value]) => (
+          <View
+            key={label}
+            accessible
+            accessibilityLabel={`${label}: ${value}`}
+            style={{
+              flexGrow: 1,
+              flexBasis: 150,
+              padding: spacing.md,
+              borderRadius: radius.md,
+              backgroundColor: colors.surface,
+            }}
+          >
+            <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>{label}</Text>
+            <Text style={{ color: colors.text, fontSize: fontSize.lg }}>{value}</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={{ color: colors.textMuted, fontSize: fontSize.sm }}>
+        {t('admin.totals.activeUsersNote')}
+      </Text>
     </View>
   );
 }
