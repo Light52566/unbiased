@@ -10,8 +10,22 @@ A batch and its requests are written to `llm_batches` / `llm_batch_items` before
 is called, and the provider's id is stored once it accepted the batch, so a batch survives a
 worker restart and is collected by a later run. A live request (not `failed`) is unique per
 article, axis and scorer version, so no pair is submitted twice. A batch the provider refused
-is deleted at once; one left `submitting` by a worker that stopped mid-submit is deleted after
-`STALE_SUBMIT`, which puts its pairs back to pending.
+(a 4xx answer) is deleted at once, which puts its pairs back to pending.
+
+A batch can also stay `submitting` although the provider accepted it: the worker died, or
+saving the provider id failed, right after `create`, or `create` timed out after the provider
+took it. Such a batch is reconciled after `STALE_SUBMIT`, never just deleted. Every request's
+`custom_id` starts with a random token of its batch, and the provider's batch list (newest
+first, back to when the batch was written) is searched for a batch whose results carry that
+token. A match is adopted (its provider id saved) and collected as usual. The pairs are
+released to pending only when every batch in that window has ended without a match. A running
+batch's results cannot be read yet, so while one is in the window the stale batch stays held
+(logged) and is checked again next run. The provider ends every batch within a day.
+
+Remaining risk: the search relies on the list being newest first and on the worker's API key
+seeing the batch (same workspace). A batch the key cannot see while another batch in the
+window keeps running is held; one it cannot see once all have ended would be released and
+sent again. Both need the key to change workspace between submit and reconcile.
 
 Collecting stores each answer under the scorer's cache key (`state = answered`), marks the
 requests without an answer (errored, canceled, expired) `failed`, so they are pending again,
@@ -25,7 +39,9 @@ daily cap). Its cost is known once it ends, so, like calls in flight, it can ove
 cap by at most one batch. Articles take their custom source's daily place (#314) when sent.
 """
 
+import asyncio
 import logging
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -49,6 +65,12 @@ log = logging.getLogger(__name__)
 BATCH_ARTICLES = 500
 #: A batch still `submitting` this long after it was written was never accepted.
 STALE_SUBMIT = timedelta(hours=1)
+#: How far before a stale batch was written the provider's list is searched (clock skew).
+CLOCK_SKEW = timedelta(minutes=10)
+#: Tries to save the provider id of an accepted batch before leaving it to reconcile.
+SAVE_TRIES = 3
+#: Seconds before the n-th retry of saving the provider id is n times this.
+SAVE_DELAY = 1.0
 
 
 @dataclass(frozen=True)
@@ -85,8 +107,8 @@ class BatchStore(ScoreStore, Protocol):
         """When the newest batch was written, None before the first."""
         ...
 
-    async def release_stale(self, *, before: datetime) -> int:
-        """Delete batches still `submitting` written before `before`; return how many."""
+    async def stale_batches(self, *, before: datetime) -> list[tuple[str, datetime]]:
+        """(batch id, written at) of batches still `submitting` written before `before`."""
         ...
 
     async def open_batches(self) -> list[tuple[str, str]]:
@@ -105,7 +127,7 @@ class BatchStore(ScoreStore, Protocol):
         ...
 
     async def release(self, batch_id: str) -> None:
-        """Delete a batch the provider never accepted, so its pairs are pending again."""
+        """Delete a batch still `submitting`, so its pairs are pending again."""
         ...
 
     async def batch_items(self, batch_id: str) -> list[BatchItem]: ...
@@ -147,8 +169,12 @@ class BatchRunResult:
     failed: int = 0
     #: Requests sent in this run's new batch.
     submitted: int = 0
-    #: Stale `submitting` batches deleted.
+    #: Stale `submitting` batches deleted (the provider has none of them).
     released: int = 0
+    #: Stale `submitting` batches found at the provider and adopted.
+    adopted: int = 0
+    #: Stale `submitting` batches not matched yet: their pairs stay held.
+    held: int = 0
 
 
 async def run_batches(
@@ -167,9 +193,13 @@ async def run_batches(
 ) -> BatchRunResult:
     """Collect ended batches, then send a new one if the last was sent `every` ago."""
     client: Any = scorer.client
-    released = await store.release_stale(before=now - STALE_SUBMIT)
-    if released:
-        log.warning("deleted %d batch(es) never accepted by the provider", released)
+    stale = {"released": 0, "adopted": 0, "held": 0}
+    for batch_id, written_at in await store.stale_batches(before=now - STALE_SUBMIT):
+        try:
+            stale[await reconcile(store, client, batch_id, written_at)] += 1
+        except Exception:
+            stale["held"] += 1
+            log.exception("checking stale batch %s failed; its requests stay held", batch_id)
     collected = answered = failed = 0
     for batch_id, provider_id in await store.open_batches():
         try:
@@ -200,7 +230,7 @@ async def run_batches(
                 )
         except Exception:
             log.exception("collecting batch %s failed; trying again next run", provider_id)
-    result = BatchRunResult(collected, answered, failed, released=released)
+    result = BatchRunResult(collected, answered, failed, **stale)
     last = await store.last_submitted_at()
     if last is not None and now - last < every:
         return result
@@ -208,7 +238,43 @@ async def run_batches(
         store, scorer, prior, registry, now=now, budget=budget, custom_cap=custom_cap,
         max_attempts=max_attempts, limit=limit,
     )  # fmt: skip
-    return BatchRunResult(collected, answered, failed, sent, released)
+    return BatchRunResult(collected, answered, failed, sent, **stale)
+
+
+async def reconcile(store: BatchStore, client: Any, batch_id: str, written_at: datetime) -> str:
+    """Match a stale `submitting` batch against the provider's batch list by the token in
+    its custom ids. Return "adopted", "released" (the provider has no such batch) or "held"
+    (a batch that may be it is still running)."""
+    ours = {i.custom_id for i in await store.batch_items(batch_id)}
+    running = []
+    async for batch in client.messages.batches.list(limit=100):
+        if batch.created_at < written_at - CLOCK_SKEW:
+            break  # newest first: the rest were created before ours was written
+        if batch.processing_status != "ended":
+            running.append(batch.id)
+            continue
+        async for entry in await client.messages.batches.results(batch.id):
+            if entry.custom_id in ours:
+                await store.submitted(batch_id, batch.id)
+                log.warning("stale batch %s found at the provider as %s", batch_id, batch.id)
+                return "adopted"
+            break  # one entry is enough: all custom ids of a batch share its token
+    if running:
+        log.warning(
+            "stale batch %s may be one of the running batches %s; its requests stay held",
+            batch_id,
+            ", ".join(running),
+        )
+        return "held"
+    await store.release(batch_id)
+    log.warning("deleted stale batch %s: the provider never accepted it", batch_id)
+    return "released"
+
+
+def refused(error: Exception) -> bool:
+    """True when the provider surely did not take the batch (a 4xx answer)."""
+    status = getattr(error, "status_code", None)
+    return isinstance(status, int) and 400 <= status < 500
 
 
 def batch_spend(
@@ -259,14 +325,16 @@ async def submit_batch(
         custom_cap=custom_cap,
         to_batch=scorer.version,
     )
-    wanted, params = [], {}
+    token = uuid.uuid4().hex
+    wanted: list[BatchItem] = []
+    params: dict[str, dict[str, Any]] = {}
     for article in articles:
         text = score_text(article)
         for axis in article.axes:
             if axis not in scorer.axes or not text:
                 continue
             kw: dict[str, Any] = {"language": article.language, "country": article.country}
-            custom_id = f"r{len(wanted)}"
+            custom_id = f"{token}_{len(wanted)}"
             key = scorer.cache_key(text, axis=axis, **kw)
             wanted.append(BatchItem(
                 custom_id, article.id, axis, scorer.version, key, article.source_id
@@ -284,10 +352,30 @@ async def submit_batch(
     requests = [{"custom_id": i.custom_id, "params": params[i.custom_id]} for i in items]
     try:
         batch = await scorer.client.messages.batches.create(requests=requests)
-    except Exception:
-        await store.release(batch_id)
-        log.exception("sending a batch of %d requests failed; they stay pending", len(items))
+    except Exception as e:
+        if refused(e):
+            await store.release(batch_id)
+            log.exception("a batch of %d requests was refused; they stay pending", len(items))
+        else:
+            log.exception(
+                "sending batch %s failed and the provider may have it; checked after %s",
+                batch_id,
+                STALE_SUBMIT,
+            )
         return 0
-    await store.submitted(batch_id, batch.id)
+    for attempt in range(1, SAVE_TRIES + 1):
+        try:
+            await store.submitted(batch_id, batch.id)
+            break
+        except Exception:
+            if attempt == SAVE_TRIES:
+                log.exception(
+                    "saving provider id %s of batch %s failed; it is matched after %s",
+                    batch.id,
+                    batch_id,
+                    STALE_SUBMIT,
+                )
+                return len(items)
+            await asyncio.sleep(SAVE_DELAY * attempt)
     log.info("sent batch %s: %d requests for custom sources", batch.id, len(items))
     return len(items)

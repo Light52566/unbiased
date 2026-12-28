@@ -34,25 +34,39 @@ class FakeBatches:
 
     def __init__(self) -> None:
         self.created: list[list[dict[str, Any]]] = []
+        self.created_at: list[datetime] = []
         self.ended: set[str] = set()
-        #: custom ids (per batch) the provider lets expire instead of answering.
-        self.expire: set[tuple[str, str]] = set()
+        #: (batch, request index) the provider lets expire instead of answering.
+        self.expire: set[tuple[str, int]] = set()
+        #: The provider's clock; `run` sets it.
+        self.now = NOW
 
     async def create(self, *, requests: list[dict[str, Any]]) -> SimpleNamespace:
         self.created.append(requests)
+        self.created_at.append(self.now)
         return SimpleNamespace(id=f"msgbatch_{len(self.created)}")
 
+    def status(self, batch_id: str) -> str:
+        return "ended" if batch_id in self.ended else "in_progress"
+
     async def retrieve(self, batch_id: str) -> SimpleNamespace:
-        return SimpleNamespace(
-            processing_status="ended" if batch_id in self.ended else "in_progress"
-        )
+        return SimpleNamespace(processing_status=self.status(batch_id))
+
+    async def list(self, *, limit: int) -> AsyncIterator[SimpleNamespace]:
+        for n in range(len(self.created), 0, -1):  # newest first
+            batch_id = f"msgbatch_{n}"
+            yield SimpleNamespace(
+                id=batch_id,
+                created_at=self.created_at[n - 1],
+                processing_status=self.status(batch_id),
+            )
 
     async def results(self, batch_id: str) -> AsyncIterator[SimpleNamespace]:
         requests = self.created[int(batch_id.rsplit("_", 1)[1]) - 1]
 
         async def entries() -> AsyncIterator[SimpleNamespace]:
-            for r in requests:
-                if (batch_id, r["custom_id"]) in self.expire:
+            for n, r in enumerate(requests):
+                if (batch_id, n) in self.expire:
                     yield SimpleNamespace(
                         custom_id=r["custom_id"], result=SimpleNamespace(type="expired")
                     )
@@ -76,17 +90,17 @@ class MemoryBatchStore(MemoryScoreStore):
         self.batches: dict[str, dict[str, Any]] = {}
         self.items: dict[str, list[BatchItem]] = {}
         self.answers: dict[str, str] = {}
+        self.claims = 0
 
     async def last_submitted_at(self) -> datetime | None:
         return max((b["at"] for b in self.batches.values()), default=None)
 
-    async def release_stale(self, *, before: datetime) -> int:
-        stale = [
-            k for k, b in self.batches.items() if b["status"] == "submitting" and b["at"] < before
+    async def stale_batches(self, *, before: datetime) -> list[tuple[str, datetime]]:
+        return [
+            (k, b["at"])
+            for k, b in self.batches.items()
+            if b["status"] == "submitting" and b["at"] < before
         ]
-        for k in stale:
-            await self.release(k)
-        return len(stale)
 
     async def open_batches(self) -> list[tuple[str, str]]:
         return [(k, b["provider"]) for k, b in self.batches.items() if b["status"] == "in_progress"]
@@ -94,11 +108,11 @@ class MemoryBatchStore(MemoryScoreStore):
     async def claim(
         self, model: str, items: Sequence[BatchItem], *, now: datetime
     ) -> tuple[str, list[BatchItem]]:
-        batch_id = f"b{len(self.batches)}"
-        key = lambda i: (i.article_id, i.axis, i.scorer_version)  # noqa: E731
-        taken = [i for i in items if self.batch_state.get(key(i), "failed") == "failed"]
+        self.claims += 1
+        batch_id = f"b{self.claims}"
+        taken = [i for i in items if self.batch_state.get(pair(i), "failed") == "failed"]
         for i in taken:
-            self.batch_state[key(i)] = "submitted"
+            self.batch_state[pair(i)] = "submitted"
         self.batches[batch_id] = {"status": "submitting", "at": now, "provider": None}
         self.items[batch_id] = taken
         return batch_id, taken
@@ -107,6 +121,8 @@ class MemoryBatchStore(MemoryScoreStore):
         self.batches[batch_id].update(status="in_progress", provider=provider_id)
 
     async def release(self, batch_id: str) -> None:
+        if self.batches[batch_id]["status"] != "submitting":
+            return
         del self.batches[batch_id]
         for i in self.items.pop(batch_id):
             del self.batch_state[(i.article_id, i.axis, i.scorer_version)]
@@ -131,17 +147,23 @@ class MemoryBatchStore(MemoryScoreStore):
         if answers:
             await self.ledger.add(day, spend.usd, spend.usage)
             for source, (tokens_in, tokens_out, usd) in spend.by_source.items():
-                c, i, o, u = self.ledger.source_usage.get((day, source), (0, 0, 0, 0.0))
+                calls, ins, outs, total = self.ledger.source_usage.get(
+                    (day, source), (0, 0, 0, 0.0)
+                )
                 self.ledger.source_usage[(day, source)] = (
-                    c + 1,
-                    i + tokens_in,
-                    o + tokens_out,
-                    u + usd,
+                    calls + 1,
+                    ins + tokens_in,
+                    outs + tokens_out,
+                    total + usd,
                 )
         return True
 
     async def batch_answer(self, cache_key: str) -> str | None:
         return self.answers.get(cache_key)
+
+
+def pair(item: BatchItem) -> tuple[str, str, str]:
+    return (item.article_id, item.axis, item.scorer_version)
 
 
 def worker(
@@ -164,6 +186,7 @@ def batch_client() -> FakeClient:
 async def run(
     store: Any, client: FakeClient, ledger: MemorySpendLedger, now: datetime, **kw: Any
 ) -> Any:
+    client.messages.batches.now = now  # type: ignore[attr-defined]
     scorer, registry = worker(client, store, ledger)
     return await run_batches(
         store, scorer, SourcePriorScorer(), registry, now=now, every=EVERY, discount=0.5, **kw
@@ -202,7 +225,8 @@ async def test_custom_articles_are_batched_once_and_scored_from_the_answers() ->
     assert ledger.days[day] == pytest.approx(BATCH_USD * len(AXIS_IDS))
     assert ledger.usage[(day, "claude-test")] == (1, 3000, 600)
     calls, tokens_in, tokens_out, usd = ledger.source_usage[(day, "own")]
-    assert (calls, tokens_in, tokens_out, usd) == (1, 3000, 600, pytest.approx(0.009))
+    assert (calls, tokens_in, tokens_out) == (1, 3000, 600)
+    assert usd == pytest.approx(0.009)
 
     # The score step scores the custom article from the stored answers, never live.
     scorer, registry = worker(client, store, ledger)
@@ -237,7 +261,7 @@ async def test_expired_requests_are_pending_again() -> None:
     client = batch_client()
     batches: FakeBatches = client.messages.batches  # type: ignore[attr-defined]
     await run(store, client, ledger, NOW)
-    batches.expire.add(("msgbatch_1", "r0"))
+    batches.expire.add(("msgbatch_1", 0))
     batches.ended.add("msgbatch_1")
 
     done = await run(store, client, ledger, NOW + EVERY)
@@ -261,17 +285,88 @@ async def test_no_batch_while_custom_sources_are_paused() -> None:
     assert client.messages.batches.created == []  # type: ignore[attr-defined]
 
 
+class Refused(Exception):
+    status_code = 400
+
+
 async def test_a_refused_batch_leaves_its_articles_pending() -> None:
     ledger = MemorySpendLedger()
     store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
     client = batch_client()
 
     async def refuse(**_: Any) -> Any:
-        raise RuntimeError("503")
+        raise Refused("invalid request")
 
     client.messages.batches.create = refuse  # type: ignore[attr-defined]
     assert (await run(store, client, ledger, NOW)).submitted == 0
     assert store.batches == {} and store.batch_state == {}
+
+
+@pytest.mark.parametrize("crash", ["save", "timeout"])
+async def test_a_crash_right_after_create_never_sends_twice(
+    crash: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The provider takes the batch, then saving its id fails (the worker dies) or the
+    # create call times out. The batch stays `submitting` with its pairs held.
+    monkeypatch.setattr("worker.batch_step.SAVE_DELAY", 0)
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    client = batch_client()
+    batches: FakeBatches = client.messages.batches  # type: ignore[attr-defined]
+    create, submitted = batches.create, store.submitted
+
+    async def create_then_time_out(**kw: Any) -> Any:
+        await create(**kw)
+        raise TimeoutError
+
+    async def crash_on_save(batch_id: str, provider_id: str) -> None:
+        raise ConnectionError("database gone")
+
+    if crash == "save":
+        monkeypatch.setattr(store, "submitted", crash_on_save)
+    else:
+        monkeypatch.setattr(batches, "create", create_then_time_out)
+    await run(store, client, ledger, NOW)
+    monkeypatch.setattr(store, "submitted", submitted)
+    monkeypatch.setattr(batches, "create", create)
+    assert len(batches.created) == 1 and store.batches["b1"]["status"] == "submitting"
+
+    # Stale and due, but the provider's batch is still running: held, nothing sent.
+    held = await run(store, client, ledger, NOW + EVERY)
+    assert (held.held, held.released, held.submitted) == (1, 0, 0)
+    assert len(batches.created) == 1
+
+    # Once it ended, its token matches: adopted and collected, never sent again.
+    batches.ended.add("msgbatch_1")
+    done = await run(store, client, ledger, NOW + EVERY + timedelta(minutes=15))
+    assert (done.adopted, done.collected, done.answered) == (1, 1, len(AXIS_IDS))
+    assert len(batches.created) == 1
+    assert ledger.days[(NOW + EVERY).date()] == pytest.approx(BATCH_USD * len(AXIS_IDS))
+
+
+async def test_a_stale_batch_the_provider_never_took_is_released() -> None:
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    client = batch_client()
+    batches: FakeBatches = client.messages.batches  # type: ignore[attr-defined]
+    create = batches.create
+
+    async def time_out(**_: Any) -> Any:
+        raise TimeoutError
+
+    batches.create = time_out  # type: ignore[method-assign]
+    await run(store, client, ledger, NOW)
+    # An older ended batch of another run does not match its token.
+    batches.create = create  # type: ignore[method-assign]
+    await create(requests=[{"custom_id": "other_0", "params": {}}])
+    batches.created_at[0] = NOW - timedelta(minutes=1)
+    batches.expire.add(("msgbatch_1", 0))
+    batches.ended.add("msgbatch_1")
+
+    assert (await run(store, client, ledger, NOW + timedelta(minutes=30))).released == 0
+    again = await run(store, client, ledger, NOW + EVERY)
+    assert (again.released, again.submitted) == (1, len(AXIS_IDS))
+    assert len(batches.created) == 2
 
 
 async def test_postgres_batch_survives_a_restart(pg_pool: AsyncConnectionPool[Any]) -> None:
@@ -287,7 +382,7 @@ async def test_postgres_batch_survives_a_restart(pg_pool: AsyncConnectionPool[An
     assert again.submitted == 0 and len(batches.created) == 1
 
     batches.ended.add("msgbatch_1")
-    batches.expire.add(("msgbatch_1", "r1"))
+    batches.expire.add(("msgbatch_1", 1))
     store = PostgresBatchStore(pg_pool)
     done = await run(store, client, ledger, NOW + EVERY + timedelta(minutes=15))
     assert (done.collected, done.answered, done.failed, done.submitted) == (
@@ -320,6 +415,34 @@ async def test_postgres_batch_survives_a_restart(pg_pool: AsyncConnectionPool[An
     # Two axes from stored answers; the axis whose request expired waits for its batch.
     assert (result.scored, result.over_budget) == (len(AXIS_IDS) - 1, 1)
     assert client.messages.calls == []
+
+
+async def test_postgres_crash_after_create_is_adopted(
+    pg_pool: AsyncConnectionPool[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("worker.batch_step.SAVE_DELAY", 0)
+    ledger = MemorySpendLedger()
+    await add_tr_article(pg_pool, NOW - timedelta(minutes=5))
+    client = batch_client()
+    batches: FakeBatches = client.messages.batches  # type: ignore[attr-defined]
+    crashed = PostgresBatchStore(pg_pool)
+
+    async def crash_on_save(batch_id: str, provider_id: str) -> None:
+        raise ConnectionError("database gone")
+
+    monkeypatch.setattr(crashed, "submitted", crash_on_save)
+    await run(crashed, client, ledger, NOW)
+
+    store = PostgresBatchStore(pg_pool)  # a new process
+    held = await run(store, client, ledger, NOW + EVERY)
+    assert (held.held, held.submitted, len(batches.created)) == (1, 0, 1)
+    batches.ended.add("msgbatch_1")
+    done = await run(store, client, ledger, NOW + EVERY + timedelta(minutes=15))
+    assert (done.adopted, done.collected, done.answered) == (1, 1, len(AXIS_IDS))
+    assert len(batches.created) == 1
+    async with pg_pool.connection() as conn:
+        cur = await conn.execute("SELECT provider_id, status FROM llm_batches")
+        assert [tuple(r) for r in await cur.fetchall()] == [("msgbatch_1", "ended")]
 
 
 async def test_a_batch_request_is_the_live_request() -> None:

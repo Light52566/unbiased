@@ -936,13 +936,14 @@ class PostgresBatchStore(PostgresScoreStore):
             row = await cur.fetchone()
         return row[0] if row else None
 
-    async def release_stale(self, *, before: datetime) -> int:
+    async def stale_batches(self, *, before: datetime) -> list[tuple[str, datetime]]:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
-                "DELETE FROM llm_batches WHERE status = 'submitting' AND submitted_at < %s",
+                "SELECT id::text, submitted_at FROM llm_batches"
+                " WHERE status = 'submitting' AND submitted_at < %s ORDER BY submitted_at",
                 (before,),
             )
-            return max(cur.rowcount, 0)
+            return [(r[0], r[1]) for r in await cur.fetchall()]
 
     async def open_batches(self) -> list[tuple[str, str]]:
         async with self.pool.connection() as conn:
@@ -986,7 +987,9 @@ class PostgresBatchStore(PostgresScoreStore):
 
     async def release(self, batch_id: str) -> None:
         async with self.pool.connection() as conn:
-            await conn.execute("DELETE FROM llm_batches WHERE id = %s", (batch_id,))
+            await conn.execute(
+                "DELETE FROM llm_batches WHERE id = %s AND status = 'submitting'", (batch_id,)
+            )
 
     async def batch_items(self, batch_id: str) -> list[BatchItem]:
         async with self.pool.connection() as conn:
