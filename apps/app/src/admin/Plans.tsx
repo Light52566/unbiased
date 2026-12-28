@@ -107,14 +107,17 @@ function PlanForm({ token, plan }: { token: string; plan: Plan }) {
         <Field label={label(t('admin.plans.words'))} value={words} onChange={setWords} numeric />
         <Field label={label(t('admin.plans.ownSources'))} value={own} onChange={setOwn} numeric />
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+      {/* Wraps: in Turkish the save button and switch alone are wider than a 320 px card. */}
+      <View
+        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm }}
+      >
         <Switch
           {...switchColors(theme)}
           accessibilityLabel={label(t('admin.plans.allSources'))}
           value={allSources}
           onValueChange={setAllSources}
         />
-        <Text style={{ color: colors.text, fontSize: fontSize.sm, flex: 1 }}>
+        <Text style={{ color: colors.text, fontSize: fontSize.sm, flexGrow: 1, flexBasis: 120 }}>
           {t(allSources ? 'admin.plans.allSources' : 'admin.plans.freeSources')}
         </Text>
         <Button
