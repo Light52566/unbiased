@@ -476,10 +476,14 @@ async def test_postgres_curated_only_leaves_custom_sources_out(
             (curated,),
         )
     versions = blend_versions(SourcePriorScorer(), llm_registry())
-    window = {"fetched_after": NOW - timedelta(days=2), "now": NOW, "max_attempts": 4}
-    every = await store.pending_scores(versions, limit=10, **window)
+    after = NOW - timedelta(days=2)
+    every = await store.pending_scores(
+        versions, fetched_after=after, now=NOW, max_attempts=4, limit=10
+    )
     assert {(a.id, a.curated) for a in every} >= {(own, False), (curated, True)}
-    only = await store.pending_scores(versions, limit=10, curated_only=True, **window)
+    only = await store.pending_scores(
+        versions, fetched_after=after, now=NOW, max_attempts=4, limit=10, curated_only=True
+    )
     assert curated in {a.id for a in only}
     assert all(a.curated for a in only)
 

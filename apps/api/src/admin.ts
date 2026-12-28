@@ -51,6 +51,42 @@ export interface SpendShares {
 /** The worker's defaults (services/worker/src/worker/config.py). */
 export const DEFAULT_SPEND_SHARES: SpendShares = { alert: 0.8, customSources: 0.9, snippets: 0.95 };
 
+/** A share env var: a number in (0, 1], else the default (the worker refuses such values). */
+function shareFromEnv(
+  name: string,
+  raw: string | undefined,
+  fallback: number,
+  warn: (message: string) => void,
+): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  if (Number.isFinite(value) && value > 0 && value <= 1) return value;
+  warn(`${name}=${JSON.stringify(raw)} is not a share in (0, 1]; using ${fallback}`);
+  return fallback;
+}
+
+/** LLM_ALERT_SHARE, LLM_CUSTOM_SOURCES_SHARE and LLM_SNIPPETS_SHARE, checked (#315). */
+export function spendSharesFromEnv(
+  env: Record<string, string | undefined>,
+  warn: (message: string) => void = console.warn,
+): SpendShares {
+  return {
+    alert: shareFromEnv('LLM_ALERT_SHARE', env.LLM_ALERT_SHARE, DEFAULT_SPEND_SHARES.alert, warn),
+    customSources: shareFromEnv(
+      'LLM_CUSTOM_SOURCES_SHARE',
+      env.LLM_CUSTOM_SOURCES_SHARE,
+      DEFAULT_SPEND_SHARES.customSources,
+      warn,
+    ),
+    snippets: shareFromEnv(
+      'LLM_SNIPPETS_SHARE',
+      env.LLM_SNIPPETS_SHARE,
+      DEFAULT_SPEND_SHARES.snippets,
+      warn,
+    ),
+  };
+}
+
 /** The spend tiers in force for today's spend: the alert and what is paused (#315). */
 export function spendTiers(
   shares: SpendShares,

@@ -471,6 +471,20 @@ async def test_tiers_pause_custom_sources_then_snippets_and_curated_last(
         "LLM scoring of custom sources",
         "LLM scoring of snippets",
     ]
+    assert all("curated feeds go on" in m for m in messages)
+
+
+async def test_pause_log_does_not_promise_curated_feeds_once_the_cap_is_spent(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ledger = MemorySpendLedger()
+    custom = custom_sources_budget(TIERED, ledger)
+    await ledger.add(custom.today(), 1.0)  # the whole cap: curated feeds stop as well
+    with caplog.at_level(logging.WARNING, logger="worker.budget"), pytest.raises(BudgetPaused):
+        await custom.check()
+    messages = [r.message for r in caplog.records if "paused:" in r.message]
+    assert len(messages) == 1
+    assert "curated feeds go on" not in messages[0]
 
 
 async def test_tiers_follow_the_dashboard_budget() -> None:
@@ -526,10 +540,13 @@ def test_score_endpoint_answers_503_when_snippets_are_paused() -> None:
 
 
 def test_tier_shares_must_be_shares() -> None:
-    for name in ("llm_alert_share", "llm_custom_sources_share", "llm_snippets_share"):
-        for bad in (0, 1.5):
-            with pytest.raises(ValidationError):
-                Settings(**{name: bad})
+    for bad in (0.0, 1.5):
+        with pytest.raises(ValidationError):
+            Settings(llm_alert_share=bad)
+        with pytest.raises(ValidationError):
+            Settings(llm_custom_sources_share=bad)
+        with pytest.raises(ValidationError):
+            Settings(llm_snippets_share=bad)
 
 
 def test_score_endpoint_answers_503_when_the_budget_is_spent() -> None:

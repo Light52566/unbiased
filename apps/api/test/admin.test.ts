@@ -2,7 +2,14 @@
 import { describe, expect, it, vi } from 'vitest';
 // Load the app first: it extends zod with `.openapi()` before the shared schemas are built.
 import { createApp } from '../src/app.js';
-import { isAdmin, llmState, trackActiveClients, type AdminDeps } from '../src/admin.js';
+import {
+  DEFAULT_SPEND_SHARES,
+  isAdmin,
+  llmState,
+  spendSharesFromEnv,
+  trackActiveClients,
+  type AdminDeps,
+} from '../src/admin.js';
 import { periodStart, type AdminStore, type StatsSnapshot } from '../src/admin-store.js';
 import { AdminSourceListSchema, AdminStatsSchema, CLIENT_ID_HEADER } from '@unbiased/shared';
 
@@ -182,6 +189,25 @@ describe('admin routes', () => {
     });
     // No budget, no tiers.
     expect(await tiersAt(50, { envBudgetUsd: null })).toMatchObject({ alert: false, paused: [] });
+  });
+
+  it('read the share env vars and fall back to the defaults on bad values (#315)', () => {
+    const warn = vi.fn();
+    expect(spendSharesFromEnv({}, warn)).toEqual(DEFAULT_SPEND_SHARES);
+    expect(
+      spendSharesFromEnv(
+        { LLM_ALERT_SHARE: '0.5', LLM_CUSTOM_SOURCES_SHARE: '1', LLM_SNIPPETS_SHARE: ' ' },
+        warn,
+      ),
+    ).toEqual({ alert: 0.5, customSources: 1, snippets: DEFAULT_SPEND_SHARES.snippets });
+    expect(warn).not.toHaveBeenCalled();
+    for (const bad of ['90%', 'abc', '0', '-0.2', '1.5', 'Infinity']) {
+      expect(spendSharesFromEnv({ LLM_CUSTOM_SOURCES_SHARE: bad }, warn).customSources).toBe(
+        DEFAULT_SPEND_SHARES.customSources,
+      );
+    }
+    expect(warn).toHaveBeenCalledTimes(6);
+    expect(warn.mock.calls[0]?.[0]).toContain('LLM_CUSTOM_SOURCES_SHARE="90%"');
   });
 
   it('bucket year and all-time stats by month', async () => {

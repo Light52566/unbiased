@@ -323,14 +323,17 @@ class DailyBudget:
         if self.pause_share < 1 and total >= base * self.pause_share:
             if self._paused != (day, released):
                 self._paused = (day, released)
+                # Once the whole (open) budget is spent, curated feeds stop too.
+                rest = "; curated feeds go on to the whole budget" if total < base else ""
                 log.warning(
                     "LLM scoring of %s paused: spent %.6f of %.2f USD (%.0f%% of the budget)"
-                    " on %s (UTC); curated feeds go on to the whole budget",
+                    " on %s (UTC)%s",
                     self.tier.replace("_", " "),
                     total,
                     base,
                     self.pause_share * 100,
                     day,
+                    rest,
                 )
             raise BudgetPaused(f"LLM scoring of {self.tier} paused for {day}")
         if spent < limit:
