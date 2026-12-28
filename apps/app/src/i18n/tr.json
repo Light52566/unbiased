@@ -267,7 +267,31 @@
   "settings": {
     "title": "Ayarlar",
     "language": "Dil",
-    "sources": "Haber kaynakları"
+    "sources": "Haber kaynakları",
+    "intro": "Yanlılık puanları nasıl çalışır"
+  },
+  "intro": {
+    "title": "Yanlılık puanları nasıl çalışır",
+    "dialogLabel": "Yanlılık puanlarına giriş",
+    "step": "Adım {{current}} / {{total}}",
+    "skip": "Atla",
+    "back": "Geri",
+    "next": "İleri",
+    "done": "Okumaya başla",
+    "pages": {
+      "axes": {
+        "title": "Seçtiğiniz eksenlerde yanlılık",
+        "body": "Her haber tek bir sol-sağ çizgisi yerine ayrı eksenlerde puanlanır. Ekonomik: vergi, harcama ve piyasalarda sol ya da sağ. Sosyal: kişisel özgürlükler ve devlet gücü konusunda özgürlükçü ya da otoriter. Hükümete yakınlık: hükümet yanlısı ya da muhalif. İstediğiniz eksenleri Ayarlar'dan seçin."
+      },
+      "scales": {
+        "title": "Küresel ve göreli puanlar",
+        "body": "Küresel puan, bir haberi her ülke için aynı olan sabit bir ölçekte konumlandırır; böylece her yerdeki kaynakları karşılaştırabilirsiniz. Göreli puan onu başka haberlerle karşılaştırır: aynı olayla ilgili, akışınızdaki ya da aynı kaynaktan gelen haberlerle. Göreli puanlar, bir haberin gördüğünüz diğer haberlerin yanında nereye yaslandığını gösterir."
+      },
+      "beta": {
+        "title": "Puanlar beta aşamasında",
+        "body": "Puanlar yapay zekâ modellerinden gelir ve hâlâ doğrulanmaktadır. Kalibre edilmemiş puanlar o ülke ve dil için henüz etiketli haberlerle sınanmadı; bunları kaba tahmin olarak değerlendirin. Her puan dayandığı alıntıları gösterir, böylece kendiniz karar verebilirsiniz."
+      }
+    }
   },
   "auth": {
     "account": "Hesap",
