@@ -144,6 +144,9 @@ function bucketStarts(from: string | null, today: string, bucket: 'day' | 'month
   const out: string[] = [];
   const cursor = new Date(`${startOf(begin)}T00:00:00Z`);
   const end = startOf(today);
+  // Safety stop only, never reached by the offered periods: the longest daily series is
+  // `month` (30 buckets) and `year` (12-13) and `all` are monthly, so even data back to
+  // 1950 stays under 1000. It keeps a bad `first` date from looping without end.
   while (out.length < 1000) {
     const start = cursor.toISOString().slice(0, 10);
     if (start > end) break;

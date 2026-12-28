@@ -609,7 +609,8 @@
       "articlesFetched": "Çekilen haber",
       "articlesScored": "Puanlanan haber",
       "articlesLlmScored": "LLM ile puanlanan",
-      "activeUsers": "Aktif kullanıcı"
+      "activeUsers": "Aktif kullanıcı",
+      "activeUsersNote": "Aktif kullanıcı sayısı yaklaşıktır: uygulamaların gönderdiği kurulum kimliklerini sayar ve her istemci uydurma bir kimlik gönderebilir."
     },
     "metric": {
       "cost": "Maliyet",

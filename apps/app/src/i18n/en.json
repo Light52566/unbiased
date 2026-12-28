@@ -609,7 +609,8 @@
       "articlesFetched": "Articles fetched",
       "articlesScored": "Articles scored",
       "articlesLlmScored": "Scored by an LLM",
-      "activeUsers": "Active users"
+      "activeUsers": "Active users",
+      "activeUsersNote": "Active users is approximate: it counts the install ids apps send, and any client can send a made-up one."
     },
     "metric": {
       "cost": "Cost",
