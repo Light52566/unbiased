@@ -251,10 +251,15 @@ export function registerScoreRoute(app: OpenAPIHono, deps: ScoreRouteDeps) {
         return c.json(scoreError('plan_limit_reached', 'Not enough words left this month'), 403);
       }
     }
-    const outcome = await callWorker(body, deps.workerUrl, fetchImpl, timeoutMs);
-    if (!outcome.ok && giveBack) {
-      // The reader should still learn why scoring failed if this write fails too.
-      await giveBack().catch((err: unknown) => console.warn('could not give words back', err));
+    let outcome: Outcome | undefined;
+    try {
+      outcome = await callWorker(body, deps.workerUrl, fetchImpl, timeoutMs);
+    } finally {
+      // Words are spent only on a successful scoring: a failed or thrown call gives them back.
+      if (!outcome?.ok && giveBack) {
+        // The reader should still learn why scoring failed if this write fails too.
+        await giveBack().catch((err: unknown) => console.warn('could not give words back', err));
+      }
     }
     if (outcome.ok) return c.json(outcome.body, 200);
     return c.json(scoreError(outcome.code, outcome.message), outcome.status);
