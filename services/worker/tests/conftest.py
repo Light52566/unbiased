@@ -64,7 +64,7 @@ async def pg_pool(database_url: str) -> AsyncIterator[AsyncConnectionPool[Any]]:
     async with pool.connection() as conn:
         await conn.execute(
             "TRUNCATE sources, llm_spend, llm_usage, llm_purpose_usage, llm_control,"
-            " custom_source_usage CASCADE"
+            " custom_source_usage, llm_batches CASCADE"
         )
     try:
         yield pool

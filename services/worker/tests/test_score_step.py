@@ -60,6 +60,8 @@ class MemoryScoreStore:
         self.attempts: dict[tuple[str, str, str], tuple[int, datetime]] = {}
         #: Article id -> the UTC day it took its custom source's scoring place (#314).
         self.score_day: dict[str, date] = {}
+        #: Batch requests (#888): (article id, axis, scorer version) -> state.
+        self.batch_state: dict[tuple[str, str, str], str] = {}
 
     def _held_back(self, key: tuple[str, str, str], now: datetime, max_attempts: int) -> bool:
         attempts, next_at = self.attempts.get(key, (0, now))
@@ -75,18 +77,28 @@ class MemoryScoreStore:
         limit: int,
         curated_only: bool = False,
         custom_cap: int | None = None,
+        batched: str | None = None,
+        to_batch: str | None = None,
     ) -> list[PendingArticle]:
         day = now.astimezone(UTC).date()
         taken = Counter(a.source_id for a in self.articles if self.score_day.get(a.id) == day)
         pending = []
         for a in reversed(self.articles):
-            if curated_only and not a.curated:
+            if (curated_only and not a.curated) or (to_batch and a.curated):
+                continue
+            answered = {k for k, v in self.batch_state.items() if v == "answered"}
+            if (
+                batched
+                and not a.curated
+                and not any((a.id, axis, batched) in answered for axis in AXIS_IDS)
+            ):
                 continue
             missing = tuple(
                 axis
                 for axis, v in blend_versions.items()
                 if (a.id, axis, v) not in self.rows
                 and not self._held_back((a.id, axis, v), now, max_attempts)
+                and self.batch_state.get((a.id, axis, to_batch or ""), "failed") == "failed"
             )
             if not missing:
                 continue

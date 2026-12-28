@@ -7,6 +7,7 @@ import pytest
 from worker.config import Settings
 from worker.fetch import FeedFetcher, FetchStatus, MemoryFetchStore, Source
 from worker.jobs import (
+    BATCH_MINUTES,
     FETCH_EVERY_MINUTES,
     MERGE_HOUR_UTC,
     MERGE_MINUTE,
@@ -20,6 +21,7 @@ from worker.jobs import (
     guarded_client,
     merge_open_events,
     ping,
+    run_custom_batches,
     score_articles,
 )
 
@@ -112,7 +114,11 @@ async def test_ping_job_returns_pong() -> None:
 
 def test_worker_settings_register_jobs() -> None:
     assert ping in WorkerSettings.functions
-    fetch, embed, score, cluster, categorise, merge, prune = WorkerSettings.cron_jobs
+    fetch, embed, score, cluster, categorise, merge, prune, batches = WorkerSettings.cron_jobs
+    assert batches.coroutine is run_custom_batches
+    assert batches.minute == BATCH_MINUTES
+    assert not BATCH_MINUTES & {MERGE_MINUTE, PRUNE_MINUTE}
+    assert all(m % FETCH_EVERY_MINUTES not in (0, 2, 3, 4) for m in BATCH_MINUTES)
     assert merge.coroutine is merge_open_events
     assert (merge.hour, merge.minute) == ({MERGE_HOUR_UTC}, {MERGE_MINUTE})
     assert MERGE_MINUTE % FETCH_EVERY_MINUTES != 0  # not in a 5-minute job's slot

@@ -529,6 +529,52 @@ export const customSourceUsage = pgTable(
 );
 
 /**
+ * Batch API submissions of custom-source articles (#888). A row is written before the
+ * provider is called (`provider_id` null, status `submitting`), so a restart never loses
+ * a batch; `ended` once its results are stored and its spend recorded (once per batch).
+ */
+export const llmBatches = pgTable('llm_batches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  providerId: text('provider_id'),
+  model: text('model').notNull(),
+  status: text('status').notNull().default('submitting'),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+});
+
+/**
+ * One (article, axis) request of a batch. `answered` rows hold the model's raw answer,
+ * read by the score step through `cache_key`; `failed` rows (errored, expired) leave the
+ * pair pending again. At most one live (not failed) row per article, axis and scorer version,
+ * so no article is submitted twice.
+ */
+export const llmBatchItems = pgTable(
+  'llm_batch_items',
+  {
+    batchId: uuid('batch_id')
+      .notNull()
+      .references(() => llmBatches.id, { onDelete: 'cascade' }),
+    customId: text('custom_id').notNull(),
+    articleId: uuid('article_id')
+      .notNull()
+      .references(() => articles.id, { onDelete: 'cascade' }),
+    axisId: text('axis_id').notNull(),
+    scorerVersion: text('scorer_version').notNull(),
+    sourceId: uuid('source_id'),
+    cacheKey: text('cache_key').notNull(),
+    state: text('state').notNull().default('submitted'),
+    answer: text('answer'),
+  },
+  (t) => [
+    primaryKey({ name: 'llm_batch_items_pkey', columns: [t.batchId, t.customId] }),
+    uniqueIndex('llm_batch_items_live_key')
+      .on(t.articleId, t.axisId, t.scorerVersion)
+      .where(sql`${t.state} <> 'failed'`),
+    index('llm_batch_items_cache_key_idx').on(t.cacheKey),
+  ],
+);
+
+/**
  * Runtime switches for LLM scoring, edited from the admin dashboard and read by the worker
  * before every paid call, so a change applies without a restart. One row (id = 1); no row
  * means LLM scoring is on with LLM_DAILY_BUDGET_USD as the budget.

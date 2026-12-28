@@ -42,6 +42,10 @@ LLM_ALERT_SHARE of the day's whole budget.
 Cost per custom source (#314): while the score step scores an article of a custom source it
 sets `scoring_source` to the source's id, and every call recorded meanwhile is also added to
 `custom_source_usage` for that day and source.
+
+Batch API (#888): with custom-source batches on, the score step sets `batch_only` while it
+scores an article of a custom source. A batchable scorer (Claude) then answers only from
+stored batch answers and raises `AwaitingBatch` (a `BudgetExhausted`) instead of calling.
 """
 
 import logging
@@ -64,6 +68,8 @@ Purpose = Literal["snippet", "story"]
 Tier = Literal["curated", "custom_sources", "snippets"]
 #: The custom source whose article is being scored in this task (#314); None otherwise.
 scoring_source: ContextVar[str | None] = ContextVar("scoring_source", default=None)
+#: True while the score step scores an article that goes through the Batch API (#888).
+batch_only: ContextVar[bool] = ContextVar("batch_only", default=False)
 
 
 class BudgetExhausted(RuntimeError):
@@ -79,6 +85,10 @@ class BudgetUnavailable(BudgetExhausted):
 class BudgetPaused(BudgetExhausted):
     """The day's spend reached this tier's share of the budget (custom sources, snippets);
     curated feeds still score up to the whole budget."""
+
+
+class AwaitingBatch(BudgetExhausted):
+    """The answer comes from a Batch API run that has not returned it yet (#888)."""
 
 
 class LLMDisabled(BudgetExhausted):
@@ -181,42 +191,7 @@ class PostgresSpendLedger:
 
     async def add(self, day: date, usd: float, usage: Usage | None = None) -> None:
         async with self.pool.connection() as conn, conn.transaction():
-            await conn.execute(
-                "INSERT INTO llm_spend (day, usd) VALUES (%s, %s) ON CONFLICT (day)"
-                " DO UPDATE SET usd = llm_spend.usd + EXCLUDED.usd, updated_at = now()",
-                (day, usd),
-            )
-            if usage is not None:
-                await conn.execute(
-                    "INSERT INTO llm_usage (day, model, calls, input_tokens, output_tokens, usd)"
-                    " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, model) DO UPDATE SET"
-                    " calls = llm_usage.calls + 1,"
-                    " input_tokens = llm_usage.input_tokens + EXCLUDED.input_tokens,"
-                    " output_tokens = llm_usage.output_tokens + EXCLUDED.output_tokens,"
-                    " usd = llm_usage.usd + EXCLUDED.usd, updated_at = now()",
-                    (day, usage.model, usage.input_tokens, usage.output_tokens, usd),
-                )
-                await conn.execute(
-                    "INSERT INTO llm_purpose_usage AS u"
-                    " (day, purpose, calls, input_tokens, output_tokens, usd)"
-                    " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, purpose) DO UPDATE SET"
-                    " calls = u.calls + 1,"
-                    " input_tokens = u.input_tokens + EXCLUDED.input_tokens,"
-                    " output_tokens = u.output_tokens + EXCLUDED.output_tokens,"
-                    " usd = u.usd + EXCLUDED.usd, updated_at = now()",
-                    (day, usage.purpose, usage.input_tokens, usage.output_tokens, usd),
-                )
-                if usage.source_id is not None:
-                    await conn.execute(
-                        "INSERT INTO custom_source_usage AS u"
-                        " (day, source_id, calls, input_tokens, output_tokens, usd)"
-                        " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, source_id) DO UPDATE"
-                        " SET calls = u.calls + 1,"
-                        " input_tokens = u.input_tokens + EXCLUDED.input_tokens,"
-                        " output_tokens = u.output_tokens + EXCLUDED.output_tokens,"
-                        " usd = u.usd + EXCLUDED.usd, updated_at = now()",
-                        (day, usage.source_id, usage.input_tokens, usage.output_tokens, usd),
-                    )
+            await add_spend(conn, day, usd, usage)
 
     async def control(self) -> LLMControl:
         async with self.pool.connection() as conn:
@@ -227,6 +202,57 @@ class PostgresSpendLedger:
         if row is None:
             return LLMControl()
         return LLMControl(bool(row[0]), None if row[1] is None else float(row[1]))
+
+
+async def add_spend(conn: Any, day: date, usd: float, usage: Usage | None = None) -> None:
+    """Add one call's (or one batch's, #888) cost and tokens to the ledger tables on `conn`,
+    inside the caller's transaction."""
+    await conn.execute(
+        "INSERT INTO llm_spend (day, usd) VALUES (%s, %s) ON CONFLICT (day)"
+        " DO UPDATE SET usd = llm_spend.usd + EXCLUDED.usd, updated_at = now()",
+        (day, usd),
+    )
+    if usage is None:
+        return
+    await conn.execute(
+        "INSERT INTO llm_usage (day, model, calls, input_tokens, output_tokens, usd)"
+        " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, model) DO UPDATE SET"
+        " calls = llm_usage.calls + 1,"
+        " input_tokens = llm_usage.input_tokens + EXCLUDED.input_tokens,"
+        " output_tokens = llm_usage.output_tokens + EXCLUDED.output_tokens,"
+        " usd = llm_usage.usd + EXCLUDED.usd, updated_at = now()",
+        (day, usage.model, usage.input_tokens, usage.output_tokens, usd),
+    )
+    await conn.execute(
+        "INSERT INTO llm_purpose_usage AS u"
+        " (day, purpose, calls, input_tokens, output_tokens, usd)"
+        " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, purpose) DO UPDATE SET"
+        " calls = u.calls + 1,"
+        " input_tokens = u.input_tokens + EXCLUDED.input_tokens,"
+        " output_tokens = u.output_tokens + EXCLUDED.output_tokens,"
+        " usd = u.usd + EXCLUDED.usd, updated_at = now()",
+        (day, usage.purpose, usage.input_tokens, usage.output_tokens, usd),
+    )
+    if usage.source_id is not None:
+        await add_source_usage(
+            conn, day, usage.source_id, usage.input_tokens, usage.output_tokens, usd
+        )
+
+
+async def add_source_usage(
+    conn: Any, day: date, source_id: str, input_tokens: int, output_tokens: int, usd: float
+) -> None:
+    """Add one call (or batch) to `custom_source_usage` for `source_id` on `day`."""
+    await conn.execute(
+        "INSERT INTO custom_source_usage AS u"
+        " (day, source_id, calls, input_tokens, output_tokens, usd)"
+        " VALUES (%s, %s, 1, %s, %s, %s) ON CONFLICT (day, source_id) DO UPDATE"
+        " SET calls = u.calls + 1,"
+        " input_tokens = u.input_tokens + EXCLUDED.input_tokens,"
+        " output_tokens = u.output_tokens + EXCLUDED.output_tokens,"
+        " usd = u.usd + EXCLUDED.usd, updated_at = now()",
+        (day, source_id, input_tokens, output_tokens, usd),
+    )
 
 
 def utc_now() -> datetime:

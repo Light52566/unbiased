@@ -63,6 +63,9 @@ class GeminiRubricScorer(LLMRubricScorer):
         )
         self._api_key = api_key
 
+    #: Only the Claude scorer has a batch path (#888); Gemini keeps scoring in real time.
+    batchable = False
+
     async def _request(self, system: str, user: str) -> LLMResponse:
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
