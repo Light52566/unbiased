@@ -220,9 +220,18 @@ export const articles = pgTable(
      * so they use no LLM budget; null = scored as usual (#846).
      */
     unscoredTopic: text('unscored_topic'),
+    /**
+     * Articles of custom (reader-added) sources only: the UTC day the article took one of
+     * its source's daily scoring places (worker CUSTOM_SOURCE_DAILY_ARTICLES, #314). Null
+     * until then; an article over the cap stays null and waits for a later day.
+     */
+    scoreDay: date('score_day'),
   },
   (t) => [
     uniqueIndex('articles_url_key').on(t.url),
+    index('articles_source_score_day_idx')
+      .on(t.sourceId, t.scoreDay)
+      .where(sql`${t.scoreDay} IS NOT NULL`),
     uniqueIndex('articles_content_hash_key').on(t.contentHash),
     index('articles_source_published_idx').on(t.sourceId, t.publishedAt),
     index('articles_published_idx').on(t.publishedAt),
@@ -496,6 +505,27 @@ export const llmPurposeUsage = pgTable(
     // Matches LLM_PURPOSES in @unbiased/shared.
     check('llm_purpose_usage_purpose_check', sql`${t.purpose} IN ('snippet', 'story')`),
   ],
+);
+
+/**
+ * Tokens and cost of LLM calls per UTC day and custom (reader-added) source (#314). An
+ * article is scored once and the score is shared by every reader following the source, so
+ * this is what each custom source costs. Written in the same transaction as llm_usage.
+ */
+export const customSourceUsage = pgTable(
+  'custom_source_usage',
+  {
+    day: date('day').notNull(),
+    sourceId: uuid('source_id')
+      .notNull()
+      .references(() => sources.id, { onDelete: 'cascade' }),
+    calls: integer('calls').notNull().default(0),
+    inputTokens: bigint('input_tokens', { mode: 'number' }).notNull().default(0),
+    outputTokens: bigint('output_tokens', { mode: 'number' }).notNull().default(0),
+    usd: numeric('usd', { precision: 12, scale: 6 }).notNull().default('0'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: 'custom_source_usage_pkey', columns: [t.day, t.sourceId] })],
 );
 
 /**

@@ -222,6 +222,7 @@ async def score_articles(ctx: dict[str, Any]) -> dict[str, int]:
         limit=SCORE_BATCH,
         max_attempts=get_settings().score_max_attempts,
         custom_budget=ctx.get("custom_budget"),
+        custom_cap=get_settings().custom_source_daily_articles,
     )
     return asdict(result)
 

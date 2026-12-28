@@ -34,7 +34,7 @@
 import json
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from psycopg import AsyncConnection, errors
 from psycopg.rows import TupleRow
@@ -776,12 +776,21 @@ class PostgresScoreStore:
         max_attempts: int,
         limit: int,
         curated_only: bool = False,
+        custom_cap: int | None = None,
     ) -> list[PendingArticle]:
         axes, versions = zip(*blend_versions.items(), strict=True)
+        day = now.astimezone(UTC).date()
         async with self.pool.connection() as conn:
+            # `waiting`: an article of a custom source without a scoring place yet. Those
+            # are ranked per source, newest first, and kept only up to the places the
+            # source has left today (#314). An article that took its place on an earlier
+            # day but is still unscored (failures, retries) is not `waiting`: on purpose,
+            # its retries do not count against today's cap or any later day's.
             cur = await conn.execute(
-                "SELECT a.id::text, a.title, a.summary, a.text, a.language, a.country,"
-                " s.country, s.language, s.kind, s.prior_ratings, m.axes, s.is_curated"
+                "WITH c AS (SELECT a.id, a.title, a.summary, a.text, a.language, a.country,"
+                " s.country AS s_country, s.language AS s_language, s.kind, s.prior_ratings,"
+                " m.axes, s.is_curated, a.source_id, a.published_at, a.fetched_at,"
+                " NOT s.is_curated AND a.score_day IS NULL AS waiting"
                 " FROM articles a JOIN sources s ON s.id = a.source_id,"
                 " LATERAL (SELECT array_agg(v.axis ORDER BY v.ord) AS axes"
                 "  FROM unnest(%s::text[], %s::text[]) WITH ORDINALITY v(axis, version, ord)"
@@ -792,13 +801,24 @@ class PostgresScoreStore:
                 "   AND t.scorer_version = v.version"
                 "   AND (t.attempts >= %s OR t.next_attempt_at > %s))) m"
                 " WHERE a.fetched_at > %s AND m.axes IS NOT NULL AND a.unscored_topic IS NULL"
-                " AND (s.is_curated OR NOT %s)"
-                " ORDER BY a.published_at DESC, a.fetched_at DESC, a.id LIMIT %s",
-                (list(axes), list(versions), max_attempts, now, fetched_after, curated_only, limit),
-            )
+                " AND (s.is_curated OR NOT %s)),"
+                " r AS (SELECT c.*, row_number() OVER (PARTITION BY c.source_id, c.waiting"
+                "  ORDER BY c.published_at DESC, c.fetched_at DESC, c.id) AS rn FROM c)"
+                " SELECT r.id::text, r.title, r.summary, r.text, r.language, r.country,"
+                " r.s_country, r.s_language, r.kind, r.prior_ratings, r.axes, r.is_curated,"
+                " r.source_id::text FROM r"
+                " WHERE NOT r.waiting OR %s::int IS NULL OR r.rn <= %s::int"
+                "  - (SELECT count(*) FROM articles b"
+                "     WHERE b.source_id = r.source_id AND b.score_day = %s)"
+                " ORDER BY r.published_at DESC, r.fetched_at DESC, r.id LIMIT %s",
+                (list(axes), list(versions), max_attempts, now, fetched_after, curated_only,
+                 custom_cap, custom_cap, day, limit),
+            )  # fmt: skip
             rows = await cur.fetchall()
         pending = []
-        for id_, title, summary, text, language, country, *src, ratings, missing, curated in rows:
+        for row in rows:
+            id_, title, summary, text, language, country, *src, ratings, missing = row[:11]
+            curated, source_id = row[11:]
             s_country, s_language, kind = src
             source = SourceContext(
                 country=s_country,
@@ -808,10 +828,29 @@ class PostgresScoreStore:
             )
             pending.append(
                 PendingArticle(
-                    id_, title, summary, text, language, country, source, tuple(missing), curated
+                    id_,
+                    title,
+                    summary,
+                    text,
+                    language,
+                    country,
+                    source,
+                    tuple(missing),
+                    curated,
+                    source_id,
                 )
             )
         return pending
+
+    async def take_score_places(self, article_ids: Sequence[str], *, day: date) -> None:
+        if not article_ids:
+            return
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                "UPDATE articles SET score_day = %s WHERE id = ANY(%s::uuid[])"
+                " AND score_day IS NULL",
+                (day, list(article_ids)),
+            )
 
     async def record_score_failures(
         self, failures: Sequence[tuple[str, AxisId, str]], *, now: datetime, delay: timedelta

@@ -54,11 +54,18 @@ def database_url() -> Iterator[str]:
 
 @pytest.fixture
 async def pg_pool(database_url: str) -> AsyncIterator[AsyncConnectionPool[Any]]:
-    """A pool on an empty schema (every test starts without sources)."""
+    """A pool on an empty schema.
+
+    Every test starts without sources and without LLM spend, usage or admin control
+    rows, so no test depends on what an earlier one left behind.
+    """
     pool: AsyncConnectionPool[Any] = AsyncConnectionPool(database_url, max_size=4, open=False)
     await pool.open()
     async with pool.connection() as conn:
-        await conn.execute("TRUNCATE sources CASCADE")
+        await conn.execute(
+            "TRUNCATE sources, llm_spend, llm_usage, llm_purpose_usage, llm_control,"
+            " custom_source_usage CASCADE"
+        )
     try:
         yield pool
     finally:
