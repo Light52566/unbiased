@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 // app.js first: it loads @hono/zod-openapi, which must extend zod before shared schemas load.
 import { buildOpenApiDocument, createApp, type AppDeps } from '../src/app.js';
-import { SCORE_ERROR_CODES, ScoreSnippetResponseSchema } from '@unbiased/shared';
-import { ScoreErrorSchema } from '../src/score.js';
+import { MAX_SNIPPET_CHARS, SCORE_ERROR_CODES, ScoreSnippetResponseSchema } from '@unbiased/shared';
+import { SCORE_MAX_BYTES, ScoreErrorSchema } from '../src/score.js';
 import type { PlanStore } from '../src/plans/store.js';
 import { as, bearerAuth } from './lists-fixtures.js';
 
@@ -114,6 +114,31 @@ describe('POST /score', () => {
       // The worker takes a bare ISO 639 code as the language fallback.
       { url: `${WORKER_URL}/score`, body: { text: TURKISH_TEXT, country: 'TR', language: 'tr' } },
     ]);
+  });
+
+  it('blanks characters the reader cannot see before the text reaches the LLM', async () => {
+    const worker = stubWorker(() => jsonResponse(workerAnswer));
+    // A tag character (two UTF-16 units), a NUL and a lone surrogate.
+    const text = 'Merkez\u{E0041}Bankası\u0000faizi\uD800açıkladı';
+    expect((await post(makeApp(worker.fetch), { text })).status).toBe(200);
+    expect(worker.calls[0]!.body).toEqual({ text: 'Merkez  Bankası faizi açıkladı' });
+  });
+
+  it('reads the longest snippet fully escaped and refuses a larger body', async () => {
+    const worker = stubWorker(() => jsonResponse(workerAnswer));
+    const app = makeApp(worker.fetch);
+    const send = (body: string) =>
+      app.request('/score', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+    const longest = await send(`{"text":"${'\\u015f'.repeat(MAX_SNIPPET_CHARS)}"}`);
+    expect(longest.status).toBe(200);
+    const larger = await send(JSON.stringify({ text: 'x', pad: 'a'.repeat(SCORE_MAX_BYTES) }));
+    expect(larger.status).toBe(413);
+    expect(ScoreErrorSchema.parse(await larger.json()).error).toBe('invalid_request');
+    expect(worker.calls).toHaveLength(1);
   });
 
   it('passes UTF-16 evidence offsets through, so slicing the text after an emoji gives the quote', async () => {
@@ -367,6 +392,7 @@ describe('POST /score in the OpenAPI document', () => {
       '400',
       '401',
       '403',
+      '413',
       '429',
       '502',
       '503',

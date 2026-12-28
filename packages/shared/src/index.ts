@@ -3,6 +3,7 @@ export * from './article.ts';
 export * from './auth.ts';
 export * from './axis.ts';
 export * from './client.ts';
+export * from './clean-text.ts';
 export * from './common.ts';
 export * from './event.ts';
 export * from './feedback.ts';
