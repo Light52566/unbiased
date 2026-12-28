@@ -729,8 +729,8 @@ class PostgresMergeStore:
 
 
 class PostgresPruneStore:
-    """`worker.prune.PruneStore` on `events`, `fetch_outcomes`, `client_activity` and
-    `snippets`."""
+    """`worker.prune.PruneStore` on `events`, `fetch_outcomes`, `client_activity`,
+    `snippets` and `feedback`."""
 
     def __init__(self, pool: Pool) -> None:
         self.pool = pool
@@ -755,6 +755,14 @@ class PostgresPruneStore:
     async def delete_snippets_created_before(self, cutoff: datetime) -> int:
         async with self.pool.connection() as conn:
             cur = await conn.execute("DELETE FROM snippets WHERE created_at < %s", (cutoff,))
+            return max(cur.rowcount, 0)
+
+    async def delete_anonymous_feedback_created_before(self, cutoff: datetime) -> int:
+        async with self.pool.connection() as conn:
+            # Signed-in feedback (user_id set) stays until the account is deleted.
+            cur = await conn.execute(
+                "DELETE FROM feedback WHERE user_id IS NULL AND created_at < %s", (cutoff,)
+            )
             return max(cur.rowcount, 0)
 
 

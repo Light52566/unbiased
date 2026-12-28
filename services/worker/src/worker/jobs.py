@@ -47,6 +47,7 @@ from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
 from worker.prune import (
     prune_client_activity,
+    prune_feedback,
     prune_fetch_outcomes,
     prune_quiet_events,
     prune_snippets,
@@ -319,7 +320,8 @@ async def delete_quiet_events(ctx: dict[str, Any]) -> dict[str, int]:
     """Nightly cron job: delete events last seen more than CLUSTER_WINDOW ago, with their
     `event_articles` rows and the redirects into them; articles stay (`worker.prune`).
     Also deletes daily fetch outcomes older than 90 days, and client activity and pasted
-    snippets older than their retention periods in the privacy policy (#733)."""
+    snippets older than their retention periods in the privacy policy (#733), and feedback
+    sent without an account older than its own (#904)."""
     settings = get_settings()
     store, now = PostgresPruneStore(ctx["pool"]), datetime.now(UTC)
     deleted = await prune_quiet_events(store, now=now)
@@ -330,11 +332,15 @@ async def delete_quiet_events(ctx: dict[str, Any]) -> dict[str, int]:
     snippets = await prune_snippets(
         store, now=now, retention=timedelta(days=settings.snippet_retention_days)
     )
+    feedback = await prune_feedback(
+        store, now=now, retention=timedelta(days=settings.feedback_retention_days)
+    )
     return {
         "deleted": deleted,
         "fetch_outcomes_deleted": outcomes,
         "client_activity_deleted": activity,
         "snippets_deleted": snippets,
+        "feedback_deleted": feedback,
     }
 
 
