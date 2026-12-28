@@ -16,6 +16,15 @@ updates:
         patterns: ["expo", "expo-*", "@expo/*", "react-native", "react-native-*"]
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # 0.22 blocks the `react-native-web/dist/index` path that expo-router 58 loads.
+      # Remove once expo-router works with it.
+      - dependency-name: react-native-web
+        versions: [">=0.22.0"]
+      # typescript-eslint supports TypeScript below 6.1 only. Remove once it supports 7:
+      # https://github.com/typescript-eslint/typescript-eslint/issues/10940
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
   - package-ecosystem: uv
     directory: /services/worker
     schedule: { interval: weekly }
