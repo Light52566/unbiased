@@ -1,6 +1,8 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import {
+  blankHiddenCharacters,
   countSnippetWords,
+  MAX_SNIPPET_CHARS,
   ScoreErrorCodeSchema,
   ScoreSnippetRequestSchema,
   ScoreSnippetResponseSchema,
@@ -9,11 +11,18 @@ import {
   type ScoreSnippetRequest,
   type ScoreSnippetResponse,
 } from '@unbiased/shared';
+import { bodyLimit } from 'hono/body-limit';
 
 import type { PlanStore } from './plans/store.js';
 
 /** How long one worker call may take, body included, before the API answers 502. */
 export const DEFAULT_SCORE_TIMEOUT_MS = 15_000;
+
+/**
+ * Largest request body POST /score reads: the longest snippet with every character sent as a
+ * six-byte JSON escape, plus room for the other fields.
+ */
+export const SCORE_MAX_BYTES = MAX_SNIPPET_CHARS * 6 + 1024;
 
 export interface ScoreRouteDeps {
   /** Base URL of the worker, e.g. http://worker:8000. Undefined: POST /score answers 503. */
@@ -82,6 +91,7 @@ const scoreRoute = createRoute({
     400: json(ScoreErrorSchema, 'Invalid request body'),
     401: json(ScoreErrorSchema, 'Scoring needs an account'),
     403: json(ScoreErrorSchema, "More words than the reader's plan has left this month"),
+    413: json(ScoreErrorSchema, 'Body too large'),
     429: {
       ...json(ScoreErrorSchema, 'Too many requests from this client'),
       headers: z.object({
@@ -132,9 +142,13 @@ function fromWorker(body: unknown): ScoreSnippetResponse | undefined {
   return mapped.success ? mapped.data : undefined;
 }
 
-/** Request body for the worker. It takes a bare ISO 639 code as the language fallback. */
+/**
+ * Request body for the worker. It takes a bare ISO 639 code as the language fallback. Hidden
+ * characters are blanked, so nothing the reader cannot see reaches the LLM; the evidence
+ * offsets still fit the text the reader sent.
+ */
 const toWorker = (body: ScoreSnippetRequest) => ({
-  text: body.text,
+  text: blankHiddenCharacters(body.text),
   country: body.country,
   language: body.language?.split('-')[0],
 });
@@ -236,6 +250,14 @@ async function callWorker(
 export function registerScoreRoute(app: OpenAPIHono, deps: ScoreRouteDeps) {
   const fetchImpl = deps.fetch ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_SCORE_TIMEOUT_MS;
+
+  app.use(
+    '/score',
+    bodyLimit({
+      maxSize: SCORE_MAX_BYTES,
+      onError: (c) => c.json(scoreError('invalid_request', 'Body too large'), 413),
+    }),
+  );
 
   app.openapi(scoreRoute, async (c) => {
     if (!deps.workerUrl) {

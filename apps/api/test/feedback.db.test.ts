@@ -71,6 +71,15 @@ describe.skipIf(!url)('feedback on Postgres', () => {
     expect(ours[0]).toMatchObject({ appVersion: '0.9.0 (12)', platform: 'web', language: 'tr' });
   });
 
+  it('stores SQL as plain text and survives a NUL character', async () => {
+    const sqlText = `'); drop table feedback; -- ${run}`;
+    expect((await send(sqlText)).status).toBe(204);
+    expect((await send(`Boş\u0000 karakter ${run}`)).status).toBe(204);
+    const rows = await sql<{ text: string }[]>`
+      select text from feedback where text in (${sqlText}, ${`Boş karakter ${run}`})`;
+    expect(rows).toHaveLength(2);
+  });
+
   it('refuses over-long text in the table too', async () => {
     await expect(
       sql`insert into feedback (text, app_version, platform, language)

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { cleanText, hasVisibleText } from './clean-text.ts';
 import { LanguageTagSchema, TimestampSchema } from './common.ts';
 
 /** Longest feedback text accepted, in characters. */
@@ -12,10 +13,16 @@ export type FeedbackPlatform = z.infer<typeof FeedbackPlatformSchema>;
 
 /** What the app sends with POST /feedback. */
 export const FeedbackInputSchema = z.object({
-  /** What the reader wrote, trimmed; 1 to FEEDBACK_MAX_LENGTH characters. */
-  text: z.string().trim().min(1).max(FEEDBACK_MAX_LENGTH),
+  /** What the reader wrote, cleaned (see cleanText) and trimmed; 1 to FEEDBACK_MAX_LENGTH characters. */
+  text: z
+    .string()
+    .overwrite(cleanText)
+    .trim()
+    .min(1)
+    .max(FEEDBACK_MAX_LENGTH)
+    .refine(hasVisibleText, { message: 'text is blank' }),
   /** App version, e.g. `1.4.0` or `1.4.0 (52)`. */
-  appVersion: z.string().trim().min(1).max(64),
+  appVersion: z.string().overwrite(cleanText).trim().min(1).max(64),
   platform: FeedbackPlatformSchema,
   /** The app's UI language. */
   language: LanguageTagSchema,
