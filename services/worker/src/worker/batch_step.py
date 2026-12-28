@@ -29,10 +29,14 @@ sent again. Both need the key to change workspace between submit and reconcile.
 
 Collecting stores each answer under the scorer's cache key (`state = answered`), marks the
 requests without an answer (errored, canceled, expired) `failed`, so they are pending again,
-and records the batch's tokens and cost at the batch price (LLM_BATCH_DISCOUNT of the live
-price) in the usage tables, all in one transaction: spend is recorded once per batch, even
-when two runs collect it. A batch counts as one call. The score step then scores the
-answered articles with the stored answers (`budget.batch_only`), never calling in real time.
+counts each errored request as a failed attempt of its pair (`article_score_attempts`, as the
+real-time path does), so one that always errors (too large, say) is sent at most
+`max_attempts` times (#908); expired and canceled requests and refused batches use no
+attempt. It also records the batch's tokens and cost at the batch price
+(LLM_BATCH_DISCOUNT of the live price) in the usage tables, all in one transaction: spend
+(and each attempt) is recorded once per batch, even when two runs collect it. A batch counts
+as one call. The score step then scores the answered articles with the stored answers
+(`budget.batch_only`), never calling in real time.
 
 A batch is only sent while the custom-source budget is open (the pause tiers of #315 and the
 daily cap). Its cost is known once it ends, so, like calls in flight, it can overshoot the
@@ -44,7 +48,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from worker.budget import BudgetExhausted, DailyBudget, Usage
@@ -52,6 +56,7 @@ from worker.llm_scorer import LLMRubricScorer, ResponseCache
 from worker.prior import SourcePriorScorer
 from worker.score_step import (
     MAX_SCORE_ATTEMPTS,
+    SCORE_RETRY_DELAY,
     SCORE_WINDOW,
     ScoreStore,
     blend_versions,
@@ -133,11 +138,19 @@ class BatchStore(ScoreStore, Protocol):
     async def batch_items(self, batch_id: str) -> list[BatchItem]: ...
 
     async def finish(
-        self, batch_id: str, answers: Sequence[BatchAnswer], spend: BatchSpend, *, day: date
+        self,
+        batch_id: str,
+        answers: Sequence[BatchAnswer],
+        spend: BatchSpend,
+        errored: Sequence[tuple[str, AxisId, str]] = (),
+        *,
+        now: datetime,
+        delay: timedelta,
     ) -> bool:
         """In one transaction: end the batch, store `answers`, mark its other requests
-        `failed` and add `spend` to the usage tables on `day`. False (and nothing done) when
-        the batch was already ended."""
+        `failed`, count one failed attempt per `errored` (article id, axis, blend version)
+        as `record_score_failures` does, and add `spend` to the usage tables on the UTC day
+        of `now`. False (and nothing done) when the batch was already ended."""
         ...
 
     async def batch_answer(self, cache_key: str) -> str | None:
@@ -201,6 +214,7 @@ async def run_batches(
             stale["held"] += 1
             log.exception("checking stale batch %s failed; its requests stay held", batch_id)
     collected = answered = failed = 0
+    versions = blend_versions(prior, registry)
     for batch_id, provider_id in await store.open_batches():
         try:
             batch = await client.messages.batches.retrieve(provider_id)
@@ -208,8 +222,12 @@ async def run_batches(
                 continue
             items = {i.custom_id: i for i in await store.batch_items(batch_id)}
             answers = []
+            errored: list[tuple[str, AxisId, str]] = []
             async for entry in await client.messages.batches.results(provider_id):
-                if entry.custom_id in items and entry.result.type == "succeeded":
+                if entry.custom_id in items and entry.result.type == "errored":
+                    item = items[entry.custom_id]
+                    errored.append((item.article_id, item.axis, versions[item.axis]))
+                elif entry.custom_id in items and entry.result.type == "succeeded":
                     message = entry.result.message
                     text = "".join(b.text for b in message.content if b.type == "text")
                     usage = message.usage
@@ -217,7 +235,9 @@ async def run_batches(
                         entry.custom_id, text, usage.input_tokens, usage.output_tokens
                     ))  # fmt: skip
             spend = batch_spend(scorer, items, answers, discount)
-            if await store.finish(batch_id, answers, spend, day=now.astimezone(UTC).date()):
+            if await store.finish(
+                batch_id, answers, spend, errored, now=now, delay=SCORE_RETRY_DELAY
+            ):
                 collected += 1
                 answered += len(answers)
                 failed += len(items) - len(answers)

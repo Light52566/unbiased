@@ -765,6 +765,31 @@ def _rating(entry: object) -> PriorRating | None:
     return PriorRating(entry["rater"], entry["label"], axis if axis in AXIS_IDS else None)
 
 
+async def count_score_failures(
+    conn: AsyncConnection[TupleRow],
+    failures: Sequence[tuple[str, AxisId, str]],
+    *,
+    now: datetime,
+    delay: timedelta,
+) -> None:
+    """`ScoreStore.record_score_failures` on `conn`, so a batch can count its errored
+    requests in the transaction that ends it (#908)."""
+    if not failures:
+        return
+    ids, axes, versions = (list(c) for c in zip(*failures, strict=True))
+    await conn.execute(
+        "INSERT INTO article_score_attempts AS t (article_id, axis_id, scorer_version,"
+        " attempts, last_attempt_at, next_attempt_at)"
+        " SELECT f.article_id, f.axis_id, f.scorer_version, 1, %s, %s + %s"
+        " FROM unnest(%s::uuid[], %s::text[], %s::text[])"
+        "  AS f(article_id, axis_id, scorer_version)"
+        " ON CONFLICT (article_id, axis_id, scorer_version) DO UPDATE SET"
+        " attempts = t.attempts + 1, last_attempt_at = EXCLUDED.last_attempt_at,"
+        " next_attempt_at = EXCLUDED.last_attempt_at + %s * power(2, t.attempts)",
+        (now, now, delay, ids, axes, versions, delay),
+    )
+
+
 class PostgresScoreStore:
     """`worker.score_step.ScoreStore` on `article_scores` (insert only, never update)."""
 
@@ -870,19 +895,8 @@ class PostgresScoreStore:
     ) -> None:
         if not failures:
             return
-        ids, axes, versions = (list(c) for c in zip(*failures, strict=True))
         async with self.pool.connection() as conn:
-            await conn.execute(
-                "INSERT INTO article_score_attempts AS t (article_id, axis_id, scorer_version,"
-                " attempts, last_attempt_at, next_attempt_at)"
-                " SELECT f.article_id, f.axis_id, f.scorer_version, 1, %s, %s + %s"
-                " FROM unnest(%s::uuid[], %s::text[], %s::text[])"
-                "  AS f(article_id, axis_id, scorer_version)"
-                " ON CONFLICT (article_id, axis_id, scorer_version) DO UPDATE SET"
-                " attempts = t.attempts + 1, last_attempt_at = EXCLUDED.last_attempt_at,"
-                " next_attempt_at = EXCLUDED.last_attempt_at + %s * power(2, t.attempts)",
-                (now, now, delay, ids, axes, versions, delay),
-            )
+            await count_score_failures(conn, failures, now=now, delay=delay)
 
     async def save_scores(self, article_id: str, results: Sequence[ScoreResult]) -> int:
         rows = [
@@ -1001,8 +1015,16 @@ class PostgresBatchStore(PostgresScoreStore):
             return [BatchItem(*r) for r in await cur.fetchall()]
 
     async def finish(
-        self, batch_id: str, answers: Sequence[BatchAnswer], spend: BatchSpend, *, day: date
+        self,
+        batch_id: str,
+        answers: Sequence[BatchAnswer],
+        spend: BatchSpend,
+        errored: Sequence[tuple[str, AxisId, str]] = (),
+        *,
+        now: datetime,
+        delay: timedelta,
     ) -> bool:
+        day = now.astimezone(UTC).date()
         async with self.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 "UPDATE llm_batches SET status = 'ended', ended_at = now()"
@@ -1022,6 +1044,7 @@ class PostgresBatchStore(PostgresScoreStore):
                 " WHERE batch_id = %s AND state = 'submitted'",
                 (batch_id,),
             )
+            await count_score_failures(conn, errored, now=now, delay=delay)
             if answers:
                 await add_spend(conn, day, spend.usd, spend.usage)
                 for source_id, (tokens_in, tokens_out, usd) in spend.by_source.items():
