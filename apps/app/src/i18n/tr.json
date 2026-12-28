@@ -272,6 +272,19 @@
     "sources": "Haber kaynakları",
     "intro": "Yanlılık puanları nasıl çalışır"
   },
+  "feedback": {
+    "title": "Geri bildirim gönder",
+    "intro": "Neyin işe yaradığını, neyin yaramadığını ya da ne görmek istediğinizi bize yazın. Uygulama sürümünüz, platformunuz ve diliniz de gönderilir. Giriş yaptıysanız hesabınıza bağlanır.",
+    "label": "Geri bildiriminiz",
+    "placeholder": "Bilmemiz gereken ne?",
+    "count": "{{count}} / {{max}} karakter",
+    "send": "Geri bildirim gönder",
+    "sending": "Gönderiliyor",
+    "sent": "Teşekkürler! Geri bildiriminiz gönderildi.",
+    "tooLong": "Bu çok uzun. En fazla {{max}} karakter yazın.",
+    "rateLimited": "Son zamanlarda birkaç mesaj gönderdiniz. Daha sonra tekrar deneyin.",
+    "error": "Geri bildiriminiz gönderilemedi. Tekrar deneyin."
+  },
   "intro": {
     "title": "Yanlılık puanları nasıl çalışır",
     "dialogLabel": "Yanlılık puanlarına giriş",
@@ -353,11 +366,11 @@
       },
       {
         "title": "Neleri ve neden saklıyoruz",
-        "body": "Okumak için hesap gerekmez ve okurken sizi tanımlayan hiçbir şey saklamayız.\n\nHesap açarsanız: e-posta adresiniz ve adınız, nasıl giriş yaptığınız (e-posta bağlantısı, Apple veya Google), yer imleri ve notlarıyla listeleriniz ve eşitlenen ayarlarınız (kaynaklar, yanlılık eksenleri, kayıtlı akışlar), planınız ve her ay kaç kelime puanlattığınız. Bunları istediğiniz hesabı sunmak için saklarız (GDPR md. 6(1)(b)).\n\nGiriş yapılan her cihaz için: oturumun IP adresi ve tarayıcı ya da uygulama kullanıcı aracısı (user agent); oturumunuzu açık tutmak ve hesapları kötüye kullanıma karşı korumak için (md. 6(1)(f), meşru menfaat).\n\nKullanım sayısı: uygulama ilk açılışta rastgele bir kimlik oluşturur ve akış isteklerinde gönderir. Yalnızca SHA-256 özetini ve günü saklarız; hesabınız, IP adresiniz ya da cihaz bilgilerinizle asla birlikte saklanmaz. Amaç etkin cihazları saymaktır (md. 6(1)(f)). Uygulama bu kimliği en geç 13 ayda bir, eskisiyle bağlantısı olmayan yeni bir kimlikle değiştirir. Ayarlar'dan kapatabilirsiniz.\n\nWeb sitesi istatistikleri: web sitesinde (iOS ve Android uygulamalarında değil) Cloudflare Web Analytics, Cloudflare'den küçük bir betik yükler. Bu betik sayfanın adresini, hangi sayfadan geldiğinizi, ülkenizi, tarayıcınızı, işletim sisteminizi, cihaz türünüzü ve sayfanın ne kadar hızlı yüklendiğini bildirir. Bunu sitenin ne kadar kullanıldığını görmek ve yavaş sayfaları düzeltmek için kullanırız (md. 6(1)(f)). Çerez kullanmaz ve cihazınızda hiçbir şey saklamaz. Betik veri gönderirken Cloudflare IP adresinizi görür; ancak adresi saklamadan sildiğini ve sizi tanımak için kullanmadığını belirtir. Ayarlar'daki kullanım sayısı seçeneği bunu kapatmaz; tarayıcınızdaki bir içerik engelleyici kapatabilir.\n\nYapıştırılan metinler: Puan sekmesine yapıştırdığınız metin, puanladığınızda algılanan diliyle birlikte saklanır [amaç teyit edilecek]. Size ya da hesabınıza bağlanmaz; bu yüzden kişisel veri yapıştırmayın."
+        "body": "Okumak için hesap gerekmez ve okurken sizi tanımlayan hiçbir şey saklamayız.\n\nHesap açarsanız: e-posta adresiniz ve adınız, nasıl giriş yaptığınız (e-posta bağlantısı, Apple veya Google), yer imleri ve notlarıyla listeleriniz ve eşitlenen ayarlarınız (kaynaklar, yanlılık eksenleri, kayıtlı akışlar), planınız ve her ay kaç kelime puanlattığınız. Bunları istediğiniz hesabı sunmak için saklarız (GDPR md. 6(1)(b)).\n\nGiriş yapılan her cihaz için: oturumun IP adresi ve tarayıcı ya da uygulama kullanıcı aracısı (user agent); oturumunuzu açık tutmak ve hesapları kötüye kullanıma karşı korumak için (md. 6(1)(f), meşru menfaat).\n\nKullanım sayısı: uygulama ilk açılışta rastgele bir kimlik oluşturur ve akış isteklerinde gönderir. Yalnızca SHA-256 özetini ve günü saklarız; hesabınız, IP adresiniz ya da cihaz bilgilerinizle asla birlikte saklanmaz. Amaç etkin cihazları saymaktır (md. 6(1)(f)). Uygulama bu kimliği en geç 13 ayda bir, eskisiyle bağlantısı olmayan yeni bir kimlikle değiştirir. Ayarlar'dan kapatabilirsiniz.\n\nWeb sitesi istatistikleri: web sitesinde (iOS ve Android uygulamalarında değil) Cloudflare Web Analytics, Cloudflare'den küçük bir betik yükler. Bu betik sayfanın adresini, hangi sayfadan geldiğinizi, ülkenizi, tarayıcınızı, işletim sisteminizi, cihaz türünüzü ve sayfanın ne kadar hızlı yüklendiğini bildirir. Bunu sitenin ne kadar kullanıldığını görmek ve yavaş sayfaları düzeltmek için kullanırız (md. 6(1)(f)). Çerez kullanmaz ve cihazınızda hiçbir şey saklamaz. Betik veri gönderirken Cloudflare IP adresinizi görür; ancak adresi saklamadan sildiğini ve sizi tanımak için kullanmadığını belirtir. Ayarlar'daki kullanım sayısı seçeneği bunu kapatmaz; tarayıcınızdaki bir içerik engelleyici kapatabilir.\n\nYapıştırılan metinler: Puan sekmesine yapıştırdığınız metin, puanladığınızda algılanan diliyle birlikte saklanır [amaç teyit edilecek]. Size ya da hesabınıza bağlanmaz; bu yüzden kişisel veri yapıştırmayın.\n\nGeri bildirim: Ayarlar'dan geri bildirim gönderdiğinizde mesajınızı uygulama sürümü, platform (iOS, Android veya web), uygulama dili ve gönderim zamanıyla birlikte, sorunları düzeltmek ve uygulamayı geliştirmek için saklarız (md. 6(1)(f)). Giriş yaptıysanız hesabınıza bağlanır, Verilerimi indir dosyasına dahil edilir ve hesabınızla birlikte silinir; giriş yapmadıysanız size bağlanmaz. Yalnızca ekibimiz okur ve asla yayımlanmaz; bu yüzden saklamamızı istemediğiniz kişisel verileri yazmayın."
       },
       {
         "title": "Ne kadar süre saklıyoruz",
-        "body": "Hesap verileri: hesabınızı silene kadar. Oturumlar: süresi dolana ya da çıkış yapana kadar. Giriş bağlantıları: kullanılana ya da süresi dolana kadar. Kullanım sayıları: 12 ay. Web sitesi istatistikleri: altı ay boyunca erişebiliriz. Yapıştırılan metinler: 30 gün. Veritabanı yedekleri 14 gün saklanır; silinen veriler 14 gün içinde yedeklerden de kalkar."
+        "body": "Hesap verileri: hesabınızı silene kadar. Oturumlar: süresi dolana ya da çıkış yapana kadar. Giriş bağlantıları: kullanılana ya da süresi dolana kadar. Kullanım sayıları: 12 ay. Web sitesi istatistikleri: altı ay boyunca erişebiliriz. Yapıştırılan metinler: 30 gün. Geri bildirim: giriş yapmış olarak gönderdiyseniz hesabınızı silene kadar, aksi hâlde [saklama süresi teyit edilecek]. Veritabanı yedekleri 14 gün saklanır; silinen veriler 14 gün içinde yedeklerden de kalkar."
       },
       {
         "title": "Verileri bizim için kim işliyor",
@@ -383,11 +396,11 @@
       },
       {
         "title": "İşlenen kişisel veriler ve amaçları",
-        "body": "Kimlik ve iletişim verileriniz (ad, e-posta adresi), müşteri işlem verileriniz (listeler, yer imleri, notlar, ayarlar) ve işlem güvenliği verileriniz (oturum IP adresi ve kullanıcı aracısı, giriş yöntemi), hesabınızı oluşturmak ve yürütmek, oturumunuzu açık tutmak ve hizmetin güvenliğini sağlamak amacıyla işlenir. Web sitesinde, hesabınız olsun ya da olmasın, Cloudflare Web Analytics sayfa ziyareti verilerinizi (sayfa adresi, yönlendiren sayfa, ülke, tarayıcı, işletim sistemi, cihaz türü, sayfa hızı) ve yalnızca veriler alınırken IP adresinizi, sitenin kullanımını ve hızını ölçmek amacıyla işler."
+        "body": "Kimlik ve iletişim verileriniz (ad, e-posta adresi), müşteri işlem verileriniz (listeler, yer imleri, notlar, ayarlar) ve işlem güvenliği verileriniz (oturum IP adresi ve kullanıcı aracısı, giriş yöntemi), hesabınızı oluşturmak ve yürütmek, oturumunuzu açık tutmak ve hizmetin güvenliğini sağlamak amacıyla işlenir. Web sitesinde, hesabınız olsun ya da olmasın, Cloudflare Web Analytics sayfa ziyareti verilerinizi (sayfa adresi, yönlendiren sayfa, ülke, tarayıcı, işletim sistemi, cihaz türü, sayfa hızı) ve yalnızca veriler alınırken IP adresinizi, sitenin kullanımını ve hızını ölçmek amacıyla işler. Ayarlar'dan gönderdiğiniz geri bildirim (mesajınız, uygulama sürümü, platform, uygulama dili ve gönderim zamanı) sorunları düzeltmek ve hizmeti geliştirmek amacıyla işlenir; giriş yaptıysanız hesabınıza bağlanır."
       },
       {
         "title": "Hukuki sebepler ve toplama yöntemi",
-        "body": "Veriler, hesap oluşturup kullandığınızda uygulama ve web sitesi üzerinden, web sitesini ziyaret ettiğinizde ise Cloudflare Web Analytics betiği aracılığıyla elektronik ortamda; KVKK md. 5/2-c (sözleşmenin ifası için gerekli olması) ve md. 5/2-f (veri sorumlusunun meşru menfaati) hukuki sebeplerine dayanılarak toplanır. Web sitesi istatistikleri md. 5/2-f'ye dayanır."
+        "body": "Veriler, hesap oluşturup kullandığınızda uygulama ve web sitesi üzerinden, web sitesini ziyaret ettiğinizde ise Cloudflare Web Analytics betiği aracılığıyla elektronik ortamda; KVKK md. 5/2-c (sözleşmenin ifası için gerekli olması) ve md. 5/2-f (veri sorumlusunun meşru menfaati) hukuki sebeplerine dayanılarak toplanır. Web sitesi istatistikleri ve geri bildirim md. 5/2-f'ye dayanır."
       },
       {
         "title": "Aktarım",
@@ -533,6 +546,13 @@
       "intro": "Sürümü ve yığın izini kontrol etmek için Sentry'ye bir test hatası gönderir.",
       "send": "Test hatası gönder",
       "sent": "Test hatası gönderildi. Olay kimliği: {{id}}"
+    },
+    "feedback": {
+      "title": "Geri bildirim",
+      "empty": "Henüz geri bildirim yok.",
+      "row": "{{date}} · sürüm {{version}} · {{platform}} · {{language}} · {{who}}",
+      "account": "giriş yapmış",
+      "anonymous": "hesapsız"
     },
     "wrongToken": "Anahtar doğru değil. Tekrar deneyin.",
     "off": "Bu sunucuda yönetim paneli kapalı. Açmak için ADMIN_TOKEN ayarlayın.",

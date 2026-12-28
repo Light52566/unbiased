@@ -15,6 +15,7 @@ import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-nati
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AdminError, adminApi, readAdminToken, writeAdminToken } from '@/admin/api';
 import { BarChart } from '@/admin/BarChart';
+import { FeedbackList } from '@/admin/Feedback';
 import { PlanReaders, Plans } from '@/admin/Plans';
 import { Button, Card, Chip } from '@/admin/ui';
 import { PageScrollView } from '@/components/PageScroll';
@@ -155,6 +156,7 @@ function Dashboard({ token, onSignOut }: { token: string; onSignOut: (reason?: s
       <Plans token={token} />
       <PlanReaders token={token} />
       <Sources token={token} />
+      <FeedbackList token={token} />
       {monitoringEnabled() ? <SentryTest /> : null}
       <Pressable accessibilityRole="button" onPress={() => onSignOut()}>
         <Text style={{ color: colors.primary, fontSize: fontSize.md }}>{t('admin.signOut')}</Text>

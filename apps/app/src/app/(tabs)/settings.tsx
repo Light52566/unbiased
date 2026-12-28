@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { AccountSettings } from '@/components/AccountSettings';
 import { AxisSettings } from '@/components/AxisSettings';
+import { FeedbackForm } from '@/components/FeedbackForm';
 import { PageScrollView } from '@/components/PageScroll';
 import { RegionPicker } from '@/components/RegionPicker';
 import { useTopBar } from '@/components/TopBar';
@@ -117,6 +118,7 @@ export default function SettingsScreen() {
       <AccountSettings />
       <UsageMeter />
       <UsageCountSetting />
+      <FeedbackForm />
     </PageScrollView>
   );
 }
