@@ -5,6 +5,7 @@ import { resetDirtyMemory } from '@/settings/dirty';
 import { stopSettingsSync } from '@/settings/sync';
 import { resetSourcePrefsMemory } from '@/sources/useSourcePrefs';
 import { fakeAuth } from '@/test-utils/fakeAuth';
+import { resetUsageEvents } from '@/usage/events';
 
 const clearStored = (path: string) =>
   (jest.requireMock(path) as { clearStoredForTests(): void }).clearStoredForTests();
@@ -23,5 +24,7 @@ export function resetDevice() {
   resetSavedFeedsMemory();
   clearStored('@/settings/storage');
   clearStored('@/intro/storage');
+  clearStored('@/usage/storage');
+  resetUsageEvents();
   resetDirtyMemory();
 }

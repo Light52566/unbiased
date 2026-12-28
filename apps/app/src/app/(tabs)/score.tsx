@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, type Axis, countSnippetWords, MAX_SNIPPET_CHARS } from '@unbiased/shared';
 import { BiasMeter } from '@unbiased/ui';
 import { Link } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -15,6 +15,7 @@ import { useTopBar } from '@/components/TopBar';
 import { highlightSegments } from '@/score/highlight';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
+import { sendUsageEvent } from '@/usage/events';
 
 /** Paste a snippet, score it on every axis and see the quotes behind the scores. */
 export default function ScoreScreen() {
@@ -44,6 +45,13 @@ export default function ScoreScreen() {
   const score = useMutation({
     mutationFn: (snippet: string) => readerApi.scoreSnippet({ text: snippet }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: usageQueryKey() }),
+    // Usage events (#920): only sent if the reader agreed.
+    onSuccess: () => void sendUsageEvent('snippet_scored'),
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'plan_limit_reached') {
+        void sendUsageEvent('limit_reached');
+      }
+    },
   });
   const axes = useAxes({ enabled: score.isSuccess });
 
@@ -51,6 +59,10 @@ export default function ScoreScreen() {
   const words = usage?.snippetWords;
   const left = words ? Math.max(0, words.limit - words.used) : Infinity;
   const count = countSnippetWords(text);
+  const noneLeft = !!words && left === 0;
+  useEffect(() => {
+    if (noneLeft) void sendUsageEvent('limit_reached');
+  }, [noneLeft]);
   const disabled = blank || score.isPending || needsAccount || count > left;
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
   const meterColors = {

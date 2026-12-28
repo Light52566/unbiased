@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react';
 
 interface FakeSession {
-  user: { id: string; email: string; name: string };
+  user: { id: string; email: string; name: string; createdAt?: Date };
   session: { id: string; userId: string; expiresAt: Date };
 }
 
@@ -31,9 +31,9 @@ export const fakeAuth = {
   signOut: jest.fn(defaults.signOut),
   storeSessionCookie: jest.fn(defaults.storeSessionCookie),
   /** Signs a reader in, as a finished sign-in would. */
-  signIn(email: string, userId = 'u1') {
+  signIn(email: string, userId = 'u1', createdAt?: Date) {
     setSession({
-      user: { id: userId, email, name: '' },
+      user: { id: userId, email, name: '', createdAt },
       session: { id: 's1', userId, expiresAt: new Date(Date.now() + 86_400_000) },
     });
   },

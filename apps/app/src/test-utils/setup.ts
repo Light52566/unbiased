@@ -78,6 +78,26 @@ jest.mock('@/intro/storage', () => {
   };
 });
 
+// The usage-events question (#920) counts as answered "No", so it doesn't cover the screen
+// under test and nothing is sent. Tests of it call `setStoredUsageForTests(null)` to start
+// as never asked.
+jest.mock('@/usage/storage', () => {
+  const answered = JSON.stringify({ consent: 'no' });
+  let stored: string | null = answered;
+  return {
+    readStoredUsage: jest.fn(async () => stored),
+    writeStoredUsage: jest.fn(async (text: string) => {
+      stored = text;
+    }),
+    setStoredUsageForTests: (text: string | null) => {
+      stored = text;
+    },
+    clearStoredForTests: () => {
+      stored = answered;
+    },
+  };
+});
+
 // Accounts: an in-memory session instead of Better Auth, secure store and the network.
 jest.mock('@/auth/client', () => jest.requireActual('@/test-utils/fakeAuth').fakeAuthModule);
 

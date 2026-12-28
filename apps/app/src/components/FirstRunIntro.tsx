@@ -5,54 +5,76 @@ import { Modal, StyleSheet, View } from 'react-native';
 
 import { useDialogFocus } from '@/a11y/useDialogFocus';
 import { Intro } from '@/components/Intro';
+import { UsageConsent } from '@/components/UsageConsent';
 import { readIntroSeen, writeIntroSeen } from '@/intro/storage';
+import { setUsageConsent, shouldAskUsageConsent } from '@/usage/events';
+
+type Step = 'none' | 'intro' | 'consent';
 
 /**
  * Opens the introduction to bias scores over whatever screen the app starts on, once per
  * install. Skipping or finishing records it, so it never opens by itself again; Settings
- * links to /intro to read it again. Renders nothing until the flag has been read, so the
- * server-rendered web page and its first client render match.
+ * links to /intro to read it again. Then, once the intro is out of the way, asks once
+ * whether the app may send usage events (#920); never in demo mode. Renders nothing until
+ * the flags have been read, so the server-rendered web page and its first client render match.
  */
 export function FirstRunIntro() {
   const { t } = useTranslation();
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
-  const { dialogRef } = useDialogFocus(open);
+  const [step, setStep] = useState<Step>('none');
+  const { dialogRef } = useDialogFocus(step !== 'none');
 
   useEffect(() => {
     let live = true;
-    void readIntroSeen().then((seen) => {
-      if (live && !seen) setOpen(true);
-    });
+    void (async () => {
+      const seen = await readIntroSeen();
+      if (!seen) {
+        if (live) setStep('intro');
+        return;
+      }
+      if ((await shouldAskUsageConsent()) && live) setStep('consent');
+    })();
     return () => {
       live = false;
     };
   }, []);
 
-  // Someone who opened /intro directly is already reading it; that screen records it.
+  // Someone who opened /intro directly is already reading it; that screen records it, and
+  // the usage question waits for the next start.
   const onIntroRoute = pathname === '/intro';
   useEffect(() => {
-    if (onIntroRoute) setOpen(false);
+    if (onIntroRoute) setStep((current) => (current === 'intro' ? 'none' : current));
   }, [onIntroRoute]);
 
-  const close = () => {
-    setOpen(false);
+  const closeIntro = () => {
+    setStep('none');
     void writeIntroSeen();
+    void shouldAskUsageConsent().then((ask) => ask && setStep('consent'));
   };
 
-  if (!open || onIntroRoute) return null;
+  const answer = (yes: boolean) => {
+    setStep('none');
+    void setUsageConsent(yes);
+  };
+
+  if (step === 'none' || onIntroRoute) return null;
 
   return (
-    <Modal visible animationType="fade" onRequestClose={close}>
+    <Modal
+      visible
+      animationType="fade"
+      // Back on Android closes the intro; the usage question needs a real answer.
+      onRequestClose={step === 'intro' ? closeIntro : () => {}}
+    >
       <View
         ref={dialogRef}
         accessibilityViewIsModal
         aria-modal
         role="dialog"
-        aria-label={t('intro.dialogLabel')}
+        aria-label={t(step === 'intro' ? 'intro.dialogLabel' : 'usageEvents.dialogLabel')}
         style={styles.fill}
       >
-        <Intro onClose={close} />
+        {step === 'intro' ? <Intro onClose={closeIntro} /> : <UsageConsent onAnswer={answer} />}
       </View>
     </Modal>
   );
