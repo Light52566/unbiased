@@ -267,7 +267,31 @@
   "settings": {
     "title": "Settings",
     "language": "Language",
-    "sources": "News sources"
+    "sources": "News sources",
+    "intro": "How bias scores work"
+  },
+  "intro": {
+    "title": "How bias scores work",
+    "dialogLabel": "Introduction to bias scores",
+    "step": "Step {{current}} of {{total}}",
+    "skip": "Skip",
+    "back": "Back",
+    "next": "Next",
+    "done": "Start reading",
+    "pages": {
+      "axes": {
+        "title": "Bias on the axes you choose",
+        "body": "Every story is scored on separate axes instead of one left-to-right line. Economic: left or right on taxes, spending and markets. Social: libertarian or authoritarian on personal freedoms and state power. Government alignment: pro-government or opposition. Pick the axes you want in Settings."
+      },
+      "scales": {
+        "title": "Global and relative scores",
+        "body": "A global score places an article on one fixed scale used for every country, so you can compare outlets anywhere. A relative score compares it with other articles: on the same event, in your feed or from the same outlet. Relative scores show how a story leans next to the rest of the coverage you see."
+      },
+      "beta": {
+        "title": "Scores are in beta",
+        "body": "Scores come from AI models and are still being checked. Uncalibrated scores haven't been tested against labelled articles for that country and language yet, so treat them as rough estimates. Each score shows the quotes behind it, so you can judge for yourself."
+      }
+    }
   },
   "auth": {
     "account": "Account",

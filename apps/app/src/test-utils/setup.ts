@@ -60,6 +60,24 @@ jest.mock('@/settings/storage', () => {
   };
 });
 
+// The first-run intro counts as seen, so it doesn't cover the screen under test. Tests of
+// the intro itself call `setSeenForTests(false)` to start as a fresh install.
+jest.mock('@/intro/storage', () => {
+  let seen = true;
+  return {
+    readIntroSeen: jest.fn(async () => seen),
+    writeIntroSeen: jest.fn(async () => {
+      seen = true;
+    }),
+    setSeenForTests: (value: boolean) => {
+      seen = value;
+    },
+    clearStoredForTests: () => {
+      seen = true;
+    },
+  };
+});
+
 // Accounts: an in-memory session instead of Better Auth, secure store and the network.
 jest.mock('@/auth/client', () => jest.requireActual('@/test-utils/fakeAuth').fakeAuthModule);
 

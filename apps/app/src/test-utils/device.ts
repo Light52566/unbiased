@@ -22,5 +22,6 @@ export function resetDevice() {
   resetAxisPrefsMemory();
   resetSavedFeedsMemory();
   clearStored('@/settings/storage');
+  clearStored('@/intro/storage');
   resetDirtyMemory();
 }

@@ -97,6 +97,22 @@ export default function SettingsScreen() {
       >
         {t('settings.sources')}
       </Link>
+      <Link
+        href="/intro"
+        accessibilityRole="button"
+        style={{
+          marginTop: spacing.sm,
+          padding: spacing.md,
+          borderRadius: radius.md,
+          borderWidth: 1,
+          borderColor: colors.border,
+          backgroundColor: colors.surface,
+          color: colors.primary,
+          fontSize: fontSize.md,
+        }}
+      >
+        {t('settings.intro')}
+      </Link>
       <AxisSettings />
       <AccountSettings />
       <UsageMeter />

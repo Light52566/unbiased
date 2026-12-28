@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { makeQueryClient } from '@/api/queryClient';
+import { FirstRunIntro } from '@/components/FirstRunIntro';
 import { useHomeBackOptions } from '@/components/HomeBack';
 import { scrollToTopHeader } from '@/components/scrollToTopHeader';
 import { WebFooter } from '@/components/WebFooter';
@@ -86,6 +87,14 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="intro"
+            options={{
+              headerShown: true,
+              title: t('intro.title'),
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+          <Stack.Screen
             name="story/[id]"
             options={{ headerShown: true, title: '', headerBackButtonDisplayMode: 'minimal' }}
           />
@@ -95,6 +104,7 @@ export default function RootLayout() {
           />
         </Stack>
         <WebFooter />
+        <FirstRunIntro />
         <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
       </ThemeProvider>
     </QueryClientProvider>
