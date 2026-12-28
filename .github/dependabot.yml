@@ -33,3 +33,8 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # transformers (through sentence-transformers) needs tokenizers below 0.24, so the update
+      # job cannot resolve 1.0 and fails. Remove once transformers supports it.
+      - dependency-name: tokenizers
+        versions: [">=0.24.0"]
