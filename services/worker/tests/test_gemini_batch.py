@@ -48,6 +48,8 @@ class FakeGeminiBatches:
         #: Bytes of each `batchGenerateContent` body, in order.
         self.bodies: list[int] = []
         self.refuse_upload = False
+        #: Answer for each request; answer files are written with `ensure_ascii=False`.
+        self.answer = first_sentence_answer
 
     def operation(self, n: int) -> dict[str, Any]:
         name = f"batches/{n}"
@@ -71,13 +73,15 @@ class FakeGeminiBatches:
                 reply = (
                     {"promptFeedback": {"blockReason": "SAFETY"}}
                     if key in self.blocked or not r["request"]
-                    else first_sentence_answer(r["request"])
+                    else self.answer(r["request"])
                 )
                 answers.append({"response": reply, "key": key} if by_file else
                                {"response": reply, "metadata": {"key": key}})  # fmt: skip
             if by_file:
                 out = f"files/batch-{n}-out"
-                self.files[out] = "".join(json.dumps(a) + "\n" for a in answers).encode()
+                self.files[out] = "".join(
+                    json.dumps(a, ensure_ascii=False) + "\n" for a in answers
+                ).encode()
                 op["response"] = {"responsesFile": out}
             else:
                 op["response"] = {"inlinedResponses": {"inlinedResponses": answers}}
@@ -128,7 +132,7 @@ class FakeGeminiBatches:
         """The requests of batch `n`, in the inline shape even when sent as a file."""
         config = self.created[n - 1]["inputConfig"]
         if file := config.get("fileName"):
-            lines = [json.loads(line) for line in self.files[file].decode().splitlines()]
+            lines = [json.loads(line) for line in self.files[file].splitlines()]
             return [{"request": r["request"], "metadata": {"key": r["key"]}} for r in lines]
         requests: list[dict[str, Any]] = config["requests"]["requests"]
         return requests
@@ -392,6 +396,42 @@ async def test_a_crash_after_a_file_batch_is_adopted_from_its_answer_file(
     done = await run(store, fake, ledger, NOW + EVERY + timedelta(minutes=15))
     assert (done.adopted, done.collected, done.answered) == (1, 1, len(AXIS_IDS))
     assert len(fake.created) == 1 and len(fake.uploads) == 1
+
+
+def unescaped_answer(request: dict[str, Any]) -> dict[str, Any]:
+    """`first_sentence_answer` with the answer JSON written without escaping non-ASCII."""
+    reply = first_sentence_answer(request)
+    part = reply["candidates"][0]["content"]["parts"][-1]
+    part["text"] = json.dumps(json.loads(part["text"]), ensure_ascii=False)
+    return reply
+
+
+async def test_a_line_separator_inside_an_answer_does_not_split_its_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # U+2028 may appear unescaped in a JSON string; only "\n" ends a JSONL line.
+    monkeypatch.setattr(gemini_scorer, "INLINE_LIMIT", 0)
+    ledger = MemorySpendLedger()
+    article = custom_article("own-1", "own", "Yerel meclis kararı açıklandı")
+    store = MemoryBatchStore([article], ledger)
+    fake = FakeGeminiBatches()
+    fake.answer = unescaped_answer
+    await run(store, fake, ledger, NOW)
+    fake.ended.add("batches/1")
+    fake.operation(1)
+    assert " ".encode() in fake.files["files/batch-1-out"]  # raw, not escaped
+
+    done = await run(store, fake, ledger, NOW + EVERY)
+    assert (done.collected, done.answered, done.failed) == (1, len(AXIS_IDS), 0)
+    scorer, registry = worker(fake, store, ledger)
+    result = await score_pending(
+        store, SourcePriorScorer(), registry, now=NOW + timedelta(hours=7), limit=10,
+        batched=[scorer.version],
+    )  # fmt: skip
+    assert result.scored == len(AXIS_IDS) and fake.live == []
+    versions = blend_versions(SourcePriorScorer(), registry)
+    blended = store.rows[("own-1", "economic", versions["economic"])]
+    assert blended.evidence[0].quote.startswith("Yerel meclis kararı")
 
 
 def test_responses_file_is_read_from_the_response_or_metadata() -> None:

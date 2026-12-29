@@ -215,7 +215,9 @@ class GeminiBatches:
             DOWNLOAD_URL.format(file=file), params={"alt": "media"}, headers=self._headers
         )
         response.raise_for_status()
-        return [json.loads(line) for line in response.text.splitlines() if line.strip()]
+        # Split the bytes: `str.splitlines` also breaks on U+2028, U+2029 and U+0085,
+        # which JSON allows unescaped inside strings.
+        return [json.loads(line) for line in response.content.splitlines() if line.strip()]
 
     async def retrieve(self, batch_id: str) -> SimpleNamespace:
         return SimpleNamespace(processing_status=status(await self._get(batch_id)))
