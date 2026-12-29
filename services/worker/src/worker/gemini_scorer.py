@@ -15,8 +15,17 @@ the same. `GeminiBatches` gives `batchGenerateContent` (inline requests) the int
 `worker.batch_step` uses for Claude's Message Batches. Each request carries its custom id as
 `metadata.key`, which the provider echoes on its answer. An answer that is unusable (blocked,
 stopped early) counts as an errored request, so it uses a scoring attempt.
+
+Inline requests are limited to about 20 MB per batch (#938). When the inline body would be
+larger than INLINE_LIMIT, the requests are uploaded as a JSONL file (one `{key, request}`
+per line) through the Files API and the batch is sent by `inputConfig.fileName`. Such a
+batch answers in a JSONL `responsesFile`, which `results` downloads. The batch keeps the
+same display name and custom ids, so collecting and reconciling are unchanged. A refused
+upload is a 4xx like a refused batch, so the pairs stay pending; an upload that failed
+otherwise leaves the batch `submitting`, and the reconcile releases it (no batch exists).
 """
 
+import json
 import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -45,6 +54,11 @@ BASE_VERSION = "gemini-rubric@1.1.0"
 API_ROOT: Final = "https://generativelanguage.googleapis.com/v1beta/"
 API_URL: Final = API_ROOT + "models/{model}:generateContent"
 BATCH_URL: Final = API_ROOT + "models/{model}:batchGenerateContent"
+UPLOAD_URL: Final = "https://generativelanguage.googleapis.com/upload/v1beta/files"
+DOWNLOAD_URL: Final = "https://generativelanguage.googleapis.com/download/v1beta/{file}:download"
+#: Largest inline batch body sent; above it the requests go as a file. The provider's cap is
+#: about 20 MB, so this leaves room for the envelope and for how it counts bytes.
+INLINE_LIMIT = 10_000_000
 #: Batch states after which a batch never changes again.
 ENDED: Final = frozenset(
     f"BATCH_STATE_{s}" for s in ("SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED")
@@ -146,17 +160,62 @@ class GeminiBatches:
         return data
 
     async def create(self, *, requests: list[dict[str, Any]]) -> SimpleNamespace:
-        """Send `requests` ({custom_id, params}) as one batch named after their token."""
+        """Send `requests` ({custom_id, params}) as one batch named after their token:
+        inline, or as an uploaded JSONL file when the inline body would pass INLINE_LIMIT."""
         token = requests[0]["custom_id"].rsplit("_", 1)[0]
         inline = [{"request": r["params"], "metadata": {"key": r["custom_id"]}} for r in requests]
-        batch = {"displayName": token, "inputConfig": {"requests": {"requests": inline}}}
+        batch: dict[str, Any] = {
+            "displayName": token,
+            "inputConfig": {"requests": {"requests": inline}},
+        }
+        content = json.dumps({"batch": batch}).encode()
+        if len(content) > INLINE_LIMIT:
+            lines = [json.dumps({"key": r["custom_id"], "request": r["params"]}) for r in requests]
+            file = await self._upload(token, "".join(line + "\n" for line in lines).encode())
+            batch["inputConfig"] = {"fileName": file}
+            content = json.dumps({"batch": batch}).encode()
         response = await self._client.post(
             BATCH_URL.format(model=quote(self._model, safe="")),
-            json={"batch": batch},
-            headers=self._headers,
+            content=content,
+            headers={**self._headers, "Content-Type": "application/json"},
         )
         response.raise_for_status()
         return SimpleNamespace(id=response.json()["name"])
+
+    async def _upload(self, name: str, data: bytes) -> str:
+        """Upload `data` as a JSONL file (resumable protocol); return its `files/...` name."""
+        start = await self._client.post(
+            UPLOAD_URL,
+            json={"file": {"displayName": name}},
+            headers={
+                **self._headers,
+                "X-Goog-Upload-Protocol": "resumable",
+                "X-Goog-Upload-Command": "start",
+                "X-Goog-Upload-Header-Content-Length": str(len(data)),
+                "X-Goog-Upload-Header-Content-Type": "application/jsonl",
+            },
+        )
+        start.raise_for_status()
+        done = await self._client.post(
+            start.headers["x-goog-upload-url"],
+            content=data,
+            headers={
+                **self._headers,
+                "X-Goog-Upload-Offset": "0",
+                "X-Goog-Upload-Command": "upload, finalize",
+            },
+        )
+        done.raise_for_status()
+        file: str = done.json()["file"]["name"]
+        return file
+
+    async def _download(self, file: str) -> list[dict[str, Any]]:
+        """The JSONL answers file of an ended batch, one dict per line."""
+        response = await self._client.get(
+            DOWNLOAD_URL.format(file=file), params={"alt": "media"}, headers=self._headers
+        )
+        response.raise_for_status()
+        return [json.loads(line) for line in response.text.splitlines() if line.strip()]
 
     async def retrieve(self, batch_id: str) -> SimpleNamespace:
         return SimpleNamespace(processing_status=status(await self._get(batch_id)))
@@ -164,10 +223,13 @@ class GeminiBatches:
     async def results(self, batch_id: str) -> AsyncIterator[SimpleNamespace]:
         """One entry per answered request, shaped like a Message Batches result."""
         operation = await self._get(batch_id)
+        file = responses_file(operation)
+        items = await self._download(file) if file else inlined(operation)
 
         async def entries() -> AsyncIterator[SimpleNamespace]:
-            for item in inlined(operation):
-                custom_id = (item.get("metadata") or {}).get("key")
+            for item in items:
+                # Inline answers carry the key in `metadata`, file answers at the top.
+                custom_id = (item.get("metadata") or {}).get("key") or item.get("key")
                 answer = item.get("response")
                 parsed = parse_response(answer) if answer and "error" not in item else None
                 if parsed is None or parsed.failure is not None:
@@ -218,6 +280,15 @@ def inlined(operation: dict[str, Any]) -> list[dict[str, Any]]:
         if answers:
             return list(answers)
     return []
+
+
+def responses_file(operation: dict[str, Any]) -> str | None:
+    """The answers file of an ended batch sent by file input, None for an inline one."""
+    metadata = operation.get("metadata") or {}
+    for output in (operation.get("response"), metadata.get("output")):
+        if file := (output or {}).get("responsesFile"):
+            return str(file)
+    return None
 
 
 #: Fraction digits past the sixth, which `datetime.fromisoformat` cannot read.

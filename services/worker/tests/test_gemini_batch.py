@@ -1,6 +1,7 @@
 """Gemini Batch API for custom sources (#911), with a fake provider and Turkish articles."""
 
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -12,10 +13,11 @@ from test_batch_step import FakeBatches, MemoryBatchStore
 from test_gemini_scorer import first_sentence_answer
 from test_score_step import NOW, add_tr_article, custom_article
 
+from worker import gemini_scorer
 from worker.batch_step import BatchAnswers, refused, run_batches
 from worker.budget import DailyBudget, MemorySpendLedger
 from worker.config import Settings
-from worker.gemini_scorer import GeminiRubricScorer, created_at
+from worker.gemini_scorer import GeminiRubricScorer, created_at, responses_file
 from worker.jobs import batch_scorers, build_scorers
 from worker.llm_scorer import LLMRubricScorer, MemoryCache
 from worker.prior import SourcePriorScorer
@@ -40,6 +42,12 @@ class FakeGeminiBatches:
         self.states: dict[str, str] = {}
         self.live: list[httpx.Request] = []
         self.now = NOW
+        #: Files API: uploaded and answer files by name, and resumable uploads started.
+        self.files: dict[str, bytes] = {}
+        self.uploads: dict[str, dict[str, Any]] = {}
+        #: Bytes of each `batchGenerateContent` body, in order.
+        self.bodies: list[int] = []
+        self.refuse_upload = False
 
     def operation(self, n: int) -> dict[str, Any]:
         name = f"batches/{n}"
@@ -56,25 +64,56 @@ class FakeGeminiBatches:
             "done": done,
         }
         if done and state == "SUCCEEDED":
+            by_file = "fileName" in batch["inputConfig"]
             answers = []
-            for r in batch["inputConfig"]["requests"]["requests"]:
+            for r in self.requests(n):
                 key = r["metadata"]["key"]
                 reply = (
                     {"promptFeedback": {"blockReason": "SAFETY"}}
                     if key in self.blocked or not r["request"]
                     else first_sentence_answer(r["request"])
                 )
-                answers.append({"response": reply, "metadata": {"key": key}})
-            op["response"] = {"inlinedResponses": {"inlinedResponses": answers}}
+                answers.append({"response": reply, "key": key} if by_file else
+                               {"response": reply, "metadata": {"key": key}})  # fmt: skip
+            if by_file:
+                out = f"files/batch-{n}-out"
+                self.files[out] = "".join(json.dumps(a) + "\n" for a in answers).encode()
+                op["response"] = {"responsesFile": out}
+            else:
+                op["response"] = {"inlinedResponses": {"inlinedResponses": answers}}
         return op
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/upload/v1beta/files":
+            if self.refuse_upload:
+                return httpx.Response(400, json={"error": {"message": "file too large"}})
+            assert request.headers["x-goog-upload-command"] == "start"
+            upload = f"https://upload.test/{len(self.uploads)}"
+            self.uploads[upload] = {
+                "length": int(request.headers["x-goog-upload-header-content-length"]),
+                "type": request.headers["x-goog-upload-header-content-type"],
+            }
+            return httpx.Response(200, headers={"x-goog-upload-url": upload})
+        if request.url.host == "upload.test":
+            started = self.uploads[str(request.url)]
+            assert request.headers["x-goog-upload-command"] == "upload, finalize"
+            assert len(request.content) == started["length"]
+            name = f"files/in-{len(self.files)}"
+            self.files[name] = request.content
+            return httpx.Response(200, json={"file": {"name": name}})
+        if request.url.path.startswith("/download/v1beta/"):
+            assert request.url.params["alt"] == "media"
+            name = request.url.path.removeprefix("/download/v1beta/").removesuffix(":download")
+            return httpx.Response(200, content=self.files[name])
         path = request.url.path.removeprefix("/v1beta/")
         if path.endswith(":generateContent"):
             self.live.append(request)
             return httpx.Response(200, json=first_sentence_answer(json.loads(request.content)))
         if path.endswith(":batchGenerateContent"):
+            self.bodies.append(len(request.content))
             batch = json.loads(request.content)["batch"]
+            if file := batch["inputConfig"].get("fileName"):
+                assert file in self.files, "the batch names a file that was never uploaded"
             # Nanosecond fractions, as the provider sends them.
             batch["at"] = self.now.strftime("%Y-%m-%dT%H:%M:%S.%f") + "123Z"
             self.created.append(batch)
@@ -86,7 +125,12 @@ class FakeGeminiBatches:
         return httpx.Response(200, json=self.operation(int(path.rsplit("/", 1)[1])))
 
     def requests(self, n: int) -> list[dict[str, Any]]:
-        requests: list[dict[str, Any]] = self.created[n - 1]["inputConfig"]["requests"]["requests"]
+        """The requests of batch `n`, in the inline shape even when sent as a file."""
+        config = self.created[n - 1]["inputConfig"]
+        if file := config.get("fileName"):
+            lines = [json.loads(line) for line in self.files[file].decode().splitlines()]
+            return [{"request": r["request"], "metadata": {"key": r["key"]}} for r in lines]
+        requests: list[dict[str, Any]] = config["requests"]["requests"]
         return requests
 
 
@@ -128,6 +172,7 @@ async def test_gemini_batches_custom_articles_once_and_charges_once() -> None:
     first = await run(store, fake, ledger, NOW, custom_cap=30)
     assert first.submitted == len(AXIS_IDS)
     (batch,) = fake.created
+    assert "requests" in batch["inputConfig"] and fake.files == {}  # small: sent inline
     token = batch["displayName"]
     requests = fake.requests(1)
     assert all(r["metadata"]["key"].startswith(f"{token}_") for r in requests)
@@ -231,6 +276,129 @@ async def test_a_crash_after_create_is_found_in_the_list_and_never_sent_twice(
     assert (done.adopted, done.collected, done.answered) == (1, 1, len(AXIS_IDS))
     assert len(fake.created) == 2
     assert ledger.days[(NOW + EVERY).date()] == pytest.approx(BATCH_USD * len(AXIS_IDS))
+
+
+#: Long Turkish article text: about 1.1 MB, so a few articles pass the inline limit.
+LONG_TR_TEXT = "Merkez Bankası politika faizini yüzde 50'de sabit tuttu. " * 20_000
+#: Gemini's cap on an inline batch body.
+PROVIDER_INLINE_CAP = 20_000_000
+
+
+async def test_long_articles_go_by_file_and_are_scored_once() -> None:
+    articles = [
+        replace(custom_article(f"own-{i}", "own", f"Uzun haber {i}"), text=LONG_TR_TEXT)
+        for i in range(6)
+    ]
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore(articles, ledger)
+    fake = FakeGeminiBatches()
+
+    first = await run(store, fake, ledger, NOW)
+    assert first.submitted == 6 * len(AXIS_IDS)
+    # Inline these would be well over the limit; the batch body only names the file.
+    inline = sum(len(json.dumps(r)) for r in fake.requests(1))
+    assert inline > gemini_scorer.INLINE_LIMIT
+    (batch,) = fake.created
+    assert set(batch["inputConfig"]) == {"fileName"}
+    assert fake.bodies[0] < PROVIDER_INLINE_CAP and gemini_scorer.INLINE_LIMIT < PROVIDER_INLINE_CAP
+    (upload,) = fake.uploads.values()
+    assert upload["type"] == "application/jsonl"
+    # Each line is a live `generateContent` body under its custom id.
+    token = batch["displayName"]
+    scorer, _ = worker(fake, store, ledger)
+    requests = fake.requests(1)
+    assert all(r["metadata"]["key"].startswith(f"{token}_") for r in requests)
+    expected = [
+        scorer.batch_params(score_text(a), language="tr", country="TR", axis=axis)
+        for a in articles
+        for axis in AXIS_IDS
+    ]
+    assert sorted(map(json.dumps, (r["request"] for r in requests))) == sorted(
+        map(json.dumps, expected)
+    )
+
+    # A restart while it runs sends nothing again.
+    assert (await run(store, fake, ledger, NOW + EVERY)).submitted == 0
+    assert len(fake.created) == 1 and len(fake.uploads) == 1
+
+    fake.ended.add("batches/1")
+    done = await run(store, fake, ledger, NOW + EVERY + timedelta(minutes=15))
+    assert (done.collected, done.answered, done.failed) == (1, 6 * len(AXIS_IDS), 0)
+    assert (await run(store, fake, ledger, NOW + 2 * EVERY)).collected == 0
+    day = (NOW + EVERY).date()
+    assert ledger.days[day] == pytest.approx(BATCH_USD * 6 * len(AXIS_IDS))
+
+    scorer, registry = worker(fake, store, ledger)
+    result = await score_pending(
+        store, SourcePriorScorer(), registry, now=NOW + timedelta(hours=7), limit=10,
+        batched=[scorer.version],
+    )  # fmt: skip
+    assert (result.articles, result.scored) == (6, 6 * len(AXIS_IDS))
+    assert fake.live == []
+    versions = blend_versions(SourcePriorScorer(), registry)
+    blended = store.rows[("own-3", "social", versions["social"])]
+    assert blended.basis == "llm" and blended.evidence[0].quote.startswith("Uzun haber 3")
+
+
+async def test_a_blocked_answer_in_a_file_batch_is_errored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gemini_scorer, "INLINE_LIMIT", 0)
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    fake = FakeGeminiBatches()
+    await run(store, fake, ledger, NOW)
+    fake.blocked.add(fake.requests(1)[0]["metadata"]["key"])
+    fake.ended.add("batches/1")
+    done = await run(store, fake, ledger, NOW + EVERY, max_attempts=1)
+    assert (done.answered, done.failed) == (len(AXIS_IDS) - 1, 1)
+    assert len(store.attempts) == 1
+
+
+async def test_a_refused_upload_leaves_the_pairs_pending(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gemini_scorer, "INLINE_LIMIT", 0)
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    fake = FakeGeminiBatches()
+    fake.refuse_upload = True
+    assert (await run(store, fake, ledger, NOW)).submitted == 0
+    assert fake.created == [] and store.batches == {}  # released: nothing held
+    fake.refuse_upload = False
+    assert (await run(store, fake, ledger, NOW + timedelta(minutes=5))).submitted == len(AXIS_IDS)
+    assert len(fake.created) == 1
+
+
+async def test_a_crash_after_a_file_batch_is_adopted_from_its_answer_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gemini_scorer, "INLINE_LIMIT", 0)
+    monkeypatch.setattr("worker.batch_step.SAVE_DELAY", 0)
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    fake = FakeGeminiBatches()
+    submitted = store.submitted
+
+    async def crash_on_save(batch_id: str, provider_id: str) -> None:
+        raise ConnectionError("database gone")
+
+    monkeypatch.setattr(store, "submitted", crash_on_save)
+    await run(store, fake, ledger, NOW)
+    monkeypatch.setattr(store, "submitted", submitted)
+    assert len(fake.created) == 1
+
+    held = await run(store, fake, ledger, NOW + EVERY)  # stale, but still running
+    assert (held.held, held.released, held.submitted) == (1, 0, 0)
+    fake.ended.add("batches/1")
+    done = await run(store, fake, ledger, NOW + EVERY + timedelta(minutes=15))
+    assert (done.adopted, done.collected, done.answered) == (1, 1, len(AXIS_IDS))
+    assert len(fake.created) == 1 and len(fake.uploads) == 1
+
+
+def test_responses_file_is_read_from_the_response_or_metadata() -> None:
+    assert responses_file({"response": {"responsesFile": "files/a"}}) == "files/a"
+    assert responses_file({"metadata": {"output": {"responsesFile": "files/b"}}}) == "files/b"
+    inline = {"response": {"inlinedResponses": {"inlinedResponses": [{"key": "x"}]}}}
+    assert responses_file(inline) is None
 
 
 async def test_claude_and_gemini_keep_their_batches_apart() -> None:
