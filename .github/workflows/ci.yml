@@ -52,6 +52,8 @@ jobs:
         run: |
           bad=$(git ls-files -s -- '*.sh' | awk '$1 != "100755" {print $4}')
           [ -z "$bad" ] || { echo "::error::not executable (run git update-index --chmod=+x): $bad"; exit 1; }
+      - name: Lint the server scripts (shellcheck)
+        run: shellcheck --severity=warning infra/prod/*.sh
       - name: Test the board script (scripts/board.sh)
         run: bash scripts/board.test.sh
       - name: Test the review label script (scripts/review-label.sh)

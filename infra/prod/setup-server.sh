@@ -3,7 +3,8 @@
 # a key that already works, because it turns password logins off (docs/runbooks/cloud-server.md):
 #   ssh root@<server> 'cat > setup-server.sh && bash setup-server.sh <user> </dev/null' < infra/prod/setup-server.sh
 # Installs Docker, creates <user> (Docker access, no sudo, root's SSH keys), adds swap and a
-# firewall that only lets SSH in, prefers IPv4, then restarts the server. Safe to run again.
+# firewall that only lets SSH in, turns IPv6 off, then restarts the server. Safe to run again.
+# For another timezone than Europe/Istanbul, put TZ=<zone> before `bash`, e.g. TZ=Europe/Berlin.
 set -euo pipefail
 [ $# -eq 1 ] || { echo "usage: $0 <user>" >&2; exit 2; }
 user="$1"
@@ -16,7 +17,7 @@ apt=(apt-get -y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confold)
 "${apt[@]}" update
 "${apt[@]}" upgrade
 "${apt[@]}" install curl ufw rclone cron unattended-upgrades
-timedatectl set-timezone Europe/Istanbul   # backup.sh's 03:30 is local time
+timedatectl set-timezone "${TZ:-Europe/Istanbul}"   # backup.sh's 03:30 is local time
 
 command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
 systemctl enable --now docker cron
@@ -32,6 +33,7 @@ if [ ! -f /swapfile ]; then
 fi
 
 # Image downloads from GHCR kept being reset over the server's IPv6 route (2026-12-27).
+# A workaround, not a requirement: on another host, or once pulls work over IPv6, try without it.
 printf 'net.ipv6.conf.all.disable_ipv6=1\nnet.ipv6.conf.default.disable_ipv6=1\n' > /etc/sysctl.d/99-no-ipv6.conf
 
 # Only SSH comes in: the site uses cloudflared's outgoing connection.
