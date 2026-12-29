@@ -44,7 +44,7 @@ sets `scoring_source` to the source's id, and every call recorded meanwhile is a
 `custom_source_usage` for that day and source.
 
 Batch API (#888): with custom-source batches on, the score step sets `batch_only` while it
-scores an article of a custom source. A batchable scorer (Claude) then answers only from
+scores an article of a custom source. A batchable scorer (Claude, Gemini) then answers only from
 stored batch answers and raises `AwaitingBatch` (a `BudgetExhausted`) instead of calling.
 """
 

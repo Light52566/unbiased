@@ -87,8 +87,8 @@ class Settings(BaseSettings):
     #: the scoring window. Curated sources are not capped.
     custom_source_daily_articles: int = Field(default=30, ge=1)
     #: Hours between two Batch API runs for articles of custom sources (#888): they are sent
-    #: to Claude in one batch at most this often and scored once the batch returns, at the
-    #: batch price. 0 = score them in real time like curated feeds.
+    #: to Claude and Gemini (#911), one batch each, at most this often and scored once the
+    #: batch returns, at the batch price. 0 = score them in real time like curated feeds.
     custom_batch_hours: float = Field(default=6, ge=0, le=24)
     #: Batch price as a share of the live price, for the recorded cost of batch answers.
     llm_batch_discount: float = Field(default=0.5, gt=0, le=1)

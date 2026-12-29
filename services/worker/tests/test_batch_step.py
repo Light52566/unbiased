@@ -99,18 +99,22 @@ class MemoryBatchStore(MemoryScoreStore):
         self.answers: dict[str, str] = {}
         self.claims = 0
 
-    async def last_submitted_at(self) -> datetime | None:
-        return max((b["at"] for b in self.batches.values()), default=None)
+    async def last_submitted_at(self, model: str) -> datetime | None:
+        return max((b["at"] for b in self.batches.values() if b["model"] == model), default=None)
 
-    async def stale_batches(self, *, before: datetime) -> list[tuple[str, datetime]]:
+    async def stale_batches(self, model: str, *, before: datetime) -> list[tuple[str, datetime]]:
         return [
             (k, b["at"])
             for k, b in self.batches.items()
-            if b["status"] == "submitting" and b["at"] < before
+            if b["model"] == model and b["status"] == "submitting" and b["at"] < before
         ]
 
-    async def open_batches(self) -> list[tuple[str, str]]:
-        return [(k, b["provider"]) for k, b in self.batches.items() if b["status"] == "in_progress"]
+    async def open_batches(self, model: str) -> list[tuple[str, str]]:
+        return [
+            (k, b["provider"])
+            for k, b in self.batches.items()
+            if b["model"] == model and b["status"] == "in_progress"
+        ]
 
     async def claim(
         self, model: str, items: Sequence[BatchItem], *, now: datetime
@@ -120,7 +124,9 @@ class MemoryBatchStore(MemoryScoreStore):
         taken = [i for i in items if self.batch_state.get(pair(i), "failed") == "failed"]
         for i in taken:
             self.batch_state[pair(i)] = "submitted"
-        self.batches[batch_id] = {"status": "submitting", "at": now, "provider": None}
+        self.batches[batch_id] = {
+            "status": "submitting", "at": now, "provider": None, "model": model
+        }  # fmt: skip
         self.items[batch_id] = taken
         return batch_id, taken
 
@@ -252,7 +258,7 @@ async def test_custom_articles_are_batched_once_and_scored_from_the_answers() ->
         registry,
         now=NOW + timedelta(hours=7),
         limit=10,
-        batched=scorer.version,
+        batched=[scorer.version],
     )
     assert result.articles == 2 and result.scored == 2 * len(AXIS_IDS)
     assert len(client.messages.calls) == len(AXIS_IDS)  # the curated article only
@@ -266,7 +272,7 @@ async def test_custom_articles_wait_for_their_batch() -> None:
     store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
     scorer, registry = worker(batch_client(), store, ledger)
     result = await score_pending(
-        store, SourcePriorScorer(), registry, now=NOW, limit=10, batched=scorer.version
+        store, SourcePriorScorer(), registry, now=NOW, limit=10, batched=[scorer.version]
     )
     assert result.articles == 0
 
@@ -457,11 +463,11 @@ async def test_postgres_batch_survives_a_restart(pg_pool: AsyncConnectionPool[An
         now=NOW + EVERY,
         max_attempts=4,
         limit=10,
-        batched=scorer.version,
+        batched=[scorer.version],
     )
     assert [a.id for a in picked] == [article]
     result = await score_pending(
-        store, SourcePriorScorer(), registry, now=NOW + EVERY, limit=10, batched=scorer.version
+        store, SourcePriorScorer(), registry, now=NOW + EVERY, limit=10, batched=[scorer.version]
     )
     # Two axes from stored answers; the axis whose request expired waits for its batch.
     assert (result.scored, result.over_budget) == (len(AXIS_IDS) - 1, 1)
