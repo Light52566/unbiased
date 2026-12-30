@@ -137,6 +137,11 @@ const app = createApp({
     rateLimit: { clientKey: clientAddress(process.env.TRUST_PROXY === '1') },
   },
   recordClient: adminStore?.recordClient,
+  newClientsRateLimit: {
+    limit: envInt(process.env.NEW_CLIENTS_RATE_LIMIT, 30),
+    windowMs: envInt(process.env.NEW_CLIENTS_RATE_WINDOW_SECONDS, 3600) * 1000,
+    clientKey: clientAddress(process.env.TRUST_PROXY === '1'),
+  },
   auth,
   magicLinkRateLimit: {
     limit: envInt(process.env.MAGIC_LINK_RATE_LIMIT, 10),

@@ -22,7 +22,13 @@ import {
   type ListEvents,
 } from './events.js';
 import { AUTH_MOUNT, sessionMiddleware, type AuthService } from './auth.js';
-import { registerAdminRoutes, trackActiveClients, type AdminDeps } from './admin.js';
+import {
+  DEFAULT_NEW_CLIENTS_LIMIT,
+  DEFAULT_NEW_CLIENTS_WINDOW_MS,
+  registerAdminRoutes,
+  trackActiveClients,
+  type AdminDeps,
+} from './admin.js';
 import type { AdminStore } from './admin-store.js';
 import {
   clientAddress,
@@ -118,6 +124,14 @@ export interface AppDeps {
   admin?: AdminDeps;
   /** Counts app installs that load the feed (active users). Omit to count nothing. */
   recordClient?: AdminStore['recordClient'];
+  /**
+   * New install ids one client address may add to the active-user count per window, so a
+   * script inventing ids can't inflate it. Defaults to 30 per hour by socket address.
+   */
+  newClientsRateLimit?: Partial<Pick<RateLimitOptions, 'windowMs'>> & {
+    limit?: number;
+    clientKey?: (c: Context) => string;
+  };
   /** Accounts (Better Auth). Omit and /auth/* answers 503 and every request is anonymous. */
   auth?: AuthService;
   /**
@@ -619,7 +633,12 @@ export function createApp(deps: AppDeps) {
   // Active installs: from /feed when it reaches us, and from the app's daily POST /ping, which
   // the CDN never caches (#875). One counter, so the same install is recorded once a day.
   if (deps.recordClient) {
-    const trackClients = trackActiveClients(deps.recordClient);
+    const trackClients = trackActiveClients(deps.recordClient, undefined, {
+      limit: deps.newClientsRateLimit?.limit ?? DEFAULT_NEW_CLIENTS_LIMIT,
+      windowMs: deps.newClientsRateLimit?.windowMs ?? DEFAULT_NEW_CLIENTS_WINDOW_MS,
+      clientKey: deps.newClientsRateLimit?.clientKey ?? clientAddress(false),
+      store: deps.rateLimitStore,
+    });
     app.use('/feed', trackClients);
     app.use('/ping', (c, next) => (c.req.method === 'POST' ? trackClients(c, next) : next()));
   }

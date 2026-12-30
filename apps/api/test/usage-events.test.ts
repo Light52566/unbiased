@@ -67,6 +67,10 @@ describe('POST /usage-events', () => {
       { event: 'feed_open', installId: INSTALL, articleId: 'a1' },
       { event: 'feed_open', installId: INSTALL, note: 'serbest metin' },
       { event: 'feed_open', installId: 'not-a-uuid' },
+      { event: 'feed_open', installId: '3f1c2a9e-6b1d-1c8e-9a0f-2b7d5e4c1a00' }, // not v4
+      { event: 'feed_open', installId: `${INSTALL}0` },
+      { event: 'feed_open', installId: 'a'.repeat(500) },
+      { event: 'feed_open', installId: 42 },
       { event: 'feed_open' },
       'not json',
     ]) {
