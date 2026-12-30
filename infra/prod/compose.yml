@@ -84,6 +84,8 @@ services:
     environment:
       DATABASE_URL: postgresql://unbiased:${POSTGRES_PASSWORD}@postgres:5432/unbiased
       REDIS_URL: redis://redis:6379
+      # The Sentry cron check-in asks the API's /health/ready after each fetch run (#960).
+      API_INTERNAL_URL: http://api:3000
     volumes:
       # HF_HOME in the worker image. BGE-M3 (~2 GB) downloads here once; the volume keeps
       # it across deploys and restarts. Clear it with `docker volume rm unbiased_hf-cache`.
