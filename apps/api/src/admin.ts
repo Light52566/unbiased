@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import {
   AdminStatsSchema,
   CLIENT_ID_HEADER,
+  INSTALL_ID_PATTERN,
   LlmControlUpdateSchema,
   SPEND_TIERS,
   SourceActiveUpdateSchema,
@@ -14,10 +15,16 @@ import {
   type StatsPeriod,
 } from '@unbiased/shared';
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 
 import { periodStart, type AdminStore, type LlmControlRow } from './admin-store.js';
-import { clientAddress, rateLimit, type RateLimitOptions } from './rate-limit.js';
+import {
+  clientAddress,
+  memoryStore,
+  rateLimit,
+  type RateLimitOptions,
+  type RateLimitStore,
+} from './rate-limit.js';
 
 /**
  * Admin dashboard routes (GET /admin/stats, POST /admin/llm-control, GET /admin/sources,
@@ -273,24 +280,41 @@ export function registerAdminRoutes(app: OpenAPIHono, deps: AdminDeps): void {
   });
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SEEN = 100_000;
+
+/** Install ids one client address may add to the active-user count per window (#931). */
+export const DEFAULT_NEW_CLIENTS_LIMIT = 30;
+export const DEFAULT_NEW_CLIENTS_WINDOW_MS = 60 * 60_000;
+
+/** Caps how many install ids not yet seen today one client address can have counted. */
+export interface NewClientsLimit {
+  limit: number;
+  windowMs: number;
+  /** The client address (as the other limiters key on it). */
+  clientKey: (c: Context) => string;
+  /** Shared counter store (Redis in production). Default: this process's memory. */
+  store?: RateLimitStore;
+}
 
 /**
  * Counts the app install behind a GET /feed or POST /ping as active today: the random
- * install id in the `x-unbiased-client` header is hashed and stored once per UTC day. Runs
- * after the response is built and never fails the request.
+ * install id in the `x-unbiased-client` header (a v4 UUID, else ignored) is hashed and stored
+ * once per UTC day. With `newClients`, an address that sends more new ids than its budget
+ * (a script inventing ids) has the extra ones dropped until its window resets. Runs after the
+ * response is built and never fails the request.
  */
 export function trackActiveClients(
   record: AdminStore['recordClient'],
   now: () => Date = () => new Date(),
+  newClients?: NewClientsLimit,
 ): MiddlewareHandler {
   let seenDay = '';
   const seen = new Set<string>();
+  const store = newClients?.store ?? memoryStore({ now: () => now().getTime() });
   return async (c, next) => {
     await next();
     const id = c.req.header(CLIENT_ID_HEADER);
-    if (!id || !UUID.test(id) || c.res.status >= 400) return;
+    if (!id || !INSTALL_ID_PATTERN.test(id) || c.res.status >= 400) return;
     const day = now().toISOString().slice(0, 10);
     if (day !== seenDay || seen.size >= MAX_SEEN) {
       seen.clear();
@@ -298,7 +322,18 @@ export function trackActiveClients(
     }
     const hash = createHash('sha256').update(id.toLowerCase()).digest('hex');
     if (seen.has(hash)) return;
-    seen.add(hash);
+    seen.add(hash); // Before any await, so concurrent requests with this id count it once.
+    if (newClients) {
+      const key = `active-clients:new:${newClients.clientKey(c)}`;
+      const over = await store
+        .hit(key, newClients.windowMs)
+        .then(({ count }) => count > newClients.limit)
+        .catch(() => false); // A failing store must not stop the count.
+      if (over) {
+        seen.delete(hash); // Counted later if it is a real install that keeps coming back.
+        return;
+      }
+    }
     record(day, hash).catch((error: unknown) => {
       seen.delete(hash);
       console.warn('could not record an active client', error);

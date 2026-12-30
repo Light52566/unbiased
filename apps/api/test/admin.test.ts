@@ -388,4 +388,85 @@ describe('active clients', () => {
     await middleware(ctx(500), async () => {});
     expect(record.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['2026-12-11', '2026-12-12']);
   });
+
+  it('counts only v4 install ids of the right length (#931)', async () => {
+    const record = vi.fn(async () => {});
+    const middleware = trackActiveClients(record);
+    const send = (id: string) =>
+      middleware(
+        { req: { header: () => id }, res: { status: 200 } } as unknown as Parameters<
+          typeof middleware
+        >[0],
+        async () => {},
+      );
+    for (const bad of [
+      '0b9a6c4e-5f3d-1e2a-8c1b-7d6e5f4a3b2c', // v1
+      '0b9a6c4e-5f3d-4e2a-cc1b-7d6e5f4a3b2c', // wrong variant
+      '00000000-0000-0000-0000-000000000000',
+      `{${ID}}`,
+      ` ${ID}`,
+      `${ID}0`,
+      ID.replaceAll('-', ''),
+      'x'.repeat(10_000),
+    ]) {
+      await send(bad);
+    }
+    expect(record).not.toHaveBeenCalled();
+    await send(ID.toUpperCase());
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a burst of new install ids from one address, not from others (#931)', async () => {
+    const record = vi.fn(async () => {});
+    const app = createApp({
+      version: 'test',
+      checkDb: async () => 'ok',
+      listFeed: async () => ({ items: [], nextCursor: null }),
+      recordClient: record,
+      newClientsRateLimit: { limit: 3, clientKey: (c) => c.req.header('x-test-ip') ?? 'none' },
+    });
+    const ping = (ip: string, id: string) =>
+      app.request('/ping', {
+        method: 'POST',
+        headers: { [CLIENT_ID_HEADER]: id, 'x-test-ip': ip },
+      });
+    const ids = Array.from(
+      { length: 10 },
+      (_, i) => `${ID.slice(0, -2)}${String(i).padStart(2, '0')}`,
+    );
+    for (const id of ids) {
+      expect((await ping('198.51.100.1', id)).status).toBe(204); // Never fails the request.
+    }
+    expect(record).toHaveBeenCalledTimes(3);
+    // An install already counted today is not a new one and costs nothing.
+    await ping('198.51.100.1', ids[0]!);
+    expect(record).toHaveBeenCalledTimes(3);
+    // Another address has its own budget.
+    await ping('198.51.100.2', ids[9]!);
+    expect(record).toHaveBeenCalledTimes(4);
+  });
+
+  it('counts a dropped install once its address has budget again', async () => {
+    let now = new Date('2026-12-11T10:00:00Z');
+    const record = vi.fn(async () => {});
+    const middleware = trackActiveClients(record, () => now, {
+      limit: 1,
+      windowMs: 60_000,
+      clientKey: () => '198.51.100.1',
+    });
+    const send = (id: string) =>
+      middleware(
+        { req: { header: () => id }, res: { status: 200 } } as unknown as Parameters<
+          typeof middleware
+        >[0],
+        async () => {},
+      );
+    const other = `${ID.slice(0, -1)}d`;
+    await send(ID);
+    await send(other); // Over the budget: dropped.
+    expect(record).toHaveBeenCalledTimes(1);
+    now = new Date('2026-12-11T10:01:01Z');
+    await send(other);
+    expect(record).toHaveBeenCalledTimes(2);
+  });
 });

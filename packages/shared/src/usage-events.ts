@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { InstallIdSchema } from './admin.ts';
+
 /**
  * The only usage events the app may send (POST /usage-events), in funnel order. Sent only
  * after the reader agrees to usage analytics (#920). Paywall and purchase events come later.
@@ -15,7 +17,7 @@ export type UsageEventName = z.infer<typeof UsageEventNameSchema>;
  */
 export const UsageEventInputSchema = z.strictObject({
   event: UsageEventNameSchema,
-  installId: z.uuid(),
+  installId: InstallIdSchema,
 });
 export type UsageEventInput = z.infer<typeof UsageEventInputSchema>;
 

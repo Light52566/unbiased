@@ -186,6 +186,14 @@ export type LlmControlUpdate = z.infer<typeof LlmControlUpdateSchema>;
 /** Header carrying the app's anonymous install id, for the active-user count. */
 export const CLIENT_ID_HEADER = 'x-unbiased-client';
 
+/**
+ * An app install id, as the app makes them (`randomId` in apps/app): a random v4 UUID, 36
+ * characters, either case. Anything else (other UUID versions, braces, padding) is refused.
+ */
+export const INSTALL_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const InstallIdSchema = z.string().length(36).regex(INSTALL_ID_PATTERN);
+
 /** One source on the dashboard's source list (GET /admin/sources). */
 export const AdminSourceSchema = z.object({
   id: z.string(),
