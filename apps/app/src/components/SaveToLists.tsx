@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useDialogA11y } from '@/a11y/dialogA11y';
 import { useDialogFocus } from '@/a11y/useDialogFocus';
 import { randomId } from '@/api/clientId';
 import { FeedNameForm } from '@/components/FeedNameForm';
@@ -52,6 +53,7 @@ export function SaveToLists({ article, lists }: Props) {
   const label = savedLabel(lists, article.id, t);
   const close = () => (setOpen(false), setCreating(false));
   const { dialogRef, openerRef } = useDialogFocus(open);
+  const dialog = useDialogA11y(open, t('lists.pickerTitle'));
 
   const pill = (text: string, active: boolean) => (
     <Text style={{ color: active ? colors.background : colors.primary, fontSize: fontSize.sm }}>
@@ -80,7 +82,13 @@ export function SaveToLists({ article, lists }: Props) {
       >
         {pill(label, anySaved)}
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+      <Modal
+        visible={open}
+        transparent
+        animationType="fade"
+        onRequestClose={close}
+        {...dialog.modal}
+      >
         <View style={[styles.backdrop, { padding: spacing.md }]}>
           {/* Behind the dialog, not around it, so taps inside never reach it. */}
           <Pressable
@@ -92,10 +100,7 @@ export function SaveToLists({ article, lists }: Props) {
           <View
             ref={dialogRef}
             testID="save-to-lists"
-            accessibilityViewIsModal
-            aria-modal
-            role="dialog"
-            aria-label={t('lists.pickerTitle')}
+            {...dialog.content}
             style={[
               styles.dialog,
               web && styles.dialogWeb,

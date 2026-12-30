@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, type ColorValue } from 'react-native';
 
+import { mainScreenLayout } from '@/components/ScreenMain';
 import { scrollToTopHeader } from '@/components/scrollToTopHeader';
 import { TabHeader, TopBarProvider } from '@/components/TopBar';
 import { useTheme } from '@/theme/useTheme';
@@ -52,6 +53,7 @@ export default function TabsLayout() {
       {(topBar) => (
         <Tabs
           screenListeners={{ focus: topBar.onTabFocus }}
+          screenLayout={mainScreenLayout}
           screenOptions={{
             ...scrollToTopHeader,
             tabBarActiveTintColor: colors.tabActive,

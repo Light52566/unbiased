@@ -1,6 +1,6 @@
 import type { Axis, LocalizedText } from '@unbiased/shared';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { type BiasMeterStrings, getBiasMeterStrings, interpolate } from './biasMeterStrings';
 import { toggleA11y } from './toggleA11y';
@@ -157,7 +157,9 @@ export function BiasMeter(props: BiasMeterProps) {
     <View style={styles.container}>
       <View
         accessible
-        accessibilityRole="text"
+        // On web "text" renders a plain div, where screen readers may ignore the label
+        // (axe's aria-prohibited-attr); role="img" allows one. The apps keep "text".
+        accessibilityRole={Platform.OS === 'web' ? 'image' : 'text'}
         accessibilityLabel={label}
         testID="bias-meter"
         style={styles.meter}

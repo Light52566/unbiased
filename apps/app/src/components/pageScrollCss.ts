@@ -23,7 +23,8 @@ export const pageScrollCss = [
   // The page behind an open dialog stays still.
   'html:has([role="dialog"][aria-modal="true"]){overflow:hidden}',
 
-  `div:has(${PAGE}){position:relative!important;flex:1 0 auto!important;overflow:visible!important}`,
+  // `main` is the landmark around each screen (see `ScreenMain.tsx`).
+  `:is(div,main):has(${PAGE}){position:relative!important;flex:1 0 auto!important;overflow:visible!important}`,
   // Screens behind keep their layout, so that going back finds everything where it was, but
   // they are cut to the size of the screen in front.
   'div[inert]{display:flex!important;visibility:hidden!important;overflow:hidden!important}',

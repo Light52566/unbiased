@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, StyleSheet, View } from 'react-native';
 
+import { useDialogA11y } from '@/a11y/dialogA11y';
 import { useDialogFocus } from '@/a11y/useDialogFocus';
 import { Intro } from '@/components/Intro';
 import { UsageConsent } from '@/components/UsageConsent';
@@ -23,6 +24,10 @@ export function FirstRunIntro() {
   const pathname = usePathname();
   const [step, setStep] = useState<Step>('none');
   const { dialogRef } = useDialogFocus(step !== 'none');
+  const dialog = useDialogA11y(
+    step !== 'none' && pathname !== '/intro',
+    t(step === 'consent' ? 'usageEvents.dialogLabel' : 'intro.dialogLabel'),
+  );
 
   useEffect(() => {
     let live = true;
@@ -65,15 +70,9 @@ export function FirstRunIntro() {
       animationType="fade"
       // Back on Android closes the intro; the usage question needs a real answer.
       onRequestClose={step === 'intro' ? closeIntro : () => {}}
+      {...dialog.modal}
     >
-      <View
-        ref={dialogRef}
-        accessibilityViewIsModal
-        aria-modal
-        role="dialog"
-        aria-label={t(step === 'intro' ? 'intro.dialogLabel' : 'usageEvents.dialogLabel')}
-        style={styles.fill}
-      >
+      <View ref={dialogRef} {...dialog.content} style={styles.fill}>
         {step === 'intro' ? <Intro onClose={closeIntro} /> : <UsageConsent onAnswer={answer} />}
       </View>
     </Modal>

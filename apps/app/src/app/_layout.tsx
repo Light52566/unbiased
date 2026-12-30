@@ -8,6 +8,7 @@ import { useActivePing } from '@/api/activePing';
 import { makeQueryClient } from '@/api/queryClient';
 import { FirstRunIntro } from '@/components/FirstRunIntro';
 import { useHomeBackOptions } from '@/components/HomeBack';
+import { rootScreenLayout } from '@/components/ScreenMain';
 import { scrollToTopHeader } from '@/components/scrollToTopHeader';
 import { WebFooter } from '@/components/WebFooter';
 import { useDeviceLocale } from '@/i18n';
@@ -46,7 +47,10 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <SettingsSync />
       <ThemeProvider value={navTheme}>
-        <Stack screenOptions={{ headerShown: false, ...scrollToTopHeader, ...backOptions }}>
+        <Stack
+          screenOptions={{ headerShown: false, ...scrollToTopHeader, ...backOptions }}
+          screenLayout={rootScreenLayout}
+        >
           <Stack.Screen
             name="sources"
             options={{
