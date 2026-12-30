@@ -21,6 +21,7 @@ import {
   View,
 } from 'react-native';
 
+import { useDialogA11y } from '@/a11y/dialogA11y';
 import { useAxes } from '@/axes/useAxisPrefs';
 import { AxisBalanceEditor } from '@/components/AxisBalanceEditor';
 import { BALANCE_PRESETS, balancedOrder, presetOf, withAxisBalance } from '@/feed/balance';
@@ -72,6 +73,7 @@ export function FeedFilters({
   const { t, i18n } = useTranslation();
   const { colors, spacing, fontSize, radius } = useTheme();
   const [open, setOpen] = useState(false);
+  const dialog = useDialogA11y(open, t('filters.title'));
   // Countries whose sources are shown in the sheet; all start collapsed.
   const [expanded, setExpanded] = useState<string[]>([]);
   // Axes (GET /axes) label the range controls and axis chips; load them only when shown.
@@ -371,6 +373,8 @@ export function FeedFilters({
         transparent
         animationType={web ? 'fade' : 'slide'}
         onRequestClose={() => setOpen(false)}
+        // Names the dialog React Native Web's Modal renders; the apps are unchanged.
+        {...dialog.modal}
       >
         <View style={[styles.backdrop, web ? styles.side : styles.bottom]}>
           {/* Behind the sheet, not around it, so taps inside the sheet never reach it. */}

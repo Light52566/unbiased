@@ -43,6 +43,12 @@ describe('BiasMeter', () => {
     expect(screen.queryByText('Uncalibrated')).toBeNull();
   });
 
+  // On web it is role="img" (apps/app a11y-axe.web.test.tsx); the apps keep "text".
+  it('is one text element for screen readers in the apps', async () => {
+    await render(<BiasMeter axis={economic} value={0.4} calibrated locale="tr" colors={colors} />);
+    expect(screen.getByTestId('bias-meter').props.accessibilityRole).toBe('text');
+  });
+
   it('renders an uncalibrated score in Turkish (snapshot, tr)', async () => {
     await render(
       <BiasMeter

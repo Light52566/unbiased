@@ -26,17 +26,19 @@ export function HomeBackButton({ tab, inline = false }: { tab: HomeTab; inline?:
   const { t } = useTranslation();
   const { colors, spacing, fontSize } = useTheme();
   const name = tab === 'feed' ? t('tabs.feed') : t('tabs.events');
+  // The inline link's label is its visible words, so voice control finds it by what it says.
+  const label = inline ? t('nav.goTo', { screen: name }) : t('nav.backTo', { screen: name });
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={t('nav.backTo', { screen: name })}
+      accessibilityLabel={label}
       testID={inline ? `go-to-${tab}` : 'header-home-back'}
       hitSlop={8}
       onPress={() => router.replace(HREF[tab])}
       style={inline ? { paddingVertical: spacing.sm } : { paddingHorizontal: spacing.sm }}
     >
       <Text style={{ color: colors.primary, fontSize: fontSize.md }}>
-        {inline ? t('nav.goTo', { screen: name }) : `‹ ${name}`}
+        {inline ? label : `‹ ${name}`}
       </Text>
     </Pressable>
   );
