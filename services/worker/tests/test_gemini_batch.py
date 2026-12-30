@@ -1,6 +1,14 @@
-"""Gemini Batch API for custom sources (#911), with a fake provider and Turkish articles."""
+"""Gemini Batch API for custom sources (#911), with a fake provider and Turkish articles.
 
+The live test against the real Batch API (#937) is marked `llm`; see its docstring.
+"""
+
+import asyncio
 import json
+import logging
+import os
+import secrets
+import time
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -15,14 +23,21 @@ from test_score_step import NOW, add_tr_article, custom_article
 
 from worker import gemini_scorer
 from worker.batch_step import BatchAnswers, refused, run_batches
-from worker.budget import DailyBudget, MemorySpendLedger
+from worker.budget import DailyBudget, MemorySpendLedger, batch_only
 from worker.config import Settings
-from worker.gemini_scorer import GeminiRubricScorer, created_at, responses_file
+from worker.gemini_scorer import (
+    API_ROOT,
+    TIMEOUT,
+    GeminiRubricScorer,
+    build_gemini_scorer,
+    created_at,
+    responses_file,
+)
 from worker.jobs import batch_scorers, build_scorers
 from worker.llm_scorer import LLMRubricScorer, MemoryCache
 from worker.prior import SourcePriorScorer
 from worker.score_step import blend_versions, score_pending, score_text
-from worker.scoring import AXIS_IDS, ScorerRegistry
+from worker.scoring import AXIS_IDS, AxisId, ScorerRegistry, check_score
 from worker.store import PostgresBatchStore
 
 EVERY = timedelta(hours=6)
@@ -529,3 +544,82 @@ async def test_postgres_gemini_batch_survives_a_restart(
         ]
         cur = await conn.execute("SELECT model, provider_id, status FROM llm_batches")
         assert [tuple(r) for r in await cur.fetchall()] == [("gemini-test", "batches/1", "ended")]
+
+
+#: Longest wait for the live batch to end. Gemini targets 24 hours for a batch; a one-request
+#: batch usually ends in minutes, so the test gives up (and cancels the batch) after this.
+LIVE_BATCH_TIMEOUT_S = float(os.environ.get("GEMINI_BATCH_TIMEOUT_S", "900"))
+LIVE_POLL_S = 15.0
+
+
+@pytest.mark.llm
+async def test_live_gemini_batch_create_retrieve_results_and_list() -> None:
+    """One Turkish custom article on one axis through the real Gemini Batch API (#937).
+
+    Checks the wire format the fake assumes: `metadata.key` echoed on the answer,
+    `inlinedResponses`, `BATCH_STATE_*` / `done`, and the `operations` list. Run with:
+
+        cd services/worker && GEMINI_API_KEY=... uv run pytest -m llm \\
+            tests/test_gemini_batch.py::test_live_gemini_batch_create_retrieve_results_and_list
+
+    GEMINI_BATCH_TIMEOUT_S (default 900) caps the polling.
+    """
+    settings = Settings()
+    api_key = settings.gemini_api_key
+    if not api_key:
+        pytest.skip("GEMINI_API_KEY not set")
+    axis: AxisId = "economic"
+    text = score_text(custom_article("live-1", "live"))
+    kw: dict[str, Any] = {"language": "tr", "country": "TR", "axis": axis}
+    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+        cache = MemoryCache()
+        scorer = build_gemini_scorer(settings, cache=cache, client=client)
+        batches = scorer.batches
+        custom_id = f"live-{secrets.token_hex(6)}_0"
+        params = scorer.batch_params(text, **kw)
+
+        batch = await batches.create(requests=[{"custom_id": custom_id, "params": params}])
+        assert batch.id.startswith("batches/")
+        ended = False
+        try:
+            deadline = time.monotonic() + LIVE_BATCH_TIMEOUT_S
+            while not ended:
+                ended = (await batches.retrieve(batch.id)).processing_status == "ended"
+                if not ended and time.monotonic() > deadline:
+                    pytest.fail(f"{batch.id} not ended after {LIVE_BATCH_TIMEOUT_S:.0f}s")
+                if not ended:
+                    await asyncio.sleep(LIVE_POLL_S)
+        finally:
+            if not ended:  # do not leave a billed batch running
+                cancel = await client.post(
+                    f"{API_ROOT}{batch.id}:cancel", headers={"x-goog-api-key": api_key}
+                )
+                if cancel.is_error:
+                    logging.getLogger(__name__).warning(
+                        "cancel of %s failed (%s): %s; it may still be billed",
+                        batch.id,
+                        cancel.status_code,
+                        cancel.text,
+                    )
+
+        entries = [e async for e in await batches.results(batch.id)]
+        assert [e.custom_id for e in entries] == [custom_id]  # metadata.key echoed
+        (entry,) = entries
+        assert entry.result.type == "succeeded", "the answer was blocked or stopped early"
+        message = entry.result.message
+        assert message.usage.input_tokens > 0 and message.usage.output_tokens > 0
+        answer = "".join(b.text for b in message.content if b.type == "text")
+
+        # The answer parses as a score: stored under its cache key, it scores with no call.
+        await cache.set(scorer.cache_key(text, **kw), answer)
+        only = batch_only.set(True)
+        try:
+            result = await scorer.score(text, **kw)
+        finally:
+            batch_only.reset(only)
+        check_score(result, text=text, axis=axis, scorer_version=scorer.version)
+
+        listed = {b.id: b async for b in batches.list(limit=50)}
+        assert batch.id in listed, "the new batch is missing from the operations list"
+        assert listed[batch.id].processing_status == "ended"
+        assert listed[batch.id].created_at.year != 9999  # createTime was read
