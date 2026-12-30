@@ -188,6 +188,30 @@ describe('/auth/*', () => {
     expect(await me.json()).toEqual({ email: 'okur@example.org' });
   });
 
+  it('flags only the session made by the sign-in that created the account (#932)', async () => {
+    const { app, sent } = authApp({
+      secret: SECRET,
+      apiUrl: 'http://api.test/api',
+      magicLink: { smtpUrl: 'smtp://unused', from: 'noreply@example.org' },
+    });
+    const signIn = async (email: string) => {
+      await askForLink(app, email);
+      const link = new URL(sent.at(-1)!.url);
+      const verify = await app.request(`http://api.test/auth/magic-link/verify${link.search}`);
+      const cookie = verify.headers
+        .getSetCookie()
+        .map((c) => c.split(';')[0])
+        .join('; ');
+      const res = await app.request('http://api.test/auth/get-session', { headers: { cookie } });
+      return ((await res.json()) as { session: { newAccount?: boolean } }).session.newAccount;
+    };
+
+    expect(await signIn('okur@example.org')).toBe(true);
+    // The same account again moments later, as from another device: not a sign-up.
+    expect(await signIn('okur@example.org')).toBe(false);
+    expect(await signIn('diger@example.org')).toBe(true);
+  });
+
   it('hands the session cookie to the phone app on its unbiased:// redirect', async () => {
     const { app, sent } = authApp({
       secret: SECRET,

@@ -15,11 +15,10 @@ import { mockFeedPages } from '@/test-utils/mockFeed';
 import { themes } from '@/theme/tokens';
 import type * as UsageEvents from '@/usage/events';
 import {
-  isNewAccount,
   resetUsageEvents,
+  sendSignUp,
   sendUsageEvent,
   setUsageConsent,
-  SIGN_UP_WINDOW_MS,
   usageConsent,
 } from '@/usage/events';
 import * as usageStorage from '@/usage/storage';
@@ -127,11 +126,41 @@ describe('sendUsageEvent', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
-  it('counts a sign-in as a sign-up only for an account made moments ago', () => {
-    const now = Date.parse('2026-12-28T10:00:00Z');
-    expect(isNewAccount(new Date(now - 60_000), now)).toBe(true);
-    expect(isNewAccount(new Date(now - SIGN_UP_WINDOW_MS - 1), now)).toBe(false);
-    expect(isNewAccount(undefined, now)).toBe(false);
+  it('counts a sign-up only for the session the API flagged, once per session (#932)', async () => {
+    await setUsageConsent(true);
+    resetUsageEvents();
+    const fetchFn = fakeFetch();
+    let now = new Date('2026-12-28T10:00:00Z');
+    const signUp = (session: Parameters<typeof sendSignUp>[0]) =>
+      sendSignUp(session, 'https://api.test', fetchFn, () => now);
+
+    await signUp({ id: 's-old' });
+    await signUp({ id: 's-old', newAccount: false });
+    expect(fetchFn).not.toHaveBeenCalled();
+
+    await signUp({ id: 's-new', newAccount: true });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchFn.mock.calls[0]![1]?.body))).toMatchObject({
+      event: 'sign_up',
+    });
+
+    // A restart on another day still sees the flag on the same session: not counted again.
+    resetUsageEvents();
+    now = new Date('2026-12-29T10:00:00Z');
+    await signUp({ id: 's-new', newAccount: true });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries the sign-up again when it could not be sent', async () => {
+    await setUsageConsent(true);
+    resetUsageEvents();
+    const offline = jest.fn(async () => {
+      throw new Error('offline');
+    });
+    await sendSignUp({ id: 's-new', newAccount: true }, 'https://api.test', offline);
+    const fetchFn = fakeFetch();
+    await sendSignUp({ id: 's-new', newAccount: true }, 'https://api.test', fetchFn);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -230,8 +259,15 @@ describe('usage events question', () => {
     await press(await screen.findByRole('button', { name: en.yesLabel }));
     expect(await usageConsent()).toBe('yes');
 
-    // A sign-up: an account made just now.
-    await act(async () => fakeAuth.signIn('new@example.com', 'u-new', new Date()));
+    // A returning sign-in to an account made a minute ago, on another device: not a sign-up.
+    await act(async () => fakeAuth.signIn('old@example.com', 'u-old', { sessionId: 's-old' }));
+    await act(async () => {});
+    expect(usageCalls(fetchMock)).toHaveLength(0);
+
+    // A sign-up: the API flagged this session as the one that created the account.
+    await act(async () =>
+      fakeAuth.signIn('new@example.com', 'u-new', { newAccount: true, sessionId: 's-new' }),
+    );
     await act(async () => {});
     const signUps = usageCalls(fetchMock);
     expect(signUps).toHaveLength(1);
@@ -242,7 +278,9 @@ describe('usage events question', () => {
     expect(await usageStorage.readStoredUsage()).not.toContain('id');
 
     resetUsageEvents();
-    await act(async () => fakeAuth.signIn('other@example.com', 'u-other', new Date()));
+    await act(async () =>
+      fakeAuth.signIn('other@example.com', 'u-other', { newAccount: true, sessionId: 's-other' }),
+    );
     await act(async () => {});
     expect(usageCalls(fetchMock)).toHaveLength(1);
   });

@@ -146,6 +146,10 @@ export function createAuth(options: CreateAuthOptions) {
   const trustedOrigins = [...(options.trustedOrigins ?? []), `${APP_SCHEME}://`];
   // Apple posts the sign-in result back to the callback from its own origin.
   if (config.apple) trustedOrigins.push('https://appleid.apple.com');
+  // Requests that create an account (#932). Better Auth hands both database hooks of one
+  // request the same endpoint context, so the session made right after the user is flagged,
+  // and a later sign-in to the account, on any device, is not.
+  const creatingAccount = new WeakSet<object>();
 
   const auth = betterAuth({
     appName: 'Unbiased',
@@ -157,9 +161,28 @@ export function createAuth(options: CreateAuthOptions) {
     socialProviders,
     trustedOrigins,
     telemetry: { enabled: false },
+    session: {
+      additionalFields: {
+        // In get-session, so the app sends `sign_up` exactly once (usage events, #920).
+        newAccount: { type: 'boolean', required: false, defaultValue: false, input: false },
+      },
+    },
     databaseHooks: {
+      session: {
+        create: {
+          before: async (data, ctx) => {
+            if (!ctx || !creatingAccount.has(ctx)) return;
+            return { data: { ...data, newAccount: true } };
+          },
+        },
+      },
       user: {
         create: {
+          // Before, not after: after-hooks wait for the transaction, which can be after the
+          // session is made.
+          before: async (_data, ctx) => {
+            if (ctx) creatingAccount.add(ctx);
+          },
           after: async (created) => {
             if (!onUserCreated) return;
             // Sign-up must not fail over this; GET /lists makes a missing default list later.

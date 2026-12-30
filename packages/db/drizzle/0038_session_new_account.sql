@@ -1,0 +1,1 @@
+ALTER TABLE "session" ADD COLUMN "new_account" boolean DEFAULT false NOT NULL;

@@ -3,8 +3,8 @@
 import { useSyncExternalStore } from 'react';
 
 interface FakeSession {
-  user: { id: string; email: string; name: string; createdAt?: Date };
-  session: { id: string; userId: string; expiresAt: Date };
+  user: { id: string; email: string; name: string; createdAt: Date };
+  session: { id: string; userId: string; expiresAt: Date; newAccount: boolean };
 }
 
 let current: FakeSession | null = null;
@@ -30,11 +30,23 @@ export const fakeAuth = {
   social: jest.fn(defaults.social),
   signOut: jest.fn(defaults.signOut),
   storeSessionCookie: jest.fn(defaults.storeSessionCookie),
-  /** Signs a reader in, as a finished sign-in would. */
-  signIn(email: string, userId = 'u1', createdAt?: Date) {
+  /**
+   * Signs a reader in, as a finished sign-in would. `newAccount`: the API's flag for the
+   * sign-in that created the account (#932).
+   */
+  signIn(
+    email: string,
+    userId = 'u1',
+    { newAccount = false, sessionId = 's1' }: { newAccount?: boolean; sessionId?: string } = {},
+  ) {
     setSession({
-      user: { id: userId, email, name: '', createdAt },
-      session: { id: 's1', userId, expiresAt: new Date(Date.now() + 86_400_000) },
+      user: { id: userId, email, name: '', createdAt: new Date() },
+      session: {
+        id: sessionId,
+        userId,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        newAccount,
+      },
     });
   },
   reset() {
