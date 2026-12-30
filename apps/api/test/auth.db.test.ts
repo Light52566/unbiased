@@ -63,11 +63,11 @@ describe.skipIf(!url)('auth on Postgres', () => {
     expect(me.status).toBe(200);
     expect(await me.json()).toEqual({ email });
 
-    const [row] = await sql<{ email_verified: boolean; sessions: number }[]>`
-      select u.email_verified, count(s.id)::int as sessions
+    const [row] = await sql<{ email_verified: boolean; sessions: number; new_account: boolean }[]>`
+      select u.email_verified, count(s.id)::int as sessions, bool_and(s.new_account) as new_account
       from "user" u left join session s on s.user_id = u.id
       where u.email = ${email} group by u.id`;
-    expect(row).toEqual({ email_verified: true, sessions: 1 });
+    expect(row).toEqual({ email_verified: true, sessions: 1, new_account: true });
   });
 
   it('deletes the sessions with their user', async () => {

@@ -649,6 +649,8 @@ export const session = pgTable(
     userId: text('user_id')
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
+    /** True only for the session made by the sign-in that created the account (#932). */
+    newAccount: boolean('new_account').notNull().default(false),
     ...authTimestamps(),
   },
   (t) => [index('session_user_id_idx').on(t.userId)],

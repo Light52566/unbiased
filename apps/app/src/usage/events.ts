@@ -15,19 +15,28 @@ import { readStoredUsage, writeStoredUsage } from './storage';
 /** `unasked` until the reader answers the question; then `yes` or `no`. */
 export type UsageConsent = 'unasked' | 'yes' | 'no';
 
-type Stored = { consent: 'no' } | { consent: 'yes'; id: string; createdAt: number };
+/** `signUpSession`: the session whose sign-up was counted, so it is counted once (#932). */
+type Stored =
+  { consent: 'no' } | { consent: 'yes'; id: string; createdAt: number; signUpSession?: string };
 
 function parse(text: string | null): Stored | null {
   if (!text) return null;
   try {
-    const value = JSON.parse(text) as Partial<{ consent: string; id: string; createdAt: number }>;
+    const value = JSON.parse(text) as Partial<{
+      consent: string;
+      id: string;
+      createdAt: number;
+      signUpSession: string;
+    }>;
     if (value?.consent === 'no') return { consent: 'no' };
     if (
       value?.consent === 'yes' &&
       typeof value.id === 'string' &&
       typeof value.createdAt === 'number'
     ) {
-      return { consent: 'yes', id: value.id, createdAt: value.createdAt };
+      const stored: Stored = { consent: 'yes', id: value.id, createdAt: value.createdAt };
+      if (typeof value.signUpSession === 'string') stored.signUpSession = value.signUpSession;
+      return stored;
     }
   } catch {
     // Corrupt: treated as never asked.
@@ -79,23 +88,23 @@ const sent = new Map<UsageEventName, string>();
 /**
  * Send one usage event, at most once per event and UTC day in this app run (the API keeps
  * one per install, event and day anyway). Nothing is sent without a yes or in demo mode.
- * Never throws.
+ * Never throws. Resolves true once the event is in for today.
  */
 export async function sendUsageEvent(
   event: UsageEventName,
   baseUrl: string = apiBaseUrl,
   fetchFn: typeof fetch = globalThis.fetch,
   now: () => Date = () => new Date(),
-): Promise<void> {
-  if (demoMode) return;
+): Promise<boolean> {
+  if (demoMode) return false;
   const day = now().toISOString().slice(0, 10);
-  if (sent.get(event) === day) return;
+  if (sent.get(event) === day) return true;
   sent.set(event, day);
   try {
     const stored = await load();
     if (stored?.consent !== 'yes') {
       sent.delete(event); // If the reader says yes later today, today still counts.
-      return;
+      return false;
     }
     const response = await fetchFn(`${baseUrl}/usage-events`, {
       method: 'POST',
@@ -103,8 +112,10 @@ export async function sendUsageEvent(
       body: JSON.stringify({ event, installId: stored.id }),
     });
     if (!response.ok) sent.delete(event);
+    return response.ok;
   } catch {
     sent.delete(event); // Offline: the next occasion tries again.
+    return false;
   }
 }
 
@@ -113,12 +124,24 @@ export function resetUsageEvents(): void {
   sent.clear();
 }
 
-/** An account counts as just made for this long after its creation (for `sign_up`). */
-export const SIGN_UP_WINDOW_MS = 10 * 60 * 1000;
-
-/** Whether a signed-in account was created moments ago, so this sign-in was a sign-up. */
-export function isNewAccount(createdAt: Date | string | undefined, now = Date.now()): boolean {
-  if (createdAt === undefined) return false;
-  const age = now - new Date(createdAt).getTime();
-  return age >= 0 && age < SIGN_UP_WINDOW_MS;
+/**
+ * Send `sign_up` for a session the API flagged as the one that created the account
+ * (`session.newAccount`, #932), once per session: the flag stays on that session, so a
+ * restart on another day must not count it again. Other sessions send nothing.
+ */
+export async function sendSignUp(
+  session: { id: string; newAccount?: unknown } | undefined,
+  baseUrl: string = apiBaseUrl,
+  fetchFn: typeof fetch = globalThis.fetch,
+  now: () => Date = () => new Date(),
+): Promise<void> {
+  if (demoMode || !session || session.newAccount !== true) return;
+  const stored = await load();
+  if (stored?.consent !== 'yes' || stored.signUpSession === session.id) return;
+  if (!(await sendUsageEvent('sign_up', baseUrl, fetchFn, now))) return;
+  // Read again: the answer may have changed while the event was on its way.
+  const latest = await load();
+  if (latest?.consent === 'yes' && latest.id === stored.id) {
+    await writeStoredUsage(JSON.stringify({ ...latest, signUpSession: session.id }));
+  }
 }
