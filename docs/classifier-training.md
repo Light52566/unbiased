@@ -3,15 +3,15 @@
 The cheap classifiers (#57 BERTurk for Turkish, #58 XLM-R for English and EU languages)
 learn from the scores the LLM judges have already written to the beta database. Training
 needs a GPU for under an hour, so it runs in a free Kaggle notebook (about 30 GPU hours a
-week). The trained model comes back to the beta PC and runs there on CPU.
+week). The trained model comes back to the beta server and runs there on CPU.
 
 ```
-beta PC (Postgres)  ── export_training_set.py ──▶  train.jsonl
-train.jsonl         ── private Kaggle dataset ──▶  notebook: train_classifier.py
-notebook output     ── download ──────────────▶  ~/unbiased-beta/models/clf-<name>/
+beta server (Postgres)  ── export_training_set.py ──▶  train.jsonl
+train.jsonl             ── private Kaggle dataset ──▶  notebook: train_classifier.py
+notebook output         ── download ──────────────▶  ~/unbiased-beta/models/clf-<name>/
 ```
 
-## 1. Export the training set on the beta PC
+## 1. Export the training set on the beta server
 
 The script is not in the worker image, so pipe it in and copy the file out. In
 `~/unbiased-beta`, using a clone of the repo for the script:
@@ -111,7 +111,7 @@ On a T4, 5,000 articles take roughly 20 to 30 minutes per model.
 
 5. Output panel › download `clf-berturk` and `clf-xlmr` (or Save Version › Output).
 
-## 4. Put the model on the beta PC
+## 4. Put the model on the beta server
 
 Unzip each into `~/unbiased-beta/models/`, so you get
 `~/unbiased-beta/models/clf-xlmr/model.onnx`, `model.json` and the tokenizer files.

@@ -20,7 +20,7 @@ After the beta, the plan is to move the web app to Expo's own hosting (EAS Hosti
 
 ## What the PC needs
 
-- Windows 11 with **Ubuntu on WSL 2** (the beta PC), or Linux or macOS. On Windows, run
+- Windows 11 with **Ubuntu on WSL 2** (what the beta ran on until 2026-12-27), or Linux or macOS. On Windows, run
   every command below in the Ubuntu shell unless it says PowerShell.
 - Docker Engine inside Ubuntu on WSL and on Linux, or Docker Desktop on macOS.
 - 8 GB RAM free for the stack and 50 GB disk. Multilingual embeddings and Postgres are the heavy parts.
@@ -29,7 +29,7 @@ After the beta, the plan is to move the web app to Expo's own hosting (EAS Hosti
 
 ## 1. Start Docker at boot
 
-### Windows 11 + Ubuntu on WSL 2 (the beta PC)
+### Windows 11 + Ubuntu on WSL 2
 
 Run Docker Engine *inside* Ubuntu rather than Docker Desktop. Docker Desktop only
 starts after you sign in to Windows, and the steps below bring everything up at

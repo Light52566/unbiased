@@ -73,7 +73,8 @@ does not work (check the **Check feeds** workflow summary).
 | Associated Press | `https://apnews.com/news-sitemap-content.xml`                                  | HTTP 403, off  |
 | Reuters          | `https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml` | HTTP 401, off  |
 
-Both refuse GitHub runners and the beta PC's home connection alike (Check feeds run
+Both refuse GitHub runners and refused the home connection of the PC that hosted the beta until
+2026-12-27 (Check feeds run
 [48345198227](https://github.com/Light52566/unbiased/actions/runs/48345198227), run on that PC), so
 per the decision above their `feed_url` is `null`. Bringing them back needs a licence or another
 public route.
