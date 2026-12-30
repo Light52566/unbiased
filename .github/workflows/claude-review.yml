@@ -4,7 +4,8 @@
 #   2. checks the diff stays inside the linked issue's scope,
 #   3. reviews quality, security and tests, and
 #   4. posts one review with a verdict: approve-ready or changes needed.
-# It labels the PR `review:approved-by-agent` or `review:changes-requested`.
+# It labels the PR `review:approved-by-agent` or `review:changes-requested`. The approved label
+# also needs a passed CI run on the reviewed commit (scripts/review-label.sh waits for it).
 # A human still merges.
 name: Claude PR review
 
@@ -120,4 +121,5 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || inputs.pr }}
           SINCE: ${{ steps.label.outputs.since }}
-        run: bash "$RUNNER_TEMP/review-label.sh" "$PR" "$SINCE"
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash "$RUNNER_TEMP/review-label.sh" "$PR" "$SINCE" "$SHA"

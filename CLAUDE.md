@@ -30,7 +30,7 @@ data/sources/   curated source lists per country (YAML)
 | Install | `pnpm install` and `cd services/worker && uv sync --dev` |
 | Local stack | `docker compose -f infra/docker-compose.yml up -d` |
 | Lint / typecheck / test / build (TS) | `pnpm turbo run lint typecheck test build` |
-| Worker checks | `cd services/worker && uv run ruff check . && uv run ruff format --check . && uv run pytest -m "not llm"` |
+| Worker checks | `cd services/worker && uv run ruff check . && uv run ruff format --check . && uv run mypy . && uv run pytest -m "not llm"` |
 
 CI (`.github/workflows/ci.yml`) runs exactly these. A PR is mergeable only when the `ci-ok` check is green.
 
