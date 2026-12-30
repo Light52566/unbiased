@@ -9,7 +9,7 @@ night and can be restored from any of the last 14 dumps.
 | How often | Once a day at 03:30 local time, or within an hour of the server starting again if it was off then (hourly cron on the server, `backup.sh --if-due`) |
 | Kept | The newest 14 dumps in `~/unbiased-beta/backups/`, plus copies at `BACKUP_REMOTE` (rclone) |
 | Worst-case data loss | About a day while the server is on: everything since the last dump. The database does not change while the server is off. If backups keep failing, a warning goes to `backups/backup.log` and Sentry once the newest is over 36 hours old |
-| Restore time | 36 s to load a 161 MB dump on the beta PC (2026-12-23) |
+| Restore time | 54 s to load a 188 MB dump on the cloud server (2026-12-27) |
 | Not in the dump | Redis (arq job queue and LLM response cache, both rebuilt by themselves) and the Hugging Face model cache |
 
 Setup of the nightly job and the off-PC copy: [self-hosting.md, step 6](../self-hosting.md#6-off-pc-backups).

@@ -74,7 +74,7 @@ does not work (check the **Check feeds** workflow summary).
 | Reuters          | `https://www.reuters.com/arc/outboundfeeds/news-sitemap-index/?outputType=xml` | HTTP 401, off  |
 
 Both refuse GitHub runners and the beta PC's home connection alike (Check feeds run
-[48345198227](https://github.com/Light52566/unbiased/actions/runs/48345198227), `on_beta_pc`), so
+[48345198227](https://github.com/Light52566/unbiased/actions/runs/48345198227), run on that PC), so
 per the decision above their `feed_url` is `null`. Bringing them back needs a licence or another
 public route.
 
@@ -105,5 +105,5 @@ republishes wire copy. Storing article text would need a licence (AP Media API, 
   ok, redirected (update the URL to the final one), empty (a feed with no items), not a feed,
   or failed. Agent sandboxes
   can't reach news sites, so run the **Check feeds** workflow (Actions tab, weekly and on
-  demand) and read its job summary instead. Tick **on_beta_pc** to run it from the beta server,
-  for sites that block cloud servers (main branch only).
+  demand) and read its job summary instead. Tick **on_beta_server** to run it from the beta server,
+  for sites that only block GitHub's runners (main branch only).
