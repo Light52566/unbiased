@@ -184,6 +184,60 @@ describe('sendUsageEvent', () => {
     expect(installId(1)).not.toBe(firstId);
   });
 
+  it('keeps a sign-up counted when usage is switched off and on while it is sent (#953)', async () => {
+    await setUsageConsent(true);
+    resetUsageEvents();
+    let now = new Date('2026-12-28T10:00:00Z');
+    let toggle = true;
+    const fetchFn = jest.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
+      if (toggle) {
+        toggle = false;
+        await setUsageConsent(false); // "No" still erases the install id.
+        const off = (await usageStorage.readStoredUsage()) ?? '';
+        expect(JSON.parse(off)).not.toHaveProperty('id');
+        await setUsageConsent(true);
+      }
+      return ok();
+    });
+    const signUp = () =>
+      sendSignUp({ id: 's-new', newAccount: true }, 'https://api.test', fetchFn, () => now);
+
+    await signUp();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+
+    // Restart on a later day: same session, still flagged, the id made after the switch.
+    resetUsageEvents();
+    now = new Date('2026-12-29T10:00:00Z');
+    await signUp();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a sign-up counted when usage is switched off while it is sent (#953)', async () => {
+    await setUsageConsent(true);
+    resetUsageEvents();
+    let now = new Date('2026-12-28T10:00:00Z');
+    let toggle = true;
+    const fetchFn = jest.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
+      if (toggle) {
+        toggle = false;
+        await setUsageConsent(false);
+      }
+      return ok();
+    });
+    const signUp = () =>
+      sendSignUp({ id: 's-new', newAccount: true }, 'https://api.test', fetchFn, () => now);
+
+    await signUp();
+    const off = JSON.parse((await usageStorage.readStoredUsage()) ?? '{}') as object;
+    expect(off).toEqual({ consent: 'no', signUpSession: 's-new' });
+
+    await setUsageConsent(true);
+    resetUsageEvents();
+    now = new Date('2026-12-29T10:00:00Z');
+    await signUp();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it('tries the sign-up again when it could not be sent', async () => {
     await setUsageConsent(true);
     resetUsageEvents();

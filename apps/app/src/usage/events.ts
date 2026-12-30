@@ -156,9 +156,9 @@ export async function sendSignUp(
   const stored = await load();
   if (stored?.consent !== 'yes' || stored.signUpSession === session.id) return;
   if (!(await sendUsageEvent('sign_up', baseUrl, fetchFn, now))) return;
-  // Read again: the answer may have changed while the event was on its way.
+  // Read again: the answer may have changed while the event was on its way (off, or off and
+  // on with a new id). The sign-up is counted either way, so record the session on whatever
+  // is stored now (#953). A "No" stays without an install id; the session id is never sent.
   const latest = await load();
-  if (latest?.consent === 'yes' && latest.id === stored.id) {
-    await writeStoredUsage(JSON.stringify({ ...latest, signUpSession: session.id }));
-  }
+  if (latest) await writeStoredUsage(JSON.stringify(withSignUp(latest, session.id)));
 }
