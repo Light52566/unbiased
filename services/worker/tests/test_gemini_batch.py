@@ -63,6 +63,10 @@ class FakeGeminiBatches:
         #: Bytes of each `batchGenerateContent` body, in order.
         self.bodies: list[int] = []
         self.refuse_upload = False
+        #: Files deleted through the Files API, in order (#941).
+        self.deleted: list[str] = []
+        self.refuse_batch = False
+        self.fail_delete = False
         #: Answer for each request; answer files are written with `ensure_ascii=False`.
         self.answer = first_sentence_answer
 
@@ -80,6 +84,8 @@ class FakeGeminiBatches:
             },
             "done": done,
         }
+        if file := batch["inputConfig"].get("fileName"):
+            op["metadata"]["inputConfig"] = {"fileName": file}
         if done and state == "SUCCEEDED":
             by_file = "fileName" in batch["inputConfig"]
             answers = []
@@ -125,6 +131,13 @@ class FakeGeminiBatches:
             name = request.url.path.removeprefix("/download/v1beta/").removesuffix(":download")
             return httpx.Response(200, content=self.files[name])
         path = request.url.path.removeprefix("/v1beta/")
+        if request.method == "DELETE":
+            assert path.startswith("files/") and request.headers["x-goog-api-key"] == "g-key"
+            if self.fail_delete:
+                return httpx.Response(503, json={"error": {"message": "unavailable"}})
+            del self.files[path]
+            self.deleted.append(path)
+            return httpx.Response(200, json={})
         if path.endswith(":generateContent"):
             self.live.append(request)
             return httpx.Response(200, json=first_sentence_answer(json.loads(request.content)))
@@ -133,8 +146,12 @@ class FakeGeminiBatches:
             batch = json.loads(request.content)["batch"]
             if file := batch["inputConfig"].get("fileName"):
                 assert file in self.files, "the batch names a file that was never uploaded"
+            if self.refuse_batch:
+                return httpx.Response(400, json={"error": {"message": "invalid batch"}})
             # Nanosecond fractions, as the provider sends them.
             batch["at"] = self.now.strftime("%Y-%m-%dT%H:%M:%S.%f") + "123Z"
+            # Kept with the batch, so its request file can be deleted (#941).
+            batch["sent"] = self.read_requests(batch["inputConfig"])
             self.created.append(batch)
             return httpx.Response(200, json=self.operation(len(self.created)))
         if path == "batches":
@@ -145,7 +162,11 @@ class FakeGeminiBatches:
 
     def requests(self, n: int) -> list[dict[str, Any]]:
         """The requests of batch `n`, in the inline shape even when sent as a file."""
-        config = self.created[n - 1]["inputConfig"]
+        batch = self.created[n - 1]
+        sent: list[dict[str, Any]] = batch.get("sent") or self.read_requests(batch["inputConfig"])
+        return sent
+
+    def read_requests(self, config: dict[str, Any]) -> list[dict[str, Any]]:
         if file := config.get("fileName"):
             lines = [json.loads(line) for line in self.files[file].splitlines()]
             return [{"request": r["request"], "metadata": {"key": r["key"]}} for r in lines]
@@ -385,6 +406,79 @@ async def test_a_refused_upload_leaves_the_pairs_pending(monkeypatch: pytest.Mon
     fake.refuse_upload = False
     assert (await run(store, fake, ledger, NOW + timedelta(minutes=5))).submitted == len(AXIS_IDS)
     assert len(fake.created) == 1
+
+
+async def test_the_request_file_is_deleted_once_the_results_are_stored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gemini_scorer, "INLINE_LIMIT", 0)
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    fake = FakeGeminiBatches()
+    await run(store, fake, ledger, NOW)
+    (request_file,) = fake.files
+    assert (await run(store, fake, ledger, NOW + EVERY / 2)).collected == 0
+    assert fake.deleted == []  # still running: the provider needs the file
+
+    finish = store.finish
+    order: list[str] = []
+
+    async def finish_then_note(*args: Any, **kw: Any) -> Any:
+        assert fake.deleted == [], "deleted before the results were stored"
+        order.append("stored")
+        return await finish(*args, **kw)
+
+    monkeypatch.setattr(store, "finish", finish_then_note)
+    fake.ended.add("batches/1")
+    done = await run(store, fake, ledger, NOW + EVERY)
+    assert (done.collected, done.answered) == (1, len(AXIS_IDS))
+    assert order == ["stored"] and fake.deleted == [request_file]
+    assert request_file not in fake.files
+
+
+async def test_a_failed_delete_is_logged_and_does_not_fail_the_step(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(gemini_scorer, "INLINE_LIMIT", 0)
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    fake = FakeGeminiBatches()
+    await run(store, fake, ledger, NOW)
+    (request_file,) = fake.files
+    fake.ended.add("batches/1")
+    fake.fail_delete = True
+    with caplog.at_level(logging.WARNING, logger="worker.gemini_scorer"):
+        done = await run(store, fake, ledger, NOW + EVERY)
+    assert (done.collected, done.answered, done.failed) == (1, len(AXIS_IDS), 0)
+    assert ledger.days[(NOW + EVERY).date()] == pytest.approx(BATCH_USD * len(AXIS_IDS))
+    assert request_file in fake.files and fake.deleted == []
+    assert any(request_file in r.getMessage() for r in caplog.records)
+    # Not collected again just because the delete failed.
+    fake.fail_delete = False
+    assert (await run(store, fake, ledger, NOW + EVERY + timedelta(minutes=15))).collected == 0
+
+
+async def test_a_refused_file_batch_deletes_its_request_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gemini_scorer, "INLINE_LIMIT", 0)
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    fake = FakeGeminiBatches()
+    fake.refuse_batch = True
+    assert (await run(store, fake, ledger, NOW)).submitted == 0
+    assert store.batches == {}  # released, as before
+    assert len(fake.uploads) == 1 and fake.files == {} and len(fake.deleted) == 1
+
+
+async def test_an_inline_batch_deletes_no_file() -> None:
+    ledger = MemorySpendLedger()
+    store = MemoryBatchStore([custom_article("own-1", "own")], ledger)
+    fake = FakeGeminiBatches()
+    await run(store, fake, ledger, NOW)
+    fake.ended.add("batches/1")
+    assert (await run(store, fake, ledger, NOW + EVERY)).collected == 1
+    assert fake.deleted == []
 
 
 async def test_a_crash_after_a_file_batch_is_adopted_from_its_answer_file(

@@ -23,9 +23,15 @@ batch answers in a JSONL `responsesFile`, which `results` downloads. The batch k
 same display name and custom ids, so collecting and reconciling are unchanged. A refused
 upload is a 4xx like a refused batch, so the pairs stay pending; an upload that failed
 otherwise leaves the batch `submitting`, and the reconcile releases it (no batch exists).
+
+The uploaded request file is deleted through the Files API (#941) once the batch's results
+are stored (`cleanup`), or right away when the provider refuses the batch (4xx). A failed
+delete is only logged: the provider expires files after about 48 hours anyway. A stale batch
+the reconcile releases keeps its file until then, since the file name was never saved.
 """
 
 import json
+import logging
 import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -68,6 +74,8 @@ LIST_PAGES = 10
 #: A short structured answer needs little reasoning; minimal keeps cost and latency down.
 THINKING_LEVEL: Final = "MINIMAL"
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
+
+log = logging.getLogger(__name__)
 
 
 class GeminiRubricScorer(LLMRubricScorer):
@@ -169,6 +177,7 @@ class GeminiBatches:
             "inputConfig": {"requests": {"requests": inline}},
         }
         content = json.dumps({"batch": batch}).encode()
+        file = None
         if len(content) > INLINE_LIMIT:
             lines = [json.dumps({"key": r["custom_id"], "request": r["params"]}) for r in requests]
             file = await self._upload(token, "".join(line + "\n" for line in lines).encode())
@@ -179,8 +188,29 @@ class GeminiBatches:
             content=content,
             headers={**self._headers, "Content-Type": "application/json"},
         )
+        if file and response.is_client_error:
+            await self._delete(file)  # refused: no batch will ever read it
         response.raise_for_status()
         return SimpleNamespace(id=response.json()["name"])
+
+    async def cleanup(self, batch_id: str) -> None:
+        """Delete the uploaded request file of a collected batch, if it was sent by file.
+        Never raises: a failure is logged and the file expires on its own."""
+        try:
+            file = input_file(await self._get(batch_id))
+        except Exception:
+            log.warning("reading batch %s for its request file failed", batch_id, exc_info=True)
+            return
+        if file:
+            await self._delete(file)
+
+    async def _delete(self, file: str) -> None:
+        """Delete a `files/...` file; log a failure instead of raising."""
+        try:
+            response = await self._client.delete(API_ROOT + file, headers=self._headers)
+            response.raise_for_status()
+        except Exception:
+            log.warning("deleting request file %s failed; it expires anyway", file, exc_info=True)
 
     async def _upload(self, name: str, data: bytes) -> str:
         """Upload `data` as a JSONL file (resumable protocol); return its `files/...` name."""
@@ -291,6 +321,13 @@ def responses_file(operation: dict[str, Any]) -> str | None:
         if file := (output or {}).get("responsesFile"):
             return str(file)
     return None
+
+
+def input_file(operation: dict[str, Any]) -> str | None:
+    """The uploaded request file of a batch sent by file input, None for an inline one."""
+    config = (operation.get("metadata") or {}).get("inputConfig") or {}
+    file = config.get("fileName")
+    return str(file) if file else None
 
 
 #: Fraction digits past the sixth, which `datetime.fromisoformat` cannot read.
