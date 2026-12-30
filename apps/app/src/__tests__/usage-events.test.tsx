@@ -151,6 +151,39 @@ describe('sendUsageEvent', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a counted sign-up counted after off, on and a later-day restart (#948)', async () => {
+    await setUsageConsent(true);
+    resetUsageEvents();
+    const fetchFn = fakeFetch();
+    let now = new Date('2026-12-28T10:00:00Z');
+    const signUp = () =>
+      sendSignUp({ id: 's-new', newAccount: true }, 'https://api.test', fetchFn, () => now);
+    const installId = (call: number) =>
+      (JSON.parse(String(fetchFn.mock.calls[call]![1]?.body)) as { installId: string }).installId;
+
+    await signUp();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const firstId = installId(0);
+
+    // "No" still erases the install id.
+    await setUsageConsent(false);
+    const off = (await usageStorage.readStoredUsage()) ?? '';
+    expect(off).not.toContain(firstId);
+    expect(JSON.parse(off)).not.toHaveProperty('id');
+    await setUsageConsent(true);
+
+    // Restart on a later day: same session, still flagged, new install id.
+    resetUsageEvents();
+    now = new Date('2026-12-29T10:00:00Z');
+    await signUp();
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+
+    // Other events still go out, under the new id.
+    await sendUsageEvent('feed_open', 'https://api.test', fetchFn, () => now);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(installId(1)).not.toBe(firstId);
+  });
+
   it('tries the sign-up again when it could not be sent', async () => {
     await setUsageConsent(true);
     resetUsageEvents();

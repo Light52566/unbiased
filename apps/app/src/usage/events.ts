@@ -15,9 +15,19 @@ import { readStoredUsage, writeStoredUsage } from './storage';
 /** `unasked` until the reader answers the question; then `yes` or `no`. */
 export type UsageConsent = 'unasked' | 'yes' | 'no';
 
-/** `signUpSession`: the session whose sign-up was counted, so it is counted once (#932). */
+/**
+ * `signUpSession`: the session whose sign-up was counted, so it is counted once (#932). It is
+ * kept through "No", off and on, and id renewal (#948): it is this device's own sign-in
+ * session id, never sent, and holds no install id, so "No" still erases the id.
+ */
 type Stored =
-  { consent: 'no' } | { consent: 'yes'; id: string; createdAt: number; signUpSession?: string };
+  | { consent: 'no'; signUpSession?: string }
+  | { consent: 'yes'; id: string; createdAt: number; signUpSession?: string };
+
+function withSignUp<T extends Stored>(stored: T, signUpSession: string | undefined): T {
+  if (signUpSession !== undefined) stored.signUpSession = signUpSession;
+  return stored;
+}
 
 function parse(text: string | null): Stored | null {
   if (!text) return null;
@@ -28,15 +38,14 @@ function parse(text: string | null): Stored | null {
       createdAt: number;
       signUpSession: string;
     }>;
-    if (value?.consent === 'no') return { consent: 'no' };
+    const counted = typeof value?.signUpSession === 'string' ? value.signUpSession : undefined;
+    if (value?.consent === 'no') return withSignUp({ consent: 'no' }, counted);
     if (
       value?.consent === 'yes' &&
       typeof value.id === 'string' &&
       typeof value.createdAt === 'number'
     ) {
-      const stored: Stored = { consent: 'yes', id: value.id, createdAt: value.createdAt };
-      if (typeof value.signUpSession === 'string') stored.signUpSession = value.signUpSession;
-      return stored;
+      return withSignUp({ consent: 'yes', id: value.id, createdAt: value.createdAt }, counted);
     }
   } catch {
     // Corrupt: treated as never asked.
@@ -44,8 +53,12 @@ function parse(text: string | null): Stored | null {
   return null;
 }
 
-async function freshYes(): Promise<Stored> {
-  const stored: Stored = { consent: 'yes', id: randomId(), createdAt: Date.now() };
+/** A new id, keeping which session's sign-up was already counted (#948). */
+async function freshYes(signUpSession: string | undefined): Promise<Stored> {
+  const stored: Stored = withSignUp(
+    { consent: 'yes', id: randomId(), createdAt: Date.now() },
+    signUpSession,
+  );
   await writeStoredUsage(JSON.stringify(stored));
   return stored;
 }
@@ -55,7 +68,7 @@ async function load(): Promise<Stored | null> {
   const stored = parse(await readStoredUsage());
   if (stored?.consent !== 'yes') return stored;
   const age = Date.now() - stored.createdAt;
-  return age >= 0 && age < MAX_AGE_MS ? stored : freshYes();
+  return age >= 0 && age < MAX_AGE_MS ? stored : freshYes(stored.signUpSession);
 }
 
 /** The reader's answer on this device. */
@@ -71,10 +84,14 @@ export function onUsageConsentChange(listener: (consent: UsageConsent) => void):
   return () => listeners.delete(listener);
 }
 
-/** Record the answer. Yes makes a fresh id; no erases the stored one. */
+/**
+ * Record the answer. Yes makes a fresh id; no erases the stored one. Both keep the counted
+ * sign-up session, so off and on again does not count it a second time (#948).
+ */
 export async function setUsageConsent(yes: boolean): Promise<void> {
-  if (yes) await freshYes();
-  else await writeStoredUsage(JSON.stringify({ consent: 'no' } satisfies Stored));
+  const counted = parse(await readStoredUsage())?.signUpSession;
+  if (yes) await freshYes(counted);
+  else await writeStoredUsage(JSON.stringify(withSignUp({ consent: 'no' }, counted)));
   listeners.forEach((listener) => listener(yes ? 'yes' : 'no'));
 }
 
