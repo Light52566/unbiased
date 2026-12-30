@@ -6,7 +6,7 @@ import { demoMode } from '@/api/client';
 import { authClient } from '@/auth/client';
 import { useSourcePrefs } from '@/sources/useSourcePrefs';
 import { useDefaultSources } from '@/sources/useSources';
-import { sendSignUp } from '@/usage/events';
+import { onUsageConsentChange, sendSignUp } from '@/usage/events';
 
 import {
   claimAccountSettings,
@@ -35,12 +35,20 @@ export function SettingsSync() {
     if (userId && !demoMode) noteSignIn();
   }, [userId]);
   // Usage event (#920): a sign-up is the session the API flagged as the one that created the
-  // account (#932). Only sent if the reader agreed.
+  // account (#932). Only sent if the reader agreed, also when that is after signing in (#945).
   const signedIn = session.data?.session as { id: string; newAccount?: unknown } | undefined;
   const sessionId = signedIn?.id;
   const newAccount = signedIn?.newAccount;
   useEffect(() => {
-    if (sessionId) void sendSignUp({ id: sessionId, newAccount });
+    if (!sessionId) return;
+    const send = () => void sendSignUp({ id: sessionId, newAccount });
+    send();
+    const unsubscribe = onUsageConsentChange((consent) => {
+      if (consent === 'yes') send();
+    });
+    return () => {
+      unsubscribe();
+    };
   }, [sessionId, newAccount]);
 
   if (!userId || demoMode) return null;
