@@ -284,4 +284,41 @@ describe('usage events question', () => {
     await act(async () => {});
     expect(usageCalls(fetchMock)).toHaveLength(1);
   });
+
+  it('sends sign_up once when a new account says yes after signing in (#945)', async () => {
+    resetUsageEvents();
+    const fetchMock = mockFeedPages({ items: [], nextCursor: null });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await screen.findByText(en.question);
+    await act(async () =>
+      fakeAuth.signIn('new@example.com', 'u-new', { newAccount: true, sessionId: 's-late' }),
+    );
+    await act(async () => {});
+    expect(usageCalls(fetchMock)).toHaveLength(0);
+
+    // On Settings no feed, score or limit happens: the only event that can be sent is sign_up.
+    await press(screen.getByRole('button', { name: en.yesLabel }));
+    await act(async () => {});
+    expect(usageCalls(fetchMock)).toHaveLength(1);
+
+    // Off and on again: the session was counted, so not again.
+    const toggle = screen.getByLabelText(en.setting);
+    await act(async () => fireEvent(toggle, 'valueChange', false));
+    await act(async () => fireEvent(screen.getByLabelText(en.setting), 'valueChange', true));
+    await act(async () => {});
+    expect(usageCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it('sends no sign_up when a new account says no after signing in (#945)', async () => {
+    resetUsageEvents();
+    const fetchMock = mockFeedPages({ items: [], nextCursor: null });
+    await renderRouter(routes, { initialUrl: '/settings' });
+    await screen.findByText(en.question);
+    await act(async () =>
+      fakeAuth.signIn('new@example.com', 'u-new', { newAccount: true, sessionId: 's-no' }),
+    );
+    await press(screen.getByRole('button', { name: en.noLabel }));
+    await act(async () => {});
+    expect(usageCalls(fetchMock)).toHaveLength(0);
+  });
 });
