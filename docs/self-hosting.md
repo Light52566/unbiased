@@ -16,7 +16,8 @@ opened to the internet:
   or Tailscale Funnel (no domain needed, a `*.ts.net` address).
 - Phones get JavaScript updates through EAS Update; store builds still come from `release.yml`.
 
-After the beta, the plan is to move the web app to Expo's own hosting (EAS Hosting).
+The open beta stays on this setup, web app included
+([decision 0005](decisions/0005-open-beta-hosting.md)).
 
 ## What the PC needs
 
