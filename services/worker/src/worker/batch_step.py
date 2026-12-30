@@ -255,6 +255,8 @@ async def run_batches(
                     len(items) - len(answers),
                     spend.usd,
                 )
+                if cleanup := getattr(batches, "cleanup", None):
+                    await cleanup(provider_id)  # Gemini: delete the uploaded requests (#941)
         except Exception:
             log.exception("collecting batch %s failed; trying again next run", provider_id)
     result = BatchRunResult(collected, answered, failed, **stale)
