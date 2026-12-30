@@ -37,7 +37,8 @@ For a bigger server, or if this one is lost. Rehearse first; the old host keeps 
    set `COMPOSE_PROFILES=` (no tunnel yet) and `SCORER=dummy`, and comment out the AI keys, so
    the rehearsal copy costs nothing.
 4. **Move the runner.** Stop and uninstall the old one (`sudo ./svc.sh stop && sudo ./svc.sh uninstall`)
-   so only one host takes deploys, then install one on the new server
+   so only one host takes deploys (where the everyday user has no sudo, as on this server, run both
+   as root without `sudo`), then install one on the new server
    ([self-hosting.md, step 4](../self-hosting.md#4-github-actions-runner)). The everyday user
    has no sudo, so run `./svc.sh install <user> && ./svc.sh start` as root. Run the Deploy
    workflow on `main`.
