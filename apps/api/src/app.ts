@@ -126,7 +126,8 @@ export interface AppDeps {
   recordClient?: AdminStore['recordClient'];
   /**
    * New install ids one client address may add to the active-user count per window, so a
-   * script inventing ids can't inflate it. Defaults to 30 per hour by socket address.
+   * script inventing ids can't inflate it. Defaults to 30 per hour by socket address. POST
+   * /usage-events has its own budget with the same values.
    */
   newClientsRateLimit?: Partial<Pick<RateLimitOptions, 'windowMs'>> & {
     limit?: number;
@@ -844,6 +845,13 @@ export function createApp(deps: AppDeps) {
       windowMs: deps.usageEventsRateLimit?.windowMs ?? DEFAULT_USAGE_EVENTS_RATE_WINDOW_MS,
       clientKey: deps.usageEventsRateLimit?.clientKey ?? clientAddress(false),
     }),
+    // Same budget as the active-user count, counted separately (#946).
+    newInstalls: {
+      limit: deps.newClientsRateLimit?.limit ?? DEFAULT_NEW_CLIENTS_LIMIT,
+      windowMs: deps.newClientsRateLimit?.windowMs ?? DEFAULT_NEW_CLIENTS_WINDOW_MS,
+      clientKey: deps.newClientsRateLimit?.clientKey ?? clientAddress(false),
+      store: deps.rateLimitStore,
+    },
     now: deps.admin?.now,
   });
   registerAdminRoutes(

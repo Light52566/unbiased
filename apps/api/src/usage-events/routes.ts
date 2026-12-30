@@ -8,8 +8,10 @@ import {
   UsageEventInputSchema,
 } from '@unbiased/shared';
 import { bodyLimit } from 'hono/body-limit';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 
+import type { NewClientsLimit } from '../admin.js';
+import { memoryStore } from '../rate-limit.js';
 import { buildFunnel, weekStart, type UsageEventStore } from './store.js';
 
 export interface UsageEventRouteDeps {
@@ -17,8 +19,16 @@ export interface UsageEventRouteDeps {
   usageEvents?: UsageEventStore;
   /** Per-client limit on POST /usage-events (see app.ts). */
   rateLimit: MiddlewareHandler;
+  /**
+   * New install ids one client address may have events stored for per window (#946). Events
+   * from ids over the budget are dropped, and the request still answers 204. Omit: no cap.
+   */
+  newInstalls?: NewClientsLimit;
   now?: () => Date;
 }
+
+/** Install ids remembered per process as already counted today, like trackActiveClients. */
+const MAX_SEEN = 100_000;
 
 /** Largest request body POST /usage-events reads: an event name and a UUID fit in far less. */
 export const USAGE_EVENT_MAX_BYTES = 1024;
@@ -72,6 +82,28 @@ export const hashInstallId = (id: string) =>
 
 export function registerUsageEventRoutes(app: OpenAPIHono, deps: UsageEventRouteDeps): void {
   const now = deps.now ?? (() => new Date());
+  const newInstalls = deps.newInstalls;
+  const budgetStore = newInstalls?.store ?? memoryStore({ now: () => now().getTime() });
+  let seenDay = '';
+  const seen = new Set<string>();
+
+  /** False when this id is new today and its address has used up its new-id budget. */
+  const withinBudget = async (c: Context, day: string, hash: string): Promise<boolean> => {
+    if (!newInstalls) return true;
+    if (day !== seenDay || seen.size >= MAX_SEEN) {
+      seen.clear();
+      seenDay = day;
+    }
+    if (seen.has(hash)) return true;
+    seen.add(hash); // Before any await, so concurrent events from this id cost one.
+    const over = await budgetStore
+      .hit(`usage-events:new:${newInstalls.clientKey(c)}`, newInstalls.windowMs)
+      .then(({ count }) => count > newInstalls.limit)
+      .catch(() => false); // A failing store must not stop the count.
+    if (over) seen.delete(hash); // Counted later if it is a real install that keeps coming back.
+    return !over;
+  };
+
   app.use('/usage-events', async (c, next) => {
     await next();
     c.res.headers.set('Cache-Control', UNCACHED);
@@ -91,7 +123,15 @@ export function registerUsageEventRoutes(app: OpenAPIHono, deps: UsageEventRoute
     if (!deps.usageEvents) return c.json(unavailable, 503);
     const { event, installId } = c.req.valid('json');
     const day = now().toISOString().slice(0, 10);
-    await deps.usageEvents.record(day, event, hashInstallId(installId));
+    const hash = hashInstallId(installId);
+    // Over the budget: a script inventing ids. Answer as usual so readers never see an error.
+    if (!(await withinBudget(c, day, hash))) return c.body(null, 204);
+    try {
+      await deps.usageEvents.record(day, event, hash);
+    } catch (error) {
+      seen.delete(hash);
+      throw error;
+    }
     return c.body(null, 204);
   });
 }
