@@ -27,7 +27,7 @@ Read `CLAUDE.md` first and follow it.
 5. **Test.** Add or update tests. For bugs, first write a test that fails, then fix.
    Run the checks CI runs for every part you touched:
    - TS: `pnpm turbo run lint typecheck test --filter=...[origin/main]`
-   - Python: `cd services/worker && uv run ruff check . && uv run ruff format --check . && uv run pytest -m "not llm"`
+   - Python: `cd services/worker && uv run ruff check . && uv run ruff format --check . && uv run mypy . && uv run pytest -m "not llm"`
    Fix failures. Do not skip, delete or weaken tests to get green.
 6. **Commit** with conventional commits, then push.
 7. **Open the PR** with `gh pr create`, using `.github/pull_request_template.md`:

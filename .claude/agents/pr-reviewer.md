@@ -23,7 +23,7 @@ through all the steps below, even when an earlier run reviewed the PR.
    No linked issue → that is a blocking finding (unless the PR only touches docs or is from Dependabot).
 2. **Run the checks** for every part the diff touches, the same way CI does:
    - TS: `pnpm turbo run lint typecheck test`
-   - Python: `cd services/worker && uv run ruff check . && uv run ruff format --check . && uv run pytest -m "not llm" -q`
+   - Python: `cd services/worker && uv run ruff check . && uv run ruff format --check . && uv run mypy . && uv run pytest -m "not llm" -q`
    - `infra/docker-compose.yml` changed: `docker compose -f infra/docker-compose.yml config -q`
    Record pass/fail with the failing output (trimmed).
 3. **Scope.** Compare the diff to the issue:
@@ -48,7 +48,7 @@ through all the steps below, even when an earlier run reviewed the PR.
    **Non-blocking:** numbered list
    ```
    Post it on every run, also on a re-review. The workflow reads the `## Agent review:` line to
-   label the PR (`review:approved-by-agent` or `review:changes-requested`) and fails without it,
+   label the PR (`review:approved-by-agent`, once CI passed too, or `review:changes-requested`) and fails without it,
    so do not set those labels yourself. When changes are needed and the PR was opened by the implementer agent
    (branch starts with `claude/`), end the summary with a line starting `@claude please address the blocking items above`
    so the implementer picks it up. Count earlier `## Agent review` comments on the PR first:
