@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     #: Most articles of one custom (reader-added) source the score step takes on per UTC
     #: day (#314). The rest wait, unscored, for a later day while they are still within
     #: the scoring window. Curated sources are not capped.
-    custom_source_daily_articles: int = Field(default=30, ge=1)
+    custom_source_daily_articles: int = Field(default=20, ge=1)
     #: Hours between two Batch API runs for articles of custom sources (#888): they are sent
     #: to Claude and Gemini (#911), one batch each, at most this often and scored once the
     #: batch returns, at the batch price. 0 = score them in real time like curated feeds.
