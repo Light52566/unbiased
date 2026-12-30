@@ -120,6 +120,59 @@ describe('POST /usage-events', () => {
     expect((await from('198.51.100.2')).status).toBe(204);
   });
 
+  it('drops events from a burst of new install ids per address, still answering 204 (#946)', async () => {
+    const { store, rows } = fakeStore();
+    const app = make(store, {
+      newClientsRateLimit: { limit: 3, clientKey: (c) => c.req.header('x-test-ip') ?? 'none' },
+    });
+    const from = (ip: string, installId: string, event = 'feed_open') =>
+      send(app, { event, installId }, { 'x-test-ip': ip });
+    const ids = Array.from(
+      { length: 10 },
+      (_, i) => `${INSTALL.slice(0, -2)}${String(i).padStart(2, '0')}`,
+    );
+    for (const id of ids) {
+      expect((await from('198.51.100.1', id)).status).toBe(204); // Never fails the request.
+    }
+    expect(rows.size).toBe(3);
+    // An install already counted today is not new: its other events are stored at no cost.
+    expect((await from('198.51.100.1', ids[0]!, 'snippet_scored')).status).toBe(204);
+    expect((await from('198.51.100.1', ids[1]!, 'sign_up')).status).toBe(204);
+    expect(rows.size).toBe(5);
+    expect([...rows].some((r) => r.endsWith(`|sign_up|${hashInstallId(ids[1]!)}`))).toBe(true);
+    // A dropped id is still dropped while the address is over its budget.
+    await from('198.51.100.1', ids[9]!);
+    expect(rows.size).toBe(5);
+    // Another address has its own budget.
+    expect((await from('198.51.100.2', ids[9]!)).status).toBe(204);
+    expect(rows.size).toBe(6);
+  });
+
+  it('stores a dropped install once its address has budget again', async () => {
+    const { store, rows } = fakeStore();
+    let now = new Date('2026-12-28T10:00:00Z');
+    const app = createApp({
+      version: 't',
+      checkDb: async () => 'ok',
+      usageEvents: store,
+      usageEventsRateLimit: { limit: 100 },
+      newClientsRateLimit: { limit: 1, windowMs: 60_000 },
+      admin: {
+        envBudgetUsd: null,
+        geminiBudgetShare: 0.5,
+        providers: { anthropic: false, gemini: false },
+        now: () => now,
+      },
+    });
+    const other = `${INSTALL.slice(0, -1)}d`;
+    await send(app, { event: 'feed_open', installId: INSTALL });
+    expect((await send(app, { event: 'feed_open', installId: other })).status).toBe(204);
+    expect(rows.size).toBe(1);
+    now = new Date('2026-12-28T10:01:01Z');
+    await send(app, { event: 'feed_open', installId: other });
+    expect(rows.size).toBe(2);
+  });
+
   it('answers 503 without a database', async () => {
     expect((await send(make(undefined), { event: 'sign_up', installId: INSTALL })).status).toBe(
       503,
