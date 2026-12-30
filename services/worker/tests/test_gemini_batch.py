@@ -5,6 +5,7 @@ The live test against the real Batch API (#937) is marked `llm`; see its docstri
 
 import asyncio
 import json
+import logging
 import os
 import secrets
 import time
@@ -36,7 +37,7 @@ from worker.jobs import batch_scorers, build_scorers
 from worker.llm_scorer import LLMRubricScorer, MemoryCache
 from worker.prior import SourcePriorScorer
 from worker.score_step import blend_versions, score_pending, score_text
-from worker.scoring import AXIS_IDS, ScorerRegistry, check_score
+from worker.scoring import AXIS_IDS, AxisId, ScorerRegistry, check_score
 from worker.store import PostgresBatchStore
 
 EVERY = timedelta(hours=6)
@@ -563,14 +564,16 @@ async def test_live_gemini_batch_create_retrieve_results_and_list() -> None:
 
     GEMINI_BATCH_TIMEOUT_S (default 900) caps the polling.
     """
-    if not os.environ.get("GEMINI_API_KEY"):
+    settings = Settings()
+    api_key = settings.gemini_api_key
+    if not api_key:
         pytest.skip("GEMINI_API_KEY not set")
-    axis = "economic"
+    axis: AxisId = "economic"
     text = score_text(custom_article("live-1", "live"))
     kw: dict[str, Any] = {"language": "tr", "country": "TR", "axis": axis}
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
         cache = MemoryCache()
-        scorer = build_gemini_scorer(Settings(), cache=cache, client=client)
+        scorer = build_gemini_scorer(settings, cache=cache, client=client)
         batches = scorer.batches
         custom_id = f"live-{secrets.token_hex(6)}_0"
         params = scorer.batch_params(text, **kw)
@@ -588,9 +591,16 @@ async def test_live_gemini_batch_create_retrieve_results_and_list() -> None:
                     await asyncio.sleep(LIVE_POLL_S)
         finally:
             if not ended:  # do not leave a billed batch running
-                await client.post(
-                    f"{API_ROOT}{batch.id}:cancel", headers={"x-goog-api-key": scorer._api_key}
+                cancel = await client.post(
+                    f"{API_ROOT}{batch.id}:cancel", headers={"x-goog-api-key": api_key}
                 )
+                if cancel.is_error:
+                    logging.getLogger(__name__).warning(
+                        "cancel of %s failed (%s): %s; it may still be billed",
+                        batch.id,
+                        cancel.status_code,
+                        cancel.text,
+                    )
 
         entries = [e async for e in await batches.results(batch.id)]
         assert [e.custom_id for e in entries] == [custom_id]  # metadata.key echoed
