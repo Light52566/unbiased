@@ -56,7 +56,10 @@ describe('tab bar on web', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
     await act(async () => root.render(<ExpoRoot context={getMockContext(routes)} location="/" />));
-    await act(async () => {});
+    // The feed loads on its own schedule; wait for it rather than counting ticks.
+    for (let i = 0; i < 100 && !container.textContent?.includes(resources.en.feed.empty); i++) {
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+    }
 
     expect(container.textContent).toContain(resources.en.feed.empty);
     const tablist = container.querySelector('[role="tablist"]');
