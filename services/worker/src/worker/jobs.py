@@ -43,7 +43,7 @@ from worker.gemini_scorer import build_gemini_scorer
 from worker.heartbeat import HeartbeatStore
 from worker.llm_scorer import LLMRubricScorer, MemoryCache, ResponseCache, build_llm_scorer
 from worker.merge import merge_events
-from worker.monitoring import init_monitoring
+from worker.monitoring import check_in, init_monitoring
 from worker.netguard import GuardedTransport, Resolver, system_resolver
 from worker.prior import SourcePriorScorer
 from worker.prune import (
@@ -196,6 +196,8 @@ async def fetch_feeds(ctx: dict[str, Any]) -> dict[str, int]:
     heartbeats: HeartbeatStore | None = ctx.get("heartbeats")
     if heartbeats is not None:
         await heartbeats.beat("fetch_feeds")
+    # Sentry cron monitor for the worker, API and database (#960); off without SENTRY_DSN.
+    await check_in(ctx.get("api_url"))
     return {
         "fetched": len(results),
         "failed": sum(r.status not in ok for r in results),
@@ -472,6 +474,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     )
     ctx["fetcher"] = fetcher
     ctx["heartbeats"] = PostgresHeartbeatStore(pool)
+    ctx["api_url"] = settings.api_internal_url
     # Page fetches share the fetcher's robots.txt cache.
     page_client = guarded_client()
     ctx["page_http"] = page_client

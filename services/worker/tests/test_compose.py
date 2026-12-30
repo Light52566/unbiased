@@ -90,3 +90,10 @@ def test_eval_workflow_offers_every_scorer() -> None:
     assert sorted(inputs["scorer"]["options"]) == sorted(SCORERS)
     assert (REPO_ROOT / "services/worker" / inputs["dataset"]["default"]).is_file()
     assert set(workflow[True]) == {"workflow_dispatch"}  # never on push: llm runs are paid
+
+
+def test_prod_job_runner_reaches_the_api_for_the_sentry_check_in() -> None:
+    # The cron check-in asks the API's /health/ready over the compose network (#960).
+    svc = services(COMPOSE_FILES[0])
+    assert svc["jobs"]["environment"]["API_INTERNAL_URL"] == "http://api:3000"
+    assert "api" in svc

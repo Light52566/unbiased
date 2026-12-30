@@ -29,6 +29,9 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://localhost:6379"
     database_url: str = "postgresql://unbiased:unbiased@localhost:5432/unbiased"
+    #: The API's base URL on the internal network (e.g. http://api:3000). After each
+    #: fetch run the Sentry check-in asks its /health/ready; empty = worker only (#960).
+    api_internal_url: str | None = None
     #: Feeds fetched at once by the fetch job (also the size of its DB pool).
     fetch_concurrency: int = Field(default=8, ge=1, le=64)
     #: Text scorer: `llm` (the rubric scorer, needs the API key) or `dummy` (a deterministic
