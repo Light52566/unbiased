@@ -781,6 +781,28 @@
     "signedOut": "Sign in to see which plan you're on.",
     "loading": "Loading plans",
     "error": "The plans couldn't be loaded.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "web": "Subscribe in the Unbiased app on your iPhone or Android phone. A plan bought there counts here too once you sign in with the same account.",
+    "signInToBuy": "Sign in to subscribe.",
+    "perMonth": "{{price}} per month",
+    "buy": "Get {{plan}}",
+    "buyLabel": "Get {{plan}} for {{price}} per month",
+    "storeLoading": "Loading prices from the store",
+    "storeError": "The store couldn't be reached.",
+    "renewsIos": "Paid through your Apple Account. The subscription renews every month at the price shown until you cancel it.",
+    "renewsAndroid": "Paid through Google Play. The subscription renews every month at the price shown until you cancel it.",
+    "cancelIos": "Cancel any time, at least 24 hours before it renews, in Settings > your name > Subscriptions or with the button below.",
+    "cancelAndroid": "Cancel any time, before it renews, in Google Play > Payments & subscriptions > Subscriptions or with the button below.",
+    "restore": "Restore purchases",
+    "manage": "Manage or cancel subscription",
+    "outcome": {
+      "done": "You're on {{plan}} now.",
+      "restored": "Your subscription is restored.",
+      "pending": "The store is still confirming your purchase. Your plan changes as soon as it does.",
+      "downgrade": "{{plan}} starts at your next renewal. Until then you keep {{current}}.",
+      "nothingToRestore": "This store account has no subscription to restore.",
+      "signInNeeded": "Sign in again, then try once more.",
+      "error": "That didn't go through. Try again."
+    }
   }
 }

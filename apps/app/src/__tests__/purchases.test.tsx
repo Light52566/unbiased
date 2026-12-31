@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { Linking } from 'react-native';
 
 import { resetPurchasesForTests } from '@/purchases/identity';
-import { purchasesKey } from '@/purchases/sdk';
+import { keyOrDefault, purchasesKey } from '@/purchases/sdk';
 import { usePurchases } from '@/purchases/usePurchases';
 import { usePurchasesIdentity } from '@/purchases/usePurchasesIdentity';
 import { waitForPlan } from '@/purchases/waitForPlan';
@@ -134,6 +134,16 @@ describe('where purchases are unavailable', () => {
       expect(await result.current.restore()).toBe('error');
     });
     expect(sdk().configure).not.toHaveBeenCalled();
+  });
+
+  it("uses app.json's iOS key unless the build's env has a non-empty one", () => {
+    expect(keyOrDefault(undefined, 'appl_default')).toBe('appl_default');
+    // An OTA job with the env var unset or empty must not switch buying off.
+    expect(keyOrDefault('', 'appl_default')).toBe('appl_default');
+    expect(keyOrDefault('  ', 'appl_default')).toBe('appl_default');
+    expect(keyOrDefault('appl_env', 'appl_default')).toBe('appl_env');
+    expect(keyOrDefault(undefined, undefined)).toBeUndefined();
+    expect(keyOrDefault(undefined, 42)).toBeUndefined();
   });
 
   it('has no key in Expo Go, on the web or for an empty value', () => {

@@ -781,6 +781,28 @@
     "signedOut": "Hangi planda olduğunuzu görmek için giriş yapın.",
     "loading": "Planlar yükleniyor",
     "error": "Planlar yüklenemedi.",
-    "retry": "Tekrar dene"
+    "retry": "Tekrar dene",
+    "web": "iPhone veya Android telefonunuzdaki Unbiased uygulamasından abone olun. Orada aldığınız plan, aynı hesapla giriş yaptığınızda burada da geçerli olur.",
+    "signInToBuy": "Abone olmak için giriş yapın.",
+    "perMonth": "Aylık {{price}}",
+    "buy": "{{plan}} al",
+    "buyLabel": "{{plan}} planını aylık {{price}} karşılığında al",
+    "storeLoading": "Fiyatlar mağazadan yükleniyor",
+    "storeError": "Mağazaya ulaşılamadı.",
+    "renewsIos": "Ödeme Apple Hesabınızdan alınır. Abonelik, siz iptal edene kadar her ay gösterilen fiyattan yenilenir.",
+    "renewsAndroid": "Ödeme Google Play üzerinden alınır. Abonelik, siz iptal edene kadar her ay gösterilen fiyattan yenilenir.",
+    "cancelIos": "Yenilenmeden en az 24 saat önce, istediğiniz zaman Ayarlar > adınız > Abonelikler bölümünden veya aşağıdaki düğmeyle iptal edebilirsiniz.",
+    "cancelAndroid": "Yenilenmeden önce, istediğiniz zaman Google Play > Ödemeler ve abonelikler > Abonelikler bölümünden veya aşağıdaki düğmeyle iptal edebilirsiniz.",
+    "restore": "Satın alımları geri yükle",
+    "manage": "Aboneliği yönet veya iptal et",
+    "outcome": {
+      "done": "Artık {{plan}} planındasınız.",
+      "restored": "Aboneliğiniz geri yüklendi.",
+      "pending": "Mağaza satın alımınızı hâlâ onaylıyor. Onaylandığı anda planınız değişir.",
+      "downgrade": "{{plan}} bir sonraki yenilemede başlar. O zamana kadar {{current}} planınız devam eder.",
+      "nothingToRestore": "Bu mağaza hesabında geri yüklenecek bir abonelik yok.",
+      "signInNeeded": "Yeniden giriş yapın, sonra tekrar deneyin.",
+      "error": "İşlem tamamlanamadı. Tekrar deneyin."
+    }
   }
 }
