@@ -24,12 +24,24 @@ export function purchasesKey(env: PurchasesEnv): string | null {
   return key?.trim() ? key.trim() : null;
 }
 
+/**
+ * The key from the build's env when it has one, else app.json's default. RevenueCat's public
+ * App Store key ships in app.json (`extra.revenueCatIosKey`) so every store build and every
+ * OTA bundle has it: an update built without the env var (or with it empty) must not switch
+ * buying off for everyone.
+ */
+export function keyOrDefault(fromEnv: string | undefined, fallback: unknown): string | undefined {
+  if (fromEnv?.trim()) return fromEnv;
+  return typeof fallback === 'string' ? fallback : undefined;
+}
+
 function currentEnv(): PurchasesEnv {
+  const extra = Constants.expoConfig?.extra as { revenueCatIosKey?: unknown } | undefined;
   return {
     os: Platform.OS,
     executionEnvironment: Constants.executionEnvironment,
     // Written out in full so Expo inlines them at build time.
-    iosKey: process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY,
+    iosKey: keyOrDefault(process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY, extra?.revenueCatIosKey),
     androidKey: process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY,
   };
 }

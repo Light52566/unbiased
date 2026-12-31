@@ -6,6 +6,7 @@ import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from 'r
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { usePlanUsage } from '@/account/usePlanUsage';
 import { PageScrollView } from '@/components/PageScroll';
+import { Subscribe } from '@/plans/Subscribe';
 import { usePlans } from '@/plans/usePlans';
 import { layout } from '@/theme/layout';
 import { useTheme } from '@/theme/useTheme';
@@ -62,7 +63,11 @@ function PlanCard({ plan, current }: { plan: Plan; current: boolean }) {
   );
 }
 
-/** Free, Gold and Diamond with their limits from GET /plans, and the reader's plan marked. */
+/**
+ * Free, Gold and Diamond with their limits from GET /plans, the reader's plan marked, and the
+ * paywall: buying in the phone app at the store's prices. Limit-reached states and Settings
+ * open it through PlansLink.
+ */
 export default function PlansScreen() {
   const { t } = useTranslation();
   useDocumentTitle(t('plans.title'));
@@ -120,9 +125,6 @@ export default function PlansScreen() {
         {t('plans.title')}
       </Text>
       <Text style={{ color: colors.text, fontSize: fontSize.md }}>{t('plans.intro')}</Text>
-      <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>
-        {t('plans.notForSale')}
-      </Text>
       {needsAccount ? (
         <View style={{ gap: spacing.xs }}>
           <Text style={muted}>{t('plans.signedOut')}</Text>
@@ -136,6 +138,7 @@ export default function PlansScreen() {
         </View>
       ) : null}
       {body}
+      <Subscribe currentPlan={usage?.plan.id} />
     </PageScrollView>
   );
 }

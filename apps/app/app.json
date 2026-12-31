@@ -53,6 +53,7 @@
       "typedRoutes": true
     },
     "extra": {
+      "revenueCatIosKey": "appl_JWRooZDTRJFaHLmqSXwRhLgOqtA",
       "eas": {
         "projectId": "9155f989-4877-4126-aedf-36949af31813"
       }
