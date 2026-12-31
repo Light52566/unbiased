@@ -8,6 +8,7 @@ import { AccountSettings } from '@/components/AccountSettings';
 import { AxisSettings } from '@/components/AxisSettings';
 import { FeedbackForm } from '@/components/FeedbackForm';
 import { PageScrollView } from '@/components/PageScroll';
+import { PlansLink } from '@/components/PlansLink';
 import { RegionPicker } from '@/components/RegionPicker';
 import { StatusLink } from '@/components/StatusLink';
 import { useTopBar } from '@/components/TopBar';
@@ -120,6 +121,9 @@ export default function SettingsScreen() {
       <AxisSettings />
       <AccountSettings />
       <UsageMeter />
+      <View style={{ marginTop: spacing.sm }}>
+        <PlansLink />
+      </View>
       <UsageCountSetting />
       <UsageEventsSetting />
       <FeedbackForm />

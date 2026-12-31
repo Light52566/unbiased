@@ -20,7 +20,7 @@ import {
   type FeedPageRequest,
 } from './feed.ts';
 import { SharedListSchema, type SharedList } from './list.ts';
-import { PlanUsageSchema, type PlanUsage } from './plan.ts';
+import { PlanListSchema, PlanUsageSchema, type Plan, type PlanUsage } from './plan.ts';
 import {
   ScoreSnippetResponseSchema,
   type ScoreSnippetRequest,
@@ -106,6 +106,8 @@ export interface ApiClient {
   ): Promise<EventDetail>;
   /** Every bias axis with localized names, descriptions and pole labels. */
   getAxes(options?: { signal?: AbortSignal }): Promise<Axis[]>;
+  /** Every plan's limits (`GET /plans`), cheapest first; no account needed. */
+  getPlans(options?: { signal?: AbortSignal }): Promise<Plan[]>;
   /**
    * Score a pasted snippet on every axis. Over the rate limit this throws ApiError with
    * status 429 and `retryAfter`; without a scorer configured, status 503. Where sign-in is on
@@ -274,6 +276,10 @@ export function createApiClient({ baseUrl, fetch: customFetch }: ApiClientOption
 
     async getAxes({ signal } = {}) {
       return parse(AxisListSchema, await requestJson('/axes', { signal }), '/axes').axes;
+    },
+
+    async getPlans({ signal } = {}) {
+      return parse(PlanListSchema, await requestJson('/plans', { signal }), '/plans').plans;
     },
 
     async scoreSnippet(request, { signal } = {}) {

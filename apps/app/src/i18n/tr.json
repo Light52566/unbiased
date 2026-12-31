@@ -765,5 +765,22 @@
     "free": "Ücretsiz",
     "gold": "Altın",
     "diamond": "Elmas"
+  },
+  "plans": {
+    "title": "Planlar",
+    "link": "Planları karşılaştır",
+    "intro": "Her planın içerdikleri. Bu sınırlar her zaman güncel olanlardır.",
+    "notForSale": "Altın ve Elmas henüz satın alınamıyor.",
+    "current": "Planınız",
+    "currentLabel": "{{plan}}, şu anki planınız",
+    "outletsAll": "Tüm yayın kuruluşları",
+    "outletsFree": "Ücretsiz listedeki yayın kuruluşları",
+    "words": "Kendi metinlerinizi puanlamak için ayda {{words}} kelime",
+    "own": "En fazla {{n}} kendi kaynağınızı ekleyebilirsiniz",
+    "ownNone": "Kendi kaynağınızı ekleyemezsiniz",
+    "signedOut": "Hangi planda olduğunuzu görmek için giriş yapın.",
+    "loading": "Planlar yükleniyor",
+    "error": "Planlar yüklenemedi.",
+    "retry": "Tekrar dene"
   }
 }

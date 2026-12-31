@@ -765,5 +765,22 @@
     "free": "Free",
     "gold": "Gold",
     "diamond": "Diamond"
+  },
+  "plans": {
+    "title": "Plans",
+    "link": "Compare plans",
+    "intro": "What each plan includes. These limits are always the current ones.",
+    "notForSale": "Gold and Diamond can't be bought yet.",
+    "current": "Your plan",
+    "currentLabel": "{{plan}}, your current plan",
+    "outletsAll": "Every outlet",
+    "outletsFree": "Outlets on the free list",
+    "words": "{{words}} words a month to score your own snippets",
+    "own": "Add up to {{n}} of your own sources",
+    "ownNone": "No sources of your own",
+    "signedOut": "Sign in to see which plan you're on.",
+    "loading": "Loading plans",
+    "error": "The plans couldn't be loaded.",
+    "retry": "Try again"
   }
 }
