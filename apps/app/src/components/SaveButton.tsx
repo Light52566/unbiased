@@ -28,15 +28,18 @@ export function SaveButton({ article, allLists = false }: Props) {
     return <SaveToLists article={article} lists={state.lists} />;
   }
   const lists = allLists ? state.lists : state.lists.filter((l) => l.id === DEFAULT_LIST_ID);
+  // With only the default list, its name ("Saved") would read as a state; say Save / Saved ✓.
+  const onlyDefault = lists.length === 1 && lists[0]?.id === DEFAULT_LIST_ID;
   return (
     <View style={[styles.row, { gap: spacing.sm }]}>
       {lists.map((list) => {
         const saved = isSaved(list, article.id);
         const name = listName(list, t);
-        const label =
-          list.id === DEFAULT_LIST_ID && !allLists
-            ? t(saved ? 'lists.saved' : 'lists.save')
-            : `${saved ? '✓ ' : ''}${name}`;
+        const label = onlyDefault
+          ? t(saved ? 'lists.saved' : 'lists.save')
+          : saved
+            ? `✓ ${name}`
+            : t('lists.saveTo', { name });
         return (
           <Pressable
             key={list.id}
