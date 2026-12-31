@@ -2,12 +2,14 @@ import { usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useDialogA11y } from '@/a11y/dialogA11y';
 import { useDialogFocus } from '@/a11y/useDialogFocus';
 import { Intro } from '@/components/Intro';
 import { UsageConsent } from '@/components/UsageConsent';
 import { readIntroSeen, writeIntroSeen } from '@/intro/storage';
+import { useTheme } from '@/theme/useTheme';
 import { setUsageConsent, shouldAskUsageConsent } from '@/usage/events';
 
 type Step = 'none' | 'intro' | 'consent';
@@ -21,6 +23,8 @@ type Step = 'none' | 'intro' | 'consent';
  */
 export function FirstRunIntro() {
   const { t } = useTranslation();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const [step, setStep] = useState<Step>('none');
   const { dialogRef } = useDialogFocus(step !== 'none');
@@ -72,7 +76,21 @@ export function FirstRunIntro() {
       onRequestClose={step === 'intro' ? closeIntro : () => {}}
       {...dialog.modal}
     >
-      <View ref={dialogRef} {...dialog.content} style={styles.fill}>
+      <View
+        ref={dialogRef}
+        {...dialog.content}
+        testID="first-run"
+        // The modal covers the whole screen with no header: keep the text clear of the
+        // status bar and the home indicator, also while scrolling.
+        style={[
+          styles.fill,
+          {
+            backgroundColor: colors.background,
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+          },
+        ]}
+      >
         {step === 'intro' ? <Intro onClose={closeIntro} /> : <UsageConsent onAnswer={answer} />}
       </View>
     </Modal>
