@@ -1,0 +1,5 @@
+# Made-up test values, not real secrets: the webhook secret used by the RevenueCat webhook
+# tests in the first commit of PR #979. A later commit replaces them with values that do not
+# look like keys. Add only exact fingerprints here, never whole files or rules.
+78fc410f21e1e364a08aab96efc75b764af86555:apps/api/test/revenuecat.db.test.ts:generic-api-key:13
+78fc410f21e1e364a08aab96efc75b764af86555:apps/api/test/revenuecat.test.ts:generic-api-key:15

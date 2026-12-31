@@ -10,7 +10,7 @@ import { REVENUECAT_WEBHOOK_PATH } from '../src/plans/revenuecat.js';
 import { createPgPlanStore, type PlanStore } from '../src/plans/store.js';
 
 const url = process.env.DATABASE_URL;
-const SECRET = 'whsec_db_test_0123456789';
+const SECRET = 'test-webhook-secret';
 
 describe.skipIf(!url)('RevenueCat purchases on Postgres', () => {
   let sql: Sql;
@@ -54,7 +54,7 @@ describe.skipIf(!url)('RevenueCat purchases on Postgres', () => {
       version: 'test',
       checkDb: async () => 'ok',
       plans,
-      revenueCat: { webhookSecret: SECRET, apiKey: 'sk_test', fetch: fetchStub },
+      revenueCat: { webhookSecret: SECRET, apiKey: 'test-api-key', fetch: fetchStub },
     });
   });
 

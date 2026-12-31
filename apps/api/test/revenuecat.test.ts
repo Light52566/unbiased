@@ -12,8 +12,8 @@ import {
 } from '../src/plans/revenuecat.js';
 import type { PlanStore, Purchase } from '../src/plans/store.js';
 
-const SECRET = 'whsec_test_0123456789abcdef';
-const API_KEY = 'sk_test_revenuecat_key';
+const SECRET = 'test-webhook-secret';
+const API_KEY = 'test-api-key';
 const NOW = new Date('2027-01-15T12:00:00.000Z');
 const NOW_S = Math.floor(NOW.getTime() / 1000);
 const READER = 'ayse-reader-id';
