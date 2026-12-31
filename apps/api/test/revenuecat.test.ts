@@ -76,13 +76,14 @@ function stubRevenueCat(state: Record<string, Partial<Record<string, Held>>> = {
   return { calls, fetchStub, state, failWith: (fn: typeof answer) => (answer = fn) };
 }
 
-/** The two PlanStore methods the webhook uses, in memory. */
+/** The two PlanStore methods the webhook uses, in memory (no locking: see the db test). */
 function fakePlans(readers = [READER]) {
   const purchases = new Map<string, Purchase | null>();
   let fail = false;
-  const store: Pick<PlanStore, 'hasReader' | 'setPurchase'> = {
+  const store: Pick<PlanStore, 'hasReader' | 'syncPurchase'> = {
     hasReader: async (id) => readers.includes(id),
-    setPurchase: async (id, purchase) => {
+    syncPurchase: async (id, read) => {
+      const purchase = await read();
       if (fail) throw new Error('database is down');
       purchases.set(id, purchase);
       return readers.includes(id);

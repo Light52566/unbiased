@@ -32,7 +32,7 @@ export interface RevenueCatDeps {
   /** REVENUECAT_ALLOW_SANDBOX=yes: sandbox (TestFlight, test card) purchases give plans too. */
   allowSandbox?: boolean;
   /** Where plans are stored. Unset (no database): the route answers 503. */
-  plans?: Pick<PlanStore, 'hasReader' | 'setPurchase'>;
+  plans?: Pick<PlanStore, 'hasReader' | 'syncPurchase'>;
   /** Outbound fetch; injectable for tests. */
   fetch?: typeof fetch;
   /** Deadline for reading a subscriber. Default SUBSCRIBER_FETCH_TIMEOUT_MS. */
@@ -207,17 +207,18 @@ export function registerRevenueCatWebhook(app: OpenAPIHono, deps: RevenueCatDeps
         // A deleted account or an id from elsewhere: nothing to store, and reading it from
         // RevenueCat would create a subscriber there.
         if (!(await plans.hasReader(id))) continue;
-        let subscriber: Subscriber;
+        // Read and write under one per-reader lock, so of two events at once the newer read is
+        // stored last. A database failure throws to onError (500), so RevenueCat retries.
         try {
-          subscriber = await fetchSubscriber(deps, id);
+          await plans.syncPurchase(id, async () =>
+            purchaseOf(await fetchSubscriber(deps, id), now(), deps.allowSandbox ?? false),
+          );
         } catch (err) {
           if (!(err instanceof UpstreamError)) throw err;
           // Only our own message: never the body, the reader or the key.
           console.warn(`revenuecat webhook: ${err.message}`);
           return unavailable(c, 'RevenueCat is unavailable', 502);
         }
-        // A database failure throws to onError (500), so RevenueCat retries.
-        await plans.setPurchase(id, purchaseOf(subscriber, now(), deps.allowSandbox ?? false));
       }
       return c.json({ ok: true }, 200);
     },

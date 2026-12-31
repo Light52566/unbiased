@@ -54,6 +54,13 @@ export interface PlanStore {
    * it. Leaves an admin grant alone. False when there is no such reader (nothing is written).
    */
   setPurchase(userId: string, purchase: Purchase | null): Promise<boolean>;
+  /**
+   * Runs `read` (the reader's state at RevenueCat) and stores what it returns as setPurchase
+   * does, one call at a time per reader, so two at once cannot store the older read last.
+   * Calls for different readers do not wait on each other. When `read` throws, nothing is
+   * written and the error is thrown on.
+   */
+  syncPurchase(userId: string, read: () => Promise<Purchase | null>): Promise<boolean>;
   /** Whether an account has this id. */
   hasReader(userId: string): Promise<boolean>;
   /** Puts the sources on the free list or takes them off; returns how many exist. */
@@ -98,7 +105,31 @@ export const markOrphanSources = (sql: Queryable, ids: readonly string[]) => sql
   where s.id = any(${ids}::uuid[])
     and not exists (select 1 from user_sources u where u.source_id = s.id)`;
 
+/** First key of the advisory lock syncPurchase takes; the second is a hash of the reader id. */
+export const PURCHASE_LOCK_KEY = 976;
+
+/** Stores a purchase (null ends it); false when there is no such reader. */
+async function writePurchase(sql: Queryable, userId: string, purchase: Purchase | null) {
+  if (!purchase) {
+    await sql`
+      delete from entitlements where user_id = ${userId} and granted_by = 'revenuecat'`;
+    const rows = await sql`select 1 from "user" where id = ${userId}`;
+    return rows.length > 0;
+  }
+  // From "user", so an id that is no account writes nothing instead of failing.
+  const rows = await sql`
+    insert into entitlements (user_id, plan_id, granted_by, ends_at)
+    select id, ${purchase.plan}, 'revenuecat', ${purchase.endsAt}::timestamptz
+    from "user" where id = ${userId}
+    on conflict (user_id, granted_by) do update set plan_id = excluded.plan_id,
+      ends_at = excluded.ends_at, updated_at = now()
+    returning 1`;
+  return rows.length > 0;
+}
+
 export function createPgPlanStore(sql: Sql): PlanStore {
+  /** The last syncPurchase queued per reader in this process; removed once it settles. */
+  const queued = new Map<string, Promise<unknown>>();
   return {
     async list() {
       const rows = await sql<PlanRow[]>`select * from plans`;
@@ -248,20 +279,27 @@ export function createPgPlanStore(sql: Sql): PlanStore {
     },
 
     async setPurchase(userId, purchase) {
-      if (!purchase) {
-        await sql`
-          delete from entitlements where user_id = ${userId} and granted_by = 'revenuecat'`;
-        return this.hasReader(userId);
+      return writePurchase(sql, userId, purchase);
+    },
+
+    async syncPurchase(userId, read) {
+      // In this process, calls for one reader queue here, so a waiting call holds no pooled
+      // connection. Across processes, the advisory lock (until the transaction ends) does it.
+      const before = queued.get(userId) ?? Promise.resolve();
+      const run = before
+        .catch(() => undefined)
+        .then(() =>
+          sql.begin(async (tx) => {
+            await tx`select pg_advisory_xact_lock(${PURCHASE_LOCK_KEY}::int, hashtext(${userId}::text))`;
+            return writePurchase(tx, userId, await read());
+          }),
+        );
+      queued.set(userId, run);
+      try {
+        return await run;
+      } finally {
+        if (queued.get(userId) === run) queued.delete(userId);
       }
-      // From "user", so an id that is no account writes nothing instead of failing.
-      const rows = await sql`
-        insert into entitlements (user_id, plan_id, granted_by, ends_at)
-        select id, ${purchase.plan}, 'revenuecat', ${purchase.endsAt}::timestamptz
-        from "user" where id = ${userId}
-        on conflict (user_id, granted_by) do update set plan_id = excluded.plan_id,
-          ends_at = excluded.ends_at, updated_at = now()
-        returning 1`;
-      return rows.length > 0;
     },
 
     async hasReader(userId) {
