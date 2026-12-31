@@ -37,6 +37,9 @@ export function WebFooter() {
       <Link href="/kvkk" style={link}>
         {t('privacy.kvkkLink')}
       </Link>
+      <Link href="/terms" style={link}>
+        {t('terms.link')}
+      </Link>
     </View>
   );
 }

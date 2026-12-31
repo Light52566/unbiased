@@ -160,6 +160,19 @@ describe.skipIf(!url)('plans on Postgres', () => {
     expect(await plans.reserveWords(reader, 100, january)).toBeTypeOf('function');
   });
 
+  it('says whether the reader has a store subscription that has not ended', async () => {
+    const store = async () => (await plans.usage(reader)).storeSubscription;
+    expect(await store()).toBe(false);
+    await plans.grant({ email, plan: 'gold' });
+    expect(await store()).toBe(false);
+    await plans.setPurchase(reader, { plan: 'gold', endsAt: new Date(Date.now() + 86_400_000) });
+    expect(await store()).toBe(true);
+    await plans.setPurchase(reader, { plan: 'gold', endsAt: new Date(Date.now() - 1000) });
+    expect(await store()).toBe(false);
+    await plans.setPurchase(reader, null);
+    await plans.grant({ email, plan: 'free' });
+  });
+
   it('never lets requests at the same time go over the limit together', async () => {
     await reset();
     const now = new Date('2027-03-05T00:00:00Z');

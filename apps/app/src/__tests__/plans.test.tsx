@@ -48,6 +48,7 @@ const usage = (full = false): PlanUsage => {
     plan,
     snippetWords: { used: full ? words : 0, limit: words, resetsAt: '2027-01-01T00:00:00Z' },
     customSources: { used: full ? plan.customSources : 0, limit: plan.customSources },
+    storeSubscription: false,
   };
 };
 

@@ -5,6 +5,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { deleteAccount, exportAccount, exportFileName } from '@/account/api';
 import { saveJsonFile } from '@/account/save';
+import { usePlanUsage } from '@/account/usePlanUsage';
 import { authClient } from '@/auth/client';
 import { useTheme } from '@/theme/useTheme';
 
@@ -25,6 +26,8 @@ export function AccountSettings() {
   // Settings is a tab and stays open in the background: don't leave the delete question up.
   useFocusEffect(useCallback(() => () => setConfirmingDelete(false), []));
   const user = session.data?.user;
+  // Deleting the account does not end a store subscription: the confirmation says so.
+  const { usage } = usePlanUsage();
 
   const run = async (kind: Exclude<Busy, null>, action: () => Promise<Notice>) => {
     setBusy(kind);
@@ -127,6 +130,14 @@ export function AccountSettings() {
               <Text style={{ color: colors.text, fontSize: fontSize.md }}>
                 {t('auth.deleteConfirm')}
               </Text>
+              {usage?.storeSubscription ? (
+                <Text
+                  accessibilityRole="alert"
+                  style={{ color: colors.text, fontSize: fontSize.md, marginTop: spacing.sm }}
+                >
+                  {t('auth.deleteStoreWarning')}
+                </Text>
+              ) : null}
               {button(
                 busy === 'delete' ? t('auth.deleting') : t('auth.deleteForGood'),
                 () => void erase(),
@@ -167,6 +178,13 @@ export function AccountSettings() {
         style={{ color: colors.primary, fontSize: fontSize.sm, marginTop: spacing.md }}
       >
         {t('privacy.kvkkLink')}
+      </Link>
+      <Link
+        href="/terms"
+        accessibilityRole="link"
+        style={{ color: colors.primary, fontSize: fontSize.sm, marginTop: spacing.md }}
+      >
+        {t('terms.link')}
       </Link>
     </View>
   );

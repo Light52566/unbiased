@@ -123,6 +123,12 @@ export default function PlansScreen() {
       <Text style={{ color: colors.text, fontSize: fontSize.md, fontWeight: '600' }}>
         {t('plans.notForSale')}
       </Text>
+      <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+        {t('plans.termsIntro')}{' '}
+        <Link href="/terms" accessibilityRole="link" style={{ color: colors.primary }}>
+          {t('plans.termsLink')}
+        </Link>
+      </Text>
       {needsAccount ? (
         <View style={{ gap: spacing.xs }}>
           <Text style={muted}>{t('plans.signedOut')}</Text>

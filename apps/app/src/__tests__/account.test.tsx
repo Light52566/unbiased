@@ -44,10 +44,25 @@ const respond = (body: unknown, status = 200) =>
     text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
   }) as Response;
 
-/** The API: `/me/export` and `DELETE /me` answer as given; settings and the rest answer empty. */
-function mockApi({ exportStatus = 200, deleteStatus = 204 } = {}) {
+/**
+ * The API: `/me/export` and `DELETE /me` answer as given; `/me/usage` only when
+ * `storeSubscription` is given; settings and the rest answer empty.
+ */
+function mockApi({
+  exportStatus = 200,
+  deleteStatus = 204,
+  storeSubscription,
+}: { exportStatus?: number; deleteStatus?: number; storeSubscription?: boolean } = {}) {
   const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
     const path = new URL(url, 'http://test.invalid').pathname;
+    if (path.endsWith('/me/usage') && storeSubscription !== undefined) {
+      return respond({
+        plan: { id: 'gold', snippetWordsPerMonth: 1000, customSources: 0, allSources: true },
+        snippetWords: { used: 0, limit: 1000, resetsAt: '2027-01-01T00:00:00.000Z' },
+        customSources: { used: 0, limit: 0 },
+        storeSubscription,
+      });
+    }
     if (path.endsWith('/me/export')) return respond(EXPORT, exportStatus);
     if (path.endsWith('/me') && init?.method === 'DELETE') return respond(null, deleteStatus);
     if (path.endsWith('/me/settings')) {
@@ -153,6 +168,29 @@ describe('delete my account', () => {
     expect(screen.queryByText(tr.auth.deleteConfirm)).toBeNull();
     expect(callsTo(fetchMock, '/me')).toHaveLength(0);
     expect(fakeAuth.signOut).not.toHaveBeenCalled();
+  });
+
+  it('warns that deleting does not cancel a store subscription', async () => {
+    mockApi({ storeSubscription: true });
+    await openSettingsSignedIn();
+
+    await fireEvent.press(screen.getByText(tr.auth.delete));
+
+    expect(await screen.findByText(tr.auth.deleteStoreWarning)).toBeOnTheScreen();
+    expect(screen.getByRole('alert')).toHaveTextContent(tr.auth.deleteStoreWarning);
+  });
+
+  it('gives no store warning for a plan that is not from the store', async () => {
+    const fetchMock = mockApi({ storeSubscription: false });
+    await openSettingsSignedIn();
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/me/usage'))).toBe(true),
+    );
+
+    await fireEvent.press(screen.getByText(tr.auth.delete));
+
+    expect(screen.getByText(tr.auth.deleteConfirm)).toBeOnTheScreen();
+    expect(screen.queryByText(tr.auth.deleteStoreWarning)).toBeNull();
   });
 
   it('keeps the reader signed in when the API fails', async () => {
