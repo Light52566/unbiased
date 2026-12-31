@@ -274,6 +274,13 @@
       "when": 1798625182856,
       "tag": "0038_session_new_account",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798738449402,
+      "tag": "0039_entitlements_per_grantor",
+      "breakpoints": true
     }
   ]
 }

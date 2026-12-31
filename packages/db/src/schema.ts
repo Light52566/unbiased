@@ -23,6 +23,7 @@ import type {
   EvidenceSpan,
   LlmPurpose,
   LocalizedText,
+  PlanGrantor,
   PlanId,
   ScoreBasis,
 } from '@unbiased/shared';
@@ -776,24 +777,32 @@ export const plans = pgTable(
   ],
 );
 
-/** The paid plan a reader holds. No row, or one past `ends_at`, means Free. */
+/**
+ * The paid plans a reader holds, one row per source of a plan, so an admin gift and a purchase
+ * never overwrite each other. The reader is on the highest plan (PLAN_IDS order) among the rows
+ * that have not ended; none means Free.
+ */
 export const entitlements = pgTable(
   'entitlements',
   {
     userId: text('user_id')
-      .primaryKey()
+      .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     planId: text('plan_id')
       .$type<PlanId>()
       .notNull()
       .references(() => plans.id),
-    /** Who granted it: `admin` (by hand on the dashboard) or, later, a payment provider. */
-    grantedBy: text('granted_by').notNull(),
+    /** Who granted it: `admin` (by hand on the dashboard) or `revenuecat` (a purchase). */
+    grantedBy: text('granted_by').$type<PlanGrantor>().notNull(),
     /** When the plan ends; null = until changed. */
     endsAt: timestamp('ends_at', { withTimezone: true }),
     ...authTimestamps(),
   },
-  (t) => [check('entitlements_plan_check', sql`${t.planId} <> 'free'`)],
+  (t) => [
+    primaryKey({ name: 'entitlements_pkey', columns: [t.userId, t.grantedBy] }),
+    check('entitlements_plan_check', sql`${t.planId} <> 'free'`),
+    check('entitlements_granted_by_check', sql`${t.grantedBy} in ('admin', 'revenuecat')`),
+  ],
 );
 
 /**

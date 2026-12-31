@@ -17,7 +17,7 @@ const exported = (id: string): AccountExport => ({
   sessions: [],
   lists: [],
   settings: [],
-  plan: null,
+  plans: [],
   snippetUsage: [],
   ownSources: [],
   feedback: [],

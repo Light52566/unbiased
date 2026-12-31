@@ -686,14 +686,18 @@
     },
     "planReaders": {
       "title": "Ücretli plandaki okurlar",
-      "intro": "Hesabı olan birine plan verin. Ücretsiz seçeneği ücretli planı bitirir.",
+      "intro": "Hesabı olan birine plan verin. Ücretsiz seçeneği verdiğiniz planı bitirir; satın aldığı plan kalır.",
       "email": "Hesap e-postası",
       "ends": "Bitiş günü (isteğe bağlı)",
       "give": "Planı ver",
       "noAccount": "Bu e-postayla hesap yok. Önce bir kez giriş yapması gerekir.",
       "none": "Ücretli planda kimse yok.",
       "until": "{{day}} gününe kadar",
-      "noEnd": "bitiş günü yok"
+      "noEnd": "bitiş günü yok",
+      "by": {
+        "admin": "elle verildi",
+        "revenuecat": "satın alındı"
+      }
     }
   },
   "names": {
