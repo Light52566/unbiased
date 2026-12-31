@@ -388,7 +388,7 @@
       },
       {
         "title": "Who processes it for us",
-        "body": "Anthropic and Google score article text and pasted snippets with their language models; they receive the text, not your account. Our email provider sends sign-in links to your address. Apple and Google sign you in when you choose them. Cloudflare runs Web Analytics on our website and receives the data described under Website statistics. If error tracking is on, Sentry receives technical error reports from our servers, which can include the request's IP address, and crash reports from the app (stack trace, app version, device model and operating system; never your account or what you read). Some of these companies are outside the EU and Türkiye; transfers rely on standard contractual clauses [to confirm per processor]."
+        "body": "Anthropic and Google score article text and pasted snippets with their language models; they receive the text, not your account. Our email provider sends sign-in links to your address. Apple and Google sign you in when you choose them. Cloudflare runs Web Analytics on our website and receives the data described under Website statistics. If error tracking is on, Sentry receives technical error reports from our servers, which can include the request's IP address, and crash reports from the app (stack trace, app version, device model and operating system; never your account or what you read). If you subscribe in the iOS or Android app, RevenueCat handles the subscription with Apple or Google and tells us which plan you have: it receives your account's user id (a random code), the store's purchase records (plan, price, currency, country, store and device type) and your IP address, never your email address or name, and no advertising identifiers. Some of these companies are outside the EU and Türkiye; transfers rely on standard contractual clauses [to confirm per processor]."
       },
       {
         "title": "Your rights",
@@ -418,7 +418,7 @@
       },
       {
         "title": "Transfers",
-        "body": "Personal data is transferred abroad to our service providers (email provider, Apple or Google sign-in, Cloudflare for website statistics, and Sentry if error tracking is on) under art. 9 of the KVKK, on the basis of standard contracts notified to the Authority [to confirm]. Article text and pasted snippets sent to Anthropic and Google for scoring are not linked to your account."
+        "body": "Personal data is transferred abroad to our service providers (email provider, Apple or Google sign-in, Cloudflare for website statistics, RevenueCat for subscriptions bought in the app, which receives your account's user id and the store's purchase records but not your name or email address, and Sentry if error tracking is on) under art. 9 of the KVKK, on the basis of standard contracts notified to the Authority [to confirm]. Article text and pasted snippets sent to Anthropic and Google for scoring are not linked to your account."
       },
       {
         "title": "Your rights under art. 11",
