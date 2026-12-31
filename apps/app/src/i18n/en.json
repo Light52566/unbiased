@@ -389,7 +389,7 @@
       },
       {
         "title": "Who processes it for us",
-        "body": "Anthropic and Google score article text and pasted snippets with their language models; they receive the text, not your account. Our email provider sends sign-in links to your address. Apple and Google sign you in when you choose them. Cloudflare runs Web Analytics on our website and receives the data described under Website statistics. If error tracking is on, Sentry receives technical error reports from our servers, which can include the request's IP address, and crash reports from the app (stack trace, app version, device model and operating system; never your account or what you read). Some of these companies are outside the EU and Türkiye; transfers rely on standard contractual clauses [to confirm per processor]."
+        "body": "Anthropic and Google score article text and pasted snippets with their language models; they receive the text, not your account. Our email provider sends sign-in links to your address. Apple and Google sign you in when you choose them. Cloudflare runs Web Analytics on our website and receives the data described under Website statistics. If error tracking is on, Sentry receives technical error reports from our servers, which can include the request's IP address, and crash reports from the app (stack trace, app version, device model and operating system; never your account or what you read). If you subscribe in the iOS or Android app, RevenueCat handles the subscription with Apple or Google and tells us which plan you have: it receives your account's user id (a random code), the store's purchase records (plan, price, currency, country, store and device type) and your IP address, never your email address or name, and no advertising identifiers. Some of these companies are outside the EU and Türkiye; transfers rely on standard contractual clauses [to confirm per processor]."
       },
       {
         "title": "Your rights",
@@ -419,7 +419,7 @@
       },
       {
         "title": "Transfers",
-        "body": "Personal data is transferred abroad to our service providers (email provider, Apple or Google sign-in, Cloudflare for website statistics, and Sentry if error tracking is on) under art. 9 of the KVKK, on the basis of standard contracts notified to the Authority [to confirm]. Article text and pasted snippets sent to Anthropic and Google for scoring are not linked to your account."
+        "body": "Personal data is transferred abroad to our service providers (email provider, Apple or Google sign-in, Cloudflare for website statistics, RevenueCat for subscriptions bought in the app, which receives your account's user id and the store's purchase records but not your name or email address, and Sentry if error tracking is on) under art. 9 of the KVKK, on the basis of standard contracts notified to the Authority [to confirm]. Article text and pasted snippets sent to Anthropic and Google for scoring are not linked to your account."
       },
       {
         "title": "Your rights under art. 11",
@@ -842,6 +842,28 @@
     "signedOut": "Sign in to see which plan you're on.",
     "loading": "Loading plans",
     "error": "The plans couldn't be loaded.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "web": "Subscribe in the Unbiased app on your iPhone or Android phone. A plan bought there counts here too once you sign in with the same account.",
+    "signInToBuy": "Sign in to subscribe.",
+    "perMonth": "{{price}} per month",
+    "buy": "Get {{plan}}",
+    "buyLabel": "Get {{plan}} for {{price}} per month",
+    "storeLoading": "Loading prices from the store",
+    "storeError": "The store couldn't be reached.",
+    "renewsIos": "Paid through your Apple Account. The subscription renews every month at the price shown until you cancel it.",
+    "renewsAndroid": "Paid through Google Play. The subscription renews every month at the price shown until you cancel it.",
+    "cancelIos": "Cancel any time, at least 24 hours before it renews, in Settings > your name > Subscriptions or with the button below.",
+    "cancelAndroid": "Cancel any time, before it renews, in Google Play > Payments & subscriptions > Subscriptions or with the button below.",
+    "restore": "Restore purchases",
+    "manage": "Manage or cancel subscription",
+    "outcome": {
+      "done": "You're on {{plan}} now.",
+      "restored": "Your subscription is restored.",
+      "pending": "The store is still confirming your purchase. Your plan changes as soon as it does.",
+      "downgrade": "{{plan}} starts at your next renewal. Until then you keep {{current}}.",
+      "nothingToRestore": "This store account has no subscription to restore.",
+      "signInNeeded": "Sign in again, then try once more.",
+      "error": "That didn't go through. Try again."
+    }
   }
 }

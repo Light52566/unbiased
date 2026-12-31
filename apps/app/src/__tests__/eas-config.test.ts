@@ -20,6 +20,13 @@ describe('EAS config', () => {
     expect(expo.android.package).toBe('app.unbiasednews');
   });
 
+  it('ships the public RevenueCat App Store key, so store builds and OTA bundles can sell', () => {
+    // Public by design; a secret RevenueCat key (sk_...) must never be here.
+    expect(expo.extra.revenueCatIosKey).toMatch(/^appl_[A-Za-z0-9]+$/);
+    // Android stays off until its key exists.
+    expect(expo.extra).not.toHaveProperty('revenueCatAndroidKey');
+  });
+
   it('points updates at the linked project', () => {
     expect(expo.updates.url).toBe(`https://u.expo.dev/${expo.extra.eas.projectId}`);
   });

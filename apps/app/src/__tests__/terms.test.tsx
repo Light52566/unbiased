@@ -87,10 +87,12 @@ describe.each(['en', 'tr'] as const)('terms of service (%s)', (locale: Locale) =
     expect(await screen.findByText(strings.terms.sections[0]!.title)).toBeOnTheScreen();
   });
 
-  it('is linked from the plans screen', async () => {
+  it('is linked once from the plans screen in a build without a store key', async () => {
     await renderRouter(routes, { initialUrl: '/plans' });
 
     expect(await screen.findByText(strings.plans.termsIntro, { exact: false })).toBeOnTheScreen();
+    expect(screen.getByText(strings.plans.notForSale)).toBeOnTheScreen();
+    expect(screen.getAllByRole('link', { name: strings.plans.termsLink })).toHaveLength(1);
     await fireEvent.press(screen.getByRole('link', { name: strings.plans.termsLink }));
 
     expect(await screen.findByText(strings.terms.sections[0]!.title)).toBeOnTheScreen();

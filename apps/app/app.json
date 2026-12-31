@@ -4,7 +4,7 @@
     "slug": "unbiased",
     "owner": "light52566",
     "scheme": "unbiased",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/images/icon.png",
@@ -53,6 +53,7 @@
       "typedRoutes": true
     },
     "extra": {
+      "revenueCatIosKey": "appl_JWRooZDTRJFaHLmqSXwRhLgOqtA",
       "eas": {
         "projectId": "9155f989-4877-4126-aedf-36949af31813"
       }

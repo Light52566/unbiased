@@ -14,6 +14,7 @@ import { WebFooter } from '@/components/WebFooter';
 import { useDeviceLocale } from '@/i18n';
 import { useListSyncOnSignIn } from '@/lists/useLists';
 import { buildMonitoringOptions, initMonitoring } from '@/monitoring';
+import { usePurchasesIdentity } from '@/purchases/usePurchasesIdentity';
 import { SettingsSync } from '@/settings/SettingsSync';
 import { useTheme } from '@/theme/useTheme';
 
@@ -27,6 +28,7 @@ export default function RootLayout() {
   useDeviceLocale();
   useListSyncOnSignIn();
   useActivePing();
+  usePurchasesIdentity();
   // Any screen can be the first one (a shared story link), so every header needs
   // a way out when there is no history. Event pages override this to lead to Events.
   const backOptions = useHomeBackOptions('feed');
