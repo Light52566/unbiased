@@ -388,7 +388,7 @@
       },
       {
         "title": "Verileri bizim için kim işliyor",
-        "body": "Anthropic ve Google, haber metinlerini ve yapıştırılan metinleri dil modelleriyle puanlar; metni alırlar, hesabınızı değil. E-posta sağlayıcımız giriş bağlantılarını adresinize gönderir. Apple ve Google, onları seçtiğinizde girişinizi yapar. Cloudflare, web sitemizde Web Analytics hizmetini sunar ve Web sitesi istatistikleri başlığında anlatılan verileri alır. Hata izleme açıksa Sentry, sunucularımızdan isteğin IP adresini içerebilen teknik hata raporları ve uygulamadan çökme raporları (hata izi, uygulama sürümü, cihaz modeli ve işletim sistemi; hesabınız veya okuduklarınız asla) alır. Bu şirketlerin bazıları AB ve Türkiye dışındadır; aktarımlar standart sözleşmelere dayanır [işleyici bazında teyit edilecek]."
+        "body": "Anthropic ve Google, haber metinlerini ve yapıştırılan metinleri dil modelleriyle puanlar; metni alırlar, hesabınızı değil. E-posta sağlayıcımız giriş bağlantılarını adresinize gönderir. Apple ve Google, onları seçtiğinizde girişinizi yapar. Cloudflare, web sitemizde Web Analytics hizmetini sunar ve Web sitesi istatistikleri başlığında anlatılan verileri alır. Hata izleme açıksa Sentry, sunucularımızdan isteğin IP adresini içerebilen teknik hata raporları ve uygulamadan çökme raporları (hata izi, uygulama sürümü, cihaz modeli ve işletim sistemi; hesabınız veya okuduklarınız asla) alır. iOS veya Android uygulamasında abone olursanız RevenueCat, aboneliği Apple veya Google ile yürütür ve hangi plana sahip olduğunuzu bize bildirir: hesabınızın kullanıcı kimliğini (rastgele bir kod), mağazanın satın alma kayıtlarını (plan, fiyat, para birimi, ülke, mağaza ve cihaz türü) ve IP adresinizi alır; e-posta adresinizi veya adınızı asla, reklam tanımlayıcılarını da almaz. Bu şirketlerin bazıları AB ve Türkiye dışındadır; aktarımlar standart sözleşmelere dayanır [işleyici bazında teyit edilecek]."
       },
       {
         "title": "Haklarınız",
@@ -418,7 +418,7 @@
       },
       {
         "title": "Aktarım",
-        "body": "Kişisel veriler, KVKK md. 9 kapsamında Kurul'a bildirilen standart sözleşmelere dayanılarak yurt dışındaki hizmet sağlayıcılarımıza (e-posta sağlayıcısı, Apple veya Google ile giriş, web sitesi istatistikleri için Cloudflare ve hata izleme açıksa Sentry) aktarılır [teyit edilecek]. Puanlama için Anthropic ve Google'a gönderilen haber metinleri ve yapıştırılan metinler hesabınızla ilişkilendirilmez."
+        "body": "Kişisel veriler, KVKK md. 9 kapsamında Kurul'a bildirilen standart sözleşmelere dayanılarak yurt dışındaki hizmet sağlayıcılarımıza (e-posta sağlayıcısı, Apple veya Google ile giriş, web sitesi istatistikleri için Cloudflare, uygulamada satın alınan abonelikler için hesabınızın kullanıcı kimliğini ve mağazanın satın alma kayıtlarını alan ama adınızı veya e-posta adresinizi almayan RevenueCat ve hata izleme açıksa Sentry) aktarılır [teyit edilecek]. Puanlama için Anthropic ve Google'a gönderilen haber metinleri ve yapıştırılan metinler hesabınızla ilişkilendirilmez."
       },
       {
         "title": "KVKK md. 11 kapsamındaki haklarınız",
