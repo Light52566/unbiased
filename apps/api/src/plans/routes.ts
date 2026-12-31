@@ -1,5 +1,9 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
-import { PlanUsageSchema } from '@unbiased/shared';
+import {
+  PlanListSchema as SharedPlanListSchema,
+  PlanSchema,
+  PlanUsageSchema,
+} from '@unbiased/shared';
 
 import { requireUser } from '../auth.js';
 import type { PlanStore } from './store.js';
@@ -47,6 +51,51 @@ const removeSourceRoute = createRoute({
     503: json(UsageErrorSchema, 'No database is configured'),
   },
 });
+
+/**
+ * Cache-Control for a successful GET /plans. Shaped like GET /axes, but shorter: an admin can
+ * change a limit, and readers should see the change within a few minutes.
+ */
+export const PLANS_CACHE_CONTROL = 'public, max-age=60, stale-while-revalidate=300';
+
+const PlanListSchema = SharedPlanListSchema.extend({
+  plans: z.array(PlanSchema.openapi('Plan')),
+}).openapi('PlanList');
+
+const plansRoute = createRoute({
+  method: 'get',
+  path: '/plans',
+  tags: ['plans'],
+  summary: "Every plan's limits, cheapest first",
+  description:
+    'Public, no account needed. Admins can change the limits, so clients must not hard-code them.',
+  responses: {
+    200: {
+      description: 'Every plan, in the order free, gold, diamond',
+      content: { 'application/json': { schema: PlanListSchema } },
+      headers: z.object({
+        'Cache-Control': z.string().openapi({
+          description: 'Limits change rarely, so clients and shared caches may reuse them briefly',
+          example: PLANS_CACHE_CONTROL,
+        }),
+      }),
+    },
+    503: json(UsageErrorSchema, 'No database is configured'),
+  },
+});
+
+/** GET /plans: public, so anyone can compare the plans before signing in. */
+export function registerPlansRoute(app: OpenAPIHono, plans?: PlanStore) {
+  app.openapi(plansRoute, async (c) => {
+    if (!plans) {
+      c.header('Cache-Control', 'no-store');
+      return c.json({ error: 'unavailable' as const, message: 'No database is configured' }, 503);
+    }
+    const list = await plans.list();
+    c.header('Cache-Control', PLANS_CACHE_CONTROL);
+    return c.json({ plans: list }, 200);
+  });
+}
 
 export function registerUsageRoute(app: OpenAPIHono, plans?: PlanStore) {
   app.use('/me/usage', requireUser);
