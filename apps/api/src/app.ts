@@ -51,6 +51,7 @@ import type { UsageEventStore } from './usage-events/store.js';
 import type { AccountStore } from './account/store.js';
 import { registerPlanAdminRoutes } from './plans/admin-routes.js';
 import { registerUsageRoute } from './plans/routes.js';
+import { registerRevenueCatWebhook, type RevenueCatDeps } from './plans/revenuecat.js';
 import type { PlanStore } from './plans/store.js';
 import type { SettingsStore } from './settings/store.js';
 import { registerSourceRoutes } from './sources/routes.js';
@@ -152,6 +153,11 @@ export interface AppDeps {
   account?: AccountStore;
   /** Plans and who holds one; omit when there is no database. */
   plans?: PlanStore;
+  /**
+   * POST /webhooks/revenuecat: purchases from RevenueCat give and end plans (stored in `plans`).
+   * Without both secrets, or without `plans`, the route answers 503.
+   */
+  revenueCat?: Omit<RevenueCatDeps, 'plans'>;
   /** Beta testers' feedback; omit when there is no database (POST /feedback then answers 503). */
   feedback?: FeedbackStore;
   /** Per-client limit on POST /feedback. Defaults to 5 per hour by socket address. */
@@ -531,6 +537,9 @@ export function createApp(deps: AppDeps) {
 
   // No shared cache stores a response unless its route allows it (see publicCache below).
   app.use('*', defaultCacheControl);
+
+  // Server to server, signed: before CORS and the session middleware, which it must not get.
+  registerRevenueCatWebhook(app, { ...deps.revenueCat, plans: deps.plans });
 
   // Only for local dev (Expo web on another port); production serves the app on the same origin.
   if (deps.corsOrigins?.length) {

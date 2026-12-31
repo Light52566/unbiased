@@ -157,6 +157,11 @@ const app = createApp({
   },
   lists: listStore,
   plans: sql ? createPgPlanStore(sql) : undefined,
+  revenueCat: {
+    webhookSecret: process.env.REVENUECAT_WEBHOOK_SECRET?.trim() || undefined,
+    apiKey: process.env.REVENUECAT_API_KEY?.trim() || undefined,
+    allowSandbox: process.env.REVENUECAT_ALLOW_SANDBOX?.trim() === 'yes',
+  },
   settings: sql ? createPgSettingsStore(sql) : undefined,
   account: sql ? createPgAccountStore(sql) : undefined,
   feedback: sql ? createPgFeedbackStore(sql) : undefined,

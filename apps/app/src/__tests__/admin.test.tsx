@@ -475,7 +475,9 @@ describe('Admin dashboard', () => {
     await fireEvent.changeText(screen.getByLabelText(en.planReaders.ends), '2027-06-30');
     await fireEvent.press(screen.getByRole('radio', { name: 'Diamond' }));
     await fireEvent.press(screen.getByText(en.planReaders.give));
-    expect(await screen.findByText('ayse@example.org · Diamond · until 2027-06-30')).toBeTruthy();
+    expect(
+      await screen.findByText('ayse@example.org · Diamond · given by hand · until 2027-06-30'),
+    ).toBeTruthy();
     expect(sent(fetchMock, '/admin/plan-readers')[1]).toEqual({
       email: 'ayse@example.org',
       plan: 'diamond',

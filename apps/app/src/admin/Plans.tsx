@@ -210,8 +210,8 @@ export function PlanReaders({ token }: { token: string }) {
         <Text style={text}>{t('admin.planReaders.none')}</Text>
       ) : (
         readers.data.map((r) => (
-          <Text key={r.email} style={text}>
-            {r.email} · {t(`plan.${r.plan}`)} ·{' '}
+          <Text key={`${r.email} ${r.grantedBy}`} style={text}>
+            {r.email} · {t(`plan.${r.plan}`)} · {t(`admin.planReaders.by.${r.grantedBy}`)} ·{' '}
             {r.endsAt
               ? t('admin.planReaders.until', { day: r.endsAt.slice(0, 10) })
               : t('admin.planReaders.noEnd')}

@@ -64,9 +64,9 @@ export const AccountExportSchema = z
       }),
     ),
     settings: z.array(z.object({ kind: z.string(), data: z.unknown(), updatedAt: at })),
-    plan: z
-      .object({ plan: z.string(), grantedBy: z.string(), since: at, endsAt: at.nullable() })
-      .nullable(),
+    plans: z.array(
+      z.object({ plan: z.string(), grantedBy: z.string(), since: at, endsAt: at.nullable() }),
+    ),
     snippetUsage: z.array(z.object({ month: z.string(), words: z.number().int() })),
     ownSources: z.array(z.object({ name: z.string(), url: z.string(), addedAt: at })),
     feedback: z.array(

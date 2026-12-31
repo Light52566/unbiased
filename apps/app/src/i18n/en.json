@@ -686,14 +686,18 @@
     },
     "planReaders": {
       "title": "Readers on a paid plan",
-      "intro": "Give a plan to someone who already has an account. Free ends their paid plan.",
+      "intro": "Give a plan to someone who already has an account. Free ends the plan you gave; a plan they bought stays.",
       "email": "Account email",
       "ends": "Ends on (optional)",
       "give": "Give plan",
       "noAccount": "No account has this email. They need to sign in once first.",
       "none": "Nobody is on a paid plan.",
       "until": "until {{day}}",
-      "noEnd": "no end date"
+      "noEnd": "no end date",
+      "by": {
+        "admin": "given by hand",
+        "revenuecat": "bought"
+      }
     }
   },
   "names": {

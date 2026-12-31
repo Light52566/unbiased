@@ -55,7 +55,7 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     await sql`insert into user_settings (user_id, kind, data)
       values (${id}, 'axes', ${sql.json({ axes: ['economic'] })})`;
     await sql`insert into entitlements (user_id, plan_id, granted_by)
-      values (${id}, 'gold', 'admin')`;
+      values (${id}, 'gold', 'admin'), (${id}, 'diamond', 'revenuecat')`;
     await sql`insert into snippet_usage (user_id, month, words) values (${id}, '2026-12-01', 42)`;
     await sql`insert into feedback (user_id, text, app_version, platform, language)
       values (${id}, ${'Arama çalışmıyor, ' + id}, '0.9.0', 'ios', 'tr')`;
@@ -106,7 +106,10 @@ describe.skipIf(!url)('account export and erasure on Postgres', () => {
     expect(data.settings).toEqual([
       expect.objectContaining({ kind: 'axes', data: { axes: ['economic'] } }),
     ]);
-    expect(data.plan).toMatchObject({ plan: 'gold', grantedBy: 'admin', endsAt: null });
+    expect(data.plans).toMatchObject([
+      { plan: 'gold', grantedBy: 'admin', endsAt: null },
+      { plan: 'diamond', grantedBy: 'revenuecat', endsAt: null },
+    ]);
     expect(data.snippetUsage).toEqual([{ month: '2026-12', words: 42 }]);
     expect(data.ownSources).toEqual([expect.objectContaining({ name: 'Örnek Gazete' })]);
     expect(data.feedback).toEqual([

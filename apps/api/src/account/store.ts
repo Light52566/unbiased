@@ -28,8 +28,8 @@ export interface AccountExport {
     }[];
   }[];
   settings: { kind: string; data: unknown; updatedAt: string }[];
-  /** The paid plan on record, ended or not; null when there never was one. */
-  plan: { plan: string; grantedBy: string; since: string; endsAt: string | null } | null;
+  /** The paid plans on record, ended or not: one per grantor (admin, a purchase). */
+  plans: { plan: string; grantedBy: string; since: string; endsAt: string | null }[];
   /** Words scored per month. */
   snippetUsage: { month: string; words: number }[];
   /** Sources the reader added. */
@@ -68,7 +68,7 @@ export function createPgAccountStore(sql: Sql): AccountStore {
         { id: string; name: string; email: string; email_verified: boolean; created_at: Date }[]
       >`select id, name, email, email_verified, created_at from "user" where id = ${userId}`;
       if (!u) return null;
-      const [accounts, sessions, lists, items, settings, [entitlement], usage, own, feedback] =
+      const [accounts, sessions, lists, items, settings, entitlements, usage, own, feedback] =
         await Promise.all([
           sql<{ provider_id: string; created_at: Date }[]>`
           select provider_id, created_at from account where user_id = ${userId}
@@ -113,7 +113,7 @@ export function createPgAccountStore(sql: Sql): AccountStore {
           order by kind`,
           sql<{ plan_id: string; granted_by: string; created_at: Date; ends_at: Date | null }[]>`
           select plan_id, granted_by, created_at, ends_at from entitlements
-          where user_id = ${userId}`,
+          where user_id = ${userId} order by granted_by`,
           sql<{ month: string; words: number }[]>`
           select to_char(month, 'YYYY-MM') as month, words from snippet_usage
           where user_id = ${userId} order by month`,
@@ -172,14 +172,12 @@ export function createPgAccountStore(sql: Sql): AccountStore {
           data: s.data,
           updatedAt: iso(s.updated_at),
         })),
-        plan: entitlement
-          ? {
-              plan: entitlement.plan_id,
-              grantedBy: entitlement.granted_by,
-              since: iso(entitlement.created_at),
-              endsAt: entitlement.ends_at && iso(entitlement.ends_at),
-            }
-          : null,
+        plans: entitlements.map((e) => ({
+          plan: e.plan_id,
+          grantedBy: e.granted_by,
+          since: iso(e.created_at),
+          endsAt: e.ends_at && iso(e.ends_at),
+        })),
         snippetUsage: usage.map(({ month, words }) => ({ month, words })),
         ownSources: own.map((s) => ({ name: s.name, url: s.url, addedAt: iso(s.created_at) })),
         feedback: feedback.map((f) => ({

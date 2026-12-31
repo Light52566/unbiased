@@ -32,11 +32,19 @@ export const SourceFreePlanUpdateSchema = z
   .object({ ids: z.array(z.uuid()).min(1).max(1000), inFreePlan: z.boolean() })
   .strict();
 
-/** A reader on a paid plan, as the admin dashboard lists them. */
+/**
+ * Who gave a reader a plan: `admin` by hand on the dashboard, `revenuecat` for a purchase.
+ * A reader can hold one of each; the higher plan wins.
+ */
+export const PLAN_GRANTORS = ['admin', 'revenuecat'] as const;
+export const PlanGrantorSchema = z.enum(PLAN_GRANTORS);
+export type PlanGrantor = z.infer<typeof PlanGrantorSchema>;
+
+/** One paid plan a reader holds, as the admin dashboard lists them (one row per grantor). */
 export const PlanReaderSchema = z.object({
   email: z.string(),
   plan: PlanIdSchema,
-  grantedBy: z.string(),
+  grantedBy: PlanGrantorSchema,
   /** Null = until changed. */
   endsAt: TimestampSchema.nullable(),
 });
