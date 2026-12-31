@@ -11,6 +11,7 @@ import { usageQueryKey, usePlanUsage } from '@/account/usePlanUsage';
 import { readerApi } from '@/api/reader';
 import { useAxes } from '@/axes/useAxisPrefs';
 import { PageScrollView } from '@/components/PageScroll';
+import { PlansLink } from '@/components/PlansLink';
 import { useTopBar } from '@/components/TopBar';
 import { highlightSegments } from '@/score/highlight';
 import { layout } from '@/theme/layout';
@@ -136,15 +137,18 @@ export default function ScoreScreen() {
         </Text>
       ) : null}
       {words && (count > left || left === 0) ? (
-        <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.md }}>
-          {t(left === 0 ? 'score.noWordsLeft' : 'score.tooLong', {
-            day: new Date(words.resetsAt).toLocaleDateString(i18n.language, {
-              day: 'numeric',
-              month: 'long',
-              timeZone: 'UTC',
-            }),
-          })}
-        </Text>
+        <View style={{ gap: spacing.xs }}>
+          <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.md }}>
+            {t(left === 0 ? 'score.noWordsLeft' : 'score.tooLong', {
+              day: new Date(words.resetsAt).toLocaleDateString(i18n.language, {
+                day: 'numeric',
+                month: 'long',
+                timeZone: 'UTC',
+              }),
+            })}
+          </Text>
+          <PlansLink />
+        </View>
       ) : null}
       <Pressable
         accessibilityRole="button"
@@ -168,6 +172,9 @@ export default function ScoreScreen() {
         <Text accessibilityRole="alert" style={{ color: colors.text, fontSize: fontSize.md }}>
           {errorMessage(score.error)}
         </Text>
+      ) : null}
+      {score.error instanceof ApiError && score.error.code === 'plan_limit_reached' ? (
+        <PlansLink />
       ) : null}
       {score.data && axes.isPending ? (
         <ActivityIndicator accessibilityLabel={t('score.axesLoading')} color={colors.primary} />

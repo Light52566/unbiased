@@ -50,7 +50,7 @@ import { registerUsageEventRoutes, registerUsageFunnelAdminRoute } from './usage
 import type { UsageEventStore } from './usage-events/store.js';
 import type { AccountStore } from './account/store.js';
 import { registerPlanAdminRoutes } from './plans/admin-routes.js';
-import { registerUsageRoute } from './plans/routes.js';
+import { registerPlansRoute, registerUsageRoute } from './plans/routes.js';
 import type { PlanStore } from './plans/store.js';
 import type { SettingsStore } from './settings/store.js';
 import { registerSourceRoutes } from './sources/routes.js';
@@ -820,6 +820,7 @@ export function createApp(deps: AppDeps) {
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScore(c, next) : next()));
   app.use('/score', (c, next) => (c.req.method === 'POST' ? limitScorePerUser(c, next) : next()));
   registerScoreRoute(app, { ...deps.score, plans });
+  registerPlansRoute(app, deps.plans);
   registerUsageRoute(app, deps.plans);
   registerListRoutes(app, { lists: deps.lists });
   registerSettingsRoutes(app, { settings: deps.settings });

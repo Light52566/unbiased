@@ -16,6 +16,7 @@ import {
 import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { usePlanUsage } from '@/account/usePlanUsage';
 import { PageSectionList } from '@/components/PageScroll';
+import { PlansLink } from '@/components/PlansLink';
 import { SourceLists } from '@/components/SourceLists';
 import {
   groupByCountry,
@@ -114,7 +115,12 @@ export default function SourcesScreen() {
               ).length,
             })}
       </Text>
-      {lockedIds.size > 0 ? <Text style={muted}>{t('sources.lockedNote')}</Text> : null}
+      {lockedIds.size > 0 ? (
+        <View style={{ gap: spacing.xs }}>
+          <Text style={muted}>{t('sources.lockedNote')}</Text>
+          <PlansLink />
+        </View>
+      ) : null}
       {predefined ? null : (
         <Pressable
           accessibilityRole="button"
@@ -169,6 +175,7 @@ export default function SourcesScreen() {
           {own.limit > 0 && own.used >= own.limit ? ` ${t('sources.ownFull')}` : ''}
         </Text>
       ) : null}
+      {own && own.used >= own.limit ? <PlansLink /> : null}
       {canAdd ? (
         <>
           <TextInput

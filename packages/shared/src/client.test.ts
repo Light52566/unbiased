@@ -17,6 +17,7 @@ import {
   type EventDetail,
   type EventPage,
   type FeedPage,
+  type Plan,
   type SharedList,
   type Source,
 } from './index.ts';
@@ -331,6 +332,30 @@ describe('createApiClient() axes', () => {
 
   test('axesQueryKey is stable', () => {
     assert.deepEqual(axesQueryKey(), ['axes']);
+  });
+});
+
+describe('createApiClient() plans', () => {
+  const PLANS: Plan[] = [
+    { id: 'free', snippetWordsPerMonth: 2000, customSources: 1, allSources: false },
+    { id: 'gold', snippetWordsPerMonth: 20000, customSources: 5, allSources: true },
+  ];
+
+  test('getPlans calls GET /plans and returns the list', async () => {
+    const { urls, fetchFn } = recordingFetch(() => Response.json({ plans: PLANS }));
+    const client = createApiClient({ baseUrl: 'https://example.org/api/', fetch: fetchFn });
+
+    assert.deepEqual(await client.getPlans(), PLANS);
+    assert.deepEqual(urls, ['https://example.org/api/plans']);
+  });
+
+  test('throws ApiError for an unknown plan id', async () => {
+    const { fetchFn } = recordingFetch(() =>
+      Response.json({ plans: [{ ...PLANS[0], id: 'platinum' }] }),
+    );
+    const client = createApiClient({ baseUrl: 'http://localhost:3000', fetch: fetchFn });
+
+    await assert.rejects(client.getPlans(), ApiError);
   });
 });
 

@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/a11y/useDocumentTitle';
 import { authClient } from '@/auth/client';
 import { HomeBackButton } from '@/components/HomeBack';
 import { PageScrollView } from '@/components/PageScroll';
+import { PlansLink } from '@/components/PlansLink';
 import { SaveButton } from '@/components/SaveButton';
 import { StoryScores } from '@/components/StoryScores';
 import { isWebUrl, openStory } from '@/feed/openStory';
@@ -85,6 +86,7 @@ export default function StoryScreen() {
             {t('auth.signIn')}
           </Link>
         ) : null}
+        {locked ? <PlansLink /> : null}
         {notFound || locked ? (
           <HomeBackButton tab="feed" inline />
         ) : (
