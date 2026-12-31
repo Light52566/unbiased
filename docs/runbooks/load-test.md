@@ -97,9 +97,36 @@ The run fails (k6 exits non-zero) when any of these is missed:
 | Failed requests (`http_req_failed`) | under 1% |
 | Checks (status 200) | over 99% |
 
+## Recording server CPU and memory
+
+k6 only sees response times. To see how much room the server has left, record its load during
+the run. On the server, start this just before the test; it takes a sample about every 15 seconds
+for 15 minutes and prints as it goes:
+
+```sh
+for i in $(seq 60); do
+  date -u '+time %T'
+  docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}'
+  free -m | awk '/^Mem:/ {print "host " $3 " MB of " $2 " MB"}'
+  sleep 13
+done | tee ~/load-stats.txt
+```
+
+Then print the peaks for the results table:
+
+```sh
+awk '/^time/ {cpu = 0} $2 ~ /%$/ {cpu += $2; if (cpu > peak) peak = cpu}
+  /^host/ {if ($2 > mem) mem = $2; total = $5}
+  END {printf "CPU peak %.0f%%, memory peak %d of %d MB\n", peak, mem, total}' ~/load-stats.txt
+```
+
+100% CPU is one core, so a 6 vCPU server tops out at 600%. The CPU peak adds up the containers;
+memory is the whole server.
+
 ## Results
 
-Fill in one row per run. Note the commit, the host size and whether the CDN was in front.
+Fill in one row per run. Note the commit, the host size, whether the CDN was in front, and the
+CPU and memory peaks from the step above.
 
 | Date | Target | Commit | Profile × multiplier | Feed p95 (cached) | Story p95 | Event p95 | Error rate | Pass | Notes |
 |---|---|---|---|---|---|---|---|---|---|
