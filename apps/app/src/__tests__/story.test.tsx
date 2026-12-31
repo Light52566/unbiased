@@ -10,6 +10,8 @@ import FeedScreen from '@/app/(tabs)/index';
 import RootLayout from '@/app/_layout';
 import StoryScreen from '@/app/story/[id]';
 import { resources, setLocale } from '@/i18n';
+import { createList } from '@/lists/model';
+import { loadLists, updateLists } from '@/lists/useLists';
 import { makeArticle, mockFeedPages } from '@/test-utils/mockFeed';
 
 jest.mock('expo-localization', () => ({
@@ -228,6 +230,49 @@ describe('Story screen', () => {
     const date = formatPublishedAt('2026-12-07T09:00:00.000Z', 'tr');
     expect(screen.getByText(`Örnek Haber · ${date}`)).toBeTruthy();
     expect(screen.getByText('Örnek Haber sitesinde oku')).toBeTruthy();
+  });
+
+  describe('save button', () => {
+    const saveTo = (lists: typeof resources.en.lists, name: string) =>
+      lists.saveTo.replace('{{name}}', name);
+
+    it.each([
+      ['en', resources.en.lists],
+      ['tr', resources.tr.lists],
+    ] as const)('says Save, then Saved ✓, with only the default list (%s)', async (locale, l) => {
+      await act(() => setLocale(locale));
+      mockArticle(makeDetail(1));
+      await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+      const button = await screen.findByLabelText(saveTo(l, l.defaultName));
+      expect(screen.getByText(l.save)).toBeTruthy();
+      expect(screen.queryByText(l.saved)).toBeNull();
+      expect(screen.queryByText(l.defaultName)).toBeNull();
+      expect(button.props.accessibilityState).toMatchObject({ checked: false });
+
+      await act(async () => fireEvent.press(button));
+      expect(screen.getByText(l.saved)).toBeTruthy();
+      expect(screen.queryByText(l.save)).toBeNull();
+      expect(button.props.accessibilityState).toMatchObject({ checked: true });
+    });
+
+    it('names each list in the unsaved state when there are several', async () => {
+      await act(() => setLocale('tr'));
+      await loadLists();
+      updateLists((s) => createList(s, 'Seçimler', 'local-1'));
+      const l = resources.tr.lists;
+      mockArticle(makeDetail(1));
+      await renderRouter(routes, { initialUrl: storyUrl(1) });
+
+      const toDefault = saveTo(l, l.defaultName);
+      expect(await screen.findByText(toDefault)).toBeTruthy();
+      expect(screen.getByText(saveTo(l, 'Seçimler'))).toBeTruthy();
+      expect(screen.queryByText(l.defaultName)).toBeNull();
+
+      await act(async () => fireEvent.press(screen.getByLabelText(toDefault)));
+      expect(screen.getByText(`✓ ${l.defaultName}`)).toBeTruthy();
+      expect(screen.getByText(saveTo(l, 'Seçimler'))).toBeTruthy();
+    });
   });
 
   it('loads the first id when the URL repeats the id param', async () => {
