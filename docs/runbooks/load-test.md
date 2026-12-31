@@ -2,7 +2,8 @@
 
 Checks that the open beta setup holds the traffic we expect before we invite readers (roadmap
 M6). The script is `apps/api/load/load.js` ([k6](https://grafana.com/docs/k6/latest/), v1 or
-newer). It is not run in CI. The staging run and its results are #910.
+newer). It is not run in CI. The first full run (#910) went against the live beta; see
+[Results](#results).
 
 ## Safety first
 
@@ -10,7 +11,8 @@ newer). It is not run in CI. The staging run and its results are #910.
 - **Production is refused.** Any target that is not local (localhost, `127.*`, `10.*`,
   `172.16-31.*`, `192.168.*`, `*.local`) needs `LOAD_PRODUCTION_HOSTS`, the production
   hostname(s), comma-separated. A target on that list is refused unless
-  `LOAD_ALLOW_PRODUCTION=yes`. Don't set that for #910.
+  `LOAD_ALLOW_PRODUCTION=yes`. Set that only with the owner's go-ahead for that run, and watch
+  it: the script does not stop by itself when the site slows down or fails.
 - **Snippet scoring is off.** `POST /score` calls a paid LLM, so the snippet flow only runs when
   `LOAD_SNIPPETS` is set, and at most 50 calls per run (see below).
 
@@ -97,8 +99,13 @@ The run fails (k6 exits non-zero) when any of these is missed:
 
 ## Results
 
-Fill in one row per run (#910). Note the commit, the host size and whether the CDN was in front.
+Fill in one row per run. Note the commit, the host size and whether the CDN was in front.
 
 | Date | Target | Commit | Profile × multiplier | Feed p95 (cached) | Story p95 | Event p95 | Error rate | Pass | Notes |
 |---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | |
+| 2026-12-31 | Live beta, 6 vCPU / 12 GB, through Cloudflare | `0f61e26` | load × 1 | 389 ms | 318 ms | 315 ms | 0% of 1,204 | Yes | See below |
+
+**2026-12-31.** Run from the US, so the times include the trip to the beta. Response times stayed
+flat for the whole run. Cloudflare was in front but did not cache the feed
+(`cf-cache-status: DYNAMIC`, #970), so the server answered every read itself. Server CPU and
+memory were not recorded.
