@@ -4,9 +4,10 @@
     "slug": "unbiased",
     "owner": "light52566",
     "scheme": "unbiased",
-    "version": "0.0.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/images/icon.png",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -15,10 +16,18 @@
     },
     "ios": {
       "bundleIdentifier": "app.unbiasednews",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "app.unbiasednews"
+      "package": "app.unbiasednews",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-foreground.png",
+        "monochromeImage": "./assets/images/adaptive-monochrome.png",
+        "backgroundColor": "#2457D6"
+      }
     },
     "web": {
       "bundler": "metro",
@@ -29,6 +38,15 @@
       "expo-status-bar",
       "expo-secure-store",
       "expo-web-browser",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash.png",
+          "imageWidth": 160,
+          "backgroundColor": "#FFFFFF",
+          "dark": { "image": "./assets/images/splash-dark.png", "backgroundColor": "#0E1116" }
+        }
+      ],
       ["@sentry/react-native", { "url": "https://sentry.io/" }]
     ],
     "experiments": {

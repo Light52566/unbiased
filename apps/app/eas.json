@@ -17,10 +17,17 @@
     "production": {
       "autoIncrement": true,
       "channel": "production",
-      "env": { "SENTRY_ALLOW_FAILURE": "true" }
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://beta.unbiasednews.app/api",
+        "EXPO_PUBLIC_SENTRY_DSN": "https://44caf8fdf49550371dfa12187d902517@o4512613164711936.ingest.de.sentry.io/4512613201084496",
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "beta",
+        "SENTRY_ALLOW_FAILURE": "true"
+      }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": { "ascAppId": "6854804427" }
+    }
   }
 }

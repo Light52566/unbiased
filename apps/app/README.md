@@ -35,6 +35,24 @@ Pull requests that touch the app publish an update to branch `pr-<number>` (App 
 workflow). `runtimeVersion` follows the app `version`, so bump `version` whenever native
 code changes; otherwise OTA updates could reach builds that can't run them.
 
+### First iOS build
+
+`eas.json` holds the public values a store build needs (API address, Sentry DSN and environment,
+the App Store Connect app id). The signing certificate can only be made in an interactive run, so
+the owner does this once, on any computer with Node:
+
+```sh
+npx eas-cli login
+cd apps/app
+npx eas-cli build --platform ios --profile production --auto-submit
+```
+
+Sign in with the Apple account when asked and accept what it offers to create (distribution
+certificate, provisioning profile, App Store Connect API key). Expo keeps them, so later builds
+come from the Release workflow. The build shows up in TestFlight once Apple has processed it.
+
+The icon, the Android layers and the splash image are in `assets/images/`.
+
 ## Layout
 
 ```

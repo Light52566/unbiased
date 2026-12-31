@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import appJson from '../../app.json';
 import easJson from '../../eas.json';
 
@@ -32,8 +35,29 @@ describe('EAS config', () => {
     },
   );
 
+  it('points store builds at the live API, so they never show the sample stories', () => {
+    const { env } = easJson.build.production;
+    expect(env.EXPO_PUBLIC_API_URL).toBe('https://beta.unbiasednews.app/api');
+    expect(env).not.toHaveProperty('EXPO_PUBLIC_DEMO');
+    // The same Sentry environment the OTA job sets (deploy.yml), or events would split in two.
+    expect(env.EXPO_PUBLIC_SENTRY_DSN).toMatch(/^https:\/\/[0-9a-f]+@.+\.sentry\.io\/\d+$/);
+    expect(env.EXPO_PUBLIC_SENTRY_ENVIRONMENT).toBe('beta');
+  });
+
+  it('names the App Store Connect app, which a submit from CI cannot ask for', () => {
+    expect(easJson.submit.production.ios.ascAppId).toMatch(/^\d{9,}$/);
+  });
+
+  it('has a store-ready version and icon: 1024 px square, without transparency', () => {
+    expect(expo.version).toMatch(/^[1-9]\d*\.\d+\.\d+$/);
+    const png = readFileSync(join(__dirname, '../..', expo.icon));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1024, 1024]);
+    // PNG colour type 2 = RGB; Apple refuses an icon with an alpha channel (4 or 6).
+    expect(png[25]).toBe(2);
+  });
+
   it('uploads source maps from production builds without failing them when Sentry is unset', () => {
-    expect(easJson.build.production.env).toEqual({ SENTRY_ALLOW_FAILURE: 'true' });
+    expect(easJson.build.production.env.SENTRY_ALLOW_FAILURE).toBe('true');
     expect(easJson.build.preview.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe('true');
     expect(easJson.build.development.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe('true');
     expect(expo.plugins).toContainEqual(['@sentry/react-native', expect.anything()]);
