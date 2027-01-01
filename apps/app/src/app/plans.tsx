@@ -74,7 +74,7 @@ export default function PlansScreen() {
   const { colors, spacing, fontSize, radius } = useTheme();
   const { width } = useWindowDimensions();
   const plans = usePlans();
-  const { needsAccount, usage } = usePlanUsage();
+  const { needsAccount, usage, planStatus, retryPlan } = usePlanUsage();
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
 
   let body;
@@ -140,6 +140,8 @@ export default function PlansScreen() {
       {body}
       <Subscribe
         currentPlan={usage?.plan.id}
+        planStatus={planStatus}
+        onRetryPlan={retryPlan}
         // Where Subscribe shows no links of its own (web, signed out, no store key), the terms
         // are still one tap away; next to the buy buttons Subscribe links them itself.
         withoutLinks={

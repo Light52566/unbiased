@@ -137,6 +137,11 @@ export function AccountSettings() {
                 >
                   {t('auth.deleteStoreWarning')}
                 </Text>
+              ) : !usage ? (
+                // The plan isn't known (still loading, or GET /me/usage failed): say it anyway.
+                <Text style={{ color: colors.text, fontSize: fontSize.md, marginTop: spacing.sm }}>
+                  {t('auth.deleteStoreNote')}
+                </Text>
               ) : null}
               {button(
                 busy === 'delete' ? t('auth.deleting') : t('auth.deleteForGood'),

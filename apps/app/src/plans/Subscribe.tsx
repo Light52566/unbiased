@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 
+import type { PlanStatus } from '@/account/usePlanUsage';
 import { type PaidPlan, type PurchaseOutcome, usePurchases } from '@/purchases/usePurchases';
 import { useTheme } from '@/theme/useTheme';
 
@@ -77,10 +78,19 @@ function Button({
  */
 export function Subscribe({
   currentPlan,
+  planStatus = 'ready',
+  onRetryPlan,
   withoutLinks,
 }: {
   /** The reader's plan from GET /me/usage; undefined when signed out or not loaded. */
   currentPlan: PlanId | undefined;
+  /**
+   * Whether `currentPlan` is known yet. Until it is there are no buy buttons: they could offer
+   * the plan the reader already pays for.
+   */
+  planStatus?: PlanStatus;
+  /** Asks GET /me/usage again when `planStatus` is `error`. */
+  onRetryPlan?: () => void;
   /**
    * Shown under the message whenever there are no buy buttons, and so none of the privacy and
    * terms links that go with them.
@@ -141,7 +151,18 @@ export function Subscribe({
   const busy = purchases.busy !== null;
   return (
     <View style={{ gap: spacing.md }}>
-      {purchases.packages
+      {planStatus === 'loading' ? (
+        <ActivityIndicator accessibilityLabel={t('plans.planLoading')} color={colors.primary} />
+      ) : null}
+      {planStatus === 'error' ? (
+        <View style={{ gap: spacing.sm }}>
+          <Text accessibilityRole="alert" style={text}>
+            {t('plans.planError')}
+          </Text>
+          {onRetryPlan ? <Button label={t('plans.retry')} onPress={onRetryPlan} /> : null}
+        </View>
+      ) : null}
+      {(planStatus === 'ready' ? purchases.packages : [])
         .filter((pkg) => pkg.plan !== currentPlan)
         .map((pkg) => {
           const plan = t(`plan.${pkg.plan}`);
@@ -192,6 +213,7 @@ export function Subscribe({
         />
         <Button
           label={t('plans.manage')}
+          disabled={busy}
           onPress={() => void purchases.manage().catch(() => setMessage(t('plans.outcome.error')))}
         />
       </View>
