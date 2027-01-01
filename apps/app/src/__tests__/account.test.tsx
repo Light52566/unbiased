@@ -178,6 +178,19 @@ describe('delete my account', () => {
 
     expect(await screen.findByText(tr.auth.deleteStoreWarning)).toBeOnTheScreen();
     expect(screen.getByRole('alert')).toHaveTextContent(tr.auth.deleteStoreWarning);
+    expect(screen.queryByText(tr.auth.deleteStoreNote)).toBeNull();
+  });
+
+  it('still mentions store subscriptions when the plan could not be loaded', async () => {
+    // No `storeSubscription`: GET /me/usage gets an answer that isn't usage.
+    mockApi();
+    await openSettingsSignedIn();
+
+    await fireEvent.press(screen.getByText(tr.auth.delete));
+
+    expect(screen.getByText(tr.auth.deleteConfirm)).toBeOnTheScreen();
+    expect(screen.getByText(tr.auth.deleteStoreNote)).toBeOnTheScreen();
+    expect(screen.queryByText(tr.auth.deleteStoreWarning)).toBeNull();
   });
 
   it('gives no store warning for a plan that is not from the store', async () => {
@@ -190,6 +203,8 @@ describe('delete my account', () => {
     await fireEvent.press(screen.getByText(tr.auth.delete));
 
     expect(screen.getByText(tr.auth.deleteConfirm)).toBeOnTheScreen();
+    // Once the plan is known, no general store note either.
+    await waitFor(() => expect(screen.queryByText(tr.auth.deleteStoreNote)).toBeNull());
     expect(screen.queryByText(tr.auth.deleteStoreWarning)).toBeNull();
   });
 

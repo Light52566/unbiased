@@ -82,6 +82,8 @@ const respond = (body: unknown, status = 200) =>
 
 /** The plan GET /me/usage reports; a test changes it to play the API's webhook. */
 let planNow: PlanId = 'free';
+/** How GET /me/usage answers: with the plan, with a 503, or not at all. */
+let usageAnswer: 'ok' | 'fail' | 'never' = 'ok';
 
 function mockApi() {
   global.fetch = jest.fn(async (url: string) => {
@@ -91,6 +93,8 @@ function mockApi() {
     }
     if (path.endsWith('/plans')) return respond({ plans: PLANS });
     if (path.endsWith('/me/usage')) {
+      if (usageAnswer === 'never') return new Promise<Response>(() => {});
+      if (usageAnswer === 'fail') return respond({ error: 'unavailable' }, 503);
       const plan = PLANS.find((p) => p.id === planNow)!;
       return respond({
         plan,
@@ -121,6 +125,7 @@ beforeEach(() => {
   resetPurchasesForTests();
   fakeAuth.reset();
   jest.clearAllMocks();
+  usageAnswer = 'ok';
   sdk().getOfferings.mockResolvedValue(OFFERINGS);
 });
 
@@ -238,6 +243,56 @@ describe('paywall', () => {
     sdk().getOfferings.mockResolvedValue(OFFERINGS);
     await fireEvent.press(screen.getByRole('button', { name: en.plans.retry }));
     expect(await screen.findByText('$4.17 per month')).toBeTruthy();
+  });
+
+  it('offers nothing to buy while the plan is loading, but keeps restore and manage', async () => {
+    usageAnswer = 'never';
+    await openPlans({ plan: 'gold' });
+
+    expect(await screen.findByLabelText(en.plans.planLoading)).toBeTruthy();
+    expect(screen.getByRole('button', { name: en.plans.restore })).toBeTruthy();
+    expect(screen.getByRole('button', { name: en.plans.manage })).toBeTruthy();
+    expect(sdk().getOfferings).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Get / })).toBeNull();
+    expect(screen.queryByText(/per month/)).toBeNull();
+  });
+
+  it('says when the plan could not be loaded, then tries again and offers the right plans', async () => {
+    usageAnswer = 'fail';
+    await openPlans({ plan: 'gold' });
+
+    // The app's query client retries once before showing the error.
+    expect(await screen.findByRole('alert', {}, { timeout: 5000 })).toHaveTextContent(
+      en.plans.planError,
+    );
+    expect(screen.queryByRole('button', { name: /^Get / })).toBeNull();
+    expect(screen.getByRole('button', { name: en.plans.restore })).toBeTruthy();
+    expect(screen.getByRole('button', { name: en.plans.manage })).toBeTruthy();
+
+    usageAnswer = 'ok';
+    await fireEvent.press(screen.getByRole('button', { name: en.plans.retry }));
+
+    expect(await screen.findByRole('button', { name: /^Get Diamond/ })).toBeTruthy();
+    // The reader is on Gold: no button to buy it again.
+    expect(screen.queryByRole('button', { name: /^Get Gold/ })).toBeNull();
+    expect(screen.queryByText(en.plans.planError)).toBeNull();
+  });
+
+  it('turns off manage while a purchase is running', async () => {
+    await openPlans();
+    let finish: (value: object) => void = () => {};
+    sdk().purchasePackage.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+
+    await fireEvent.press(await screen.findByRole('button', { name: /^Get Gold/ }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: en.plans.manage })).toBeDisabled(),
+    );
+    expect(screen.getByRole('button', { name: en.plans.restore })).toBeDisabled();
+
+    await act(async () => finish({}));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: en.plans.manage })).toBeEnabled(),
+    );
   });
 
   it('speaks Turkish', async () => {
