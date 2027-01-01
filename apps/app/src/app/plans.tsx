@@ -138,7 +138,19 @@ export default function PlansScreen() {
         </View>
       ) : null}
       {body}
-      <Subscribe currentPlan={usage?.plan.id} />
+      <Subscribe
+        currentPlan={usage?.plan.id}
+        // Where Subscribe shows no links of its own (web, signed out, no store key), the terms
+        // are still one tap away; next to the buy buttons Subscribe links them itself.
+        withoutLinks={
+          <Text style={{ color: colors.text, fontSize: fontSize.md }}>
+            {t('plans.termsIntro')}{' '}
+            <Link href="/terms" accessibilityRole="link" style={{ color: colors.primary }}>
+              {t('plans.termsLink')}
+            </Link>
+          </Text>
+        }
+      />
     </PageScrollView>
   );
 }

@@ -79,6 +79,11 @@ export const PlanUsageSchema = z.object({
   }),
   /** Sources the reader added; `used` can be over `limit` after a change to a smaller plan. */
   customSources: CustomSourcesSchema,
+  /**
+   * Whether the reader has a paid plan from an app store purchase that has not ended. Deleting
+   * the account does not cancel it, so the app warns before deleting. Older servers leave it out.
+   */
+  storeSubscription: z.boolean().default(false),
 });
 export type PlanUsage = z.infer<typeof PlanUsageSchema>;
 

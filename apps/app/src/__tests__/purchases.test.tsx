@@ -69,6 +69,7 @@ const usageOn = (id: PlanId): PlanUsage => ({
   plan: plan(id),
   snippetWords: { used: 0, limit: 100, resetsAt: '2027-01-01T00:00:00.000Z' },
   customSources: { used: 0, limit: 0 },
+  storeSubscription: id !== 'free',
 });
 
 // Prices come from the store, in its words; the app never writes one.

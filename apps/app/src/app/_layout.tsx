@@ -95,6 +95,14 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="terms"
+            options={{
+              headerShown: true,
+              title: t('terms.title'),
+              headerBackButtonDisplayMode: 'minimal',
+            }}
+          />
+          <Stack.Screen
             name="plans"
             options={{
               headerShown: true,

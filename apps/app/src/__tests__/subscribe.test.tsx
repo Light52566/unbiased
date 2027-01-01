@@ -6,6 +6,7 @@ import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testi
 import RootLayout from '@/app/_layout';
 import PlansScreen from '@/app/plans';
 import PrivacyScreen from '@/app/privacy';
+import TermsScreen from '@/app/terms';
 import { resources, setLocale } from '@/i18n';
 import { resetPurchasesForTests } from '@/purchases/identity';
 import { fakeAuth } from '@/test-utils/fakeAuth';
@@ -110,7 +111,7 @@ async function openPlans({ plan = 'free' as PlanId, signedIn = true } = {}) {
   if (signedIn) fakeAuth.signIn('ayse@example.org', 'reader-a');
   mockApi();
   return renderRouter(
-    { _layout: RootLayout, plans: PlansScreen, privacy: PrivacyScreen },
+    { _layout: RootLayout, plans: PlansScreen, privacy: PrivacyScreen, terms: TermsScreen },
     { initialUrl: '/plans' },
   );
 }
@@ -141,6 +142,18 @@ describe('paywall', () => {
     expect(screen.getByRole('link', { name: en.privacy.link })).toBeTruthy();
     expect(screen.getByRole('button', { name: en.plans.restore })).toBeTruthy();
     expect(screen.queryByText(en.plans.notForSale)).toBeNull();
+  });
+
+  it('links the terms next to the privacy policy, once, and opens them', async () => {
+    await openPlans();
+    await screen.findByText('$4.17 per month');
+
+    // The plans screen's own terms line is left out: one terms link, beside the buy buttons.
+    expect(screen.getAllByRole('link', { name: en.terms.link })).toHaveLength(1);
+    expect(screen.queryByText(en.plans.termsIntro, { exact: false })).toBeNull();
+
+    await fireEvent.press(screen.getByRole('link', { name: en.terms.link }));
+    expect(await screen.findByText(en.terms.sections[0]!.title)).toBeTruthy();
   });
 
   it('buys Gold and says so once the API has it', async () => {
@@ -210,6 +223,9 @@ describe('paywall', () => {
     expect(await screen.findByText(en.plans.signInToBuy)).toBeTruthy();
     expect(screen.queryByText(/per month/)).toBeNull();
     expect(sdk().getOfferings).not.toHaveBeenCalled();
+    // No buy buttons, so the plans screen links the terms itself.
+    expect(screen.getByText(en.plans.termsIntro, { exact: false })).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: en.plans.termsLink })).toHaveLength(1);
   });
 
   it('says when the store could not be reached, and tries again', async () => {
@@ -232,5 +248,7 @@ describe('paywall', () => {
     expect(screen.getByText(tr.plans.renewsIos)).toBeTruthy();
     expect(screen.getByRole('button', { name: tr.plans.restore })).toBeTruthy();
     expect(screen.getByRole('button', { name: tr.plans.manage })).toBeTruthy();
+    expect(screen.getByRole('link', { name: tr.privacy.link })).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: tr.terms.link })).toHaveLength(1);
   });
 });

@@ -166,9 +166,14 @@ export function createPgPlanStore(sql: Sql): PlanStore {
       const [row] = await sql<{ words: number }[]>`
         select words from snippet_usage
         where user_id = ${userId} and month = ${day(monthStart(now))}::date`;
+      const [store] = await sql<{ n: number }[]>`
+        select count(*)::int as n from entitlements
+        where user_id = ${userId} and granted_by = 'revenuecat'
+          and (ends_at is null or ends_at > now())`;
       return {
         plan,
         customSources: await this.ownSources(userId),
+        storeSubscription: (store?.n ?? 0) > 0,
         snippetWords: {
           used: row?.words ?? 0,
           limit: plan.snippetWordsPerMonth,

@@ -358,6 +358,7 @@
     "exportError": "Verileriniz indirilemedi. Tekrar deneyin.",
     "delete": "Hesabımı sil",
     "deleteConfirm": "Hesabınız kalıcı olarak silinsin mi? Listeleriniz, yer imleriniz, notlarınız ve eşitlenen ayarlarınız silinir ve tüm cihazlarda oturumunuz kapanır. Bu işlem geri alınamaz. Bir kopya istiyorsanız önce verilerinizi indirin.",
+    "deleteStoreWarning": "Planınız App Store veya Google Play üzerinden alınmış bir abonelik. Hesabınızı silmek aboneliği iptal etmez: mağazanın abonelik ayarlarından iptal edin, yoksa yenilenmeye devam eder.",
     "deleteForGood": "Evet, hesabımı sil",
     "deleting": "Siliniyor",
     "cancel": "Vazgeç",
@@ -423,6 +424,64 @@
       {
         "title": "KVKK md. 11 kapsamındaki haklarınız",
         "body": "Kişisel verilerinizin işlenip işlenmediğini öğrenme, işlenmişse bilgi talep etme; işlenme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenme; yurt içinde veya yurt dışında aktarıldığı üçüncü kişileri bilme; eksik veya yanlış işlenmişse düzeltilmesini, silinmesini veya yok edilmesini ve bunların aktarılan üçüncü kişilere bildirilmesini isteme; münhasıran otomatik sistemlerle analiz edilmesi sonucu aleyhinize bir sonucun ortaya çıkmasına itiraz etme ve kanuna aykırı işleme nedeniyle zarara uğramanız hâlinde zararın giderilmesini talep etme haklarına sahipsiniz. Taleplerinizi [gizlilik iletişim e-postası] adresine iletebilirsiniz; en geç 30 gün içinde yanıtlanır. Ayarlar'daki Verilerimi indir ve Hesabımı sil hemen çalışır."
+      }
+    ]
+  },
+  "terms": {
+    "link": "Hizmet koşulları",
+    "title": "Hizmet koşulları",
+    "appleRefunds": "Apple: iade talep edin",
+    "googleRefunds": "Google Play: iadeler",
+    "sections": [
+      {
+        "id": "using",
+        "title": "Unbiased'ın kullanımı",
+        "body": "Bu koşullar sizinle Unbiased'ı işleten [veri sorumlusunun adı ve adresi] (\"biz\") arasındaki sözleşmedir. Uygulamayı veya web sitesini kullanarak bu koşulları kabul etmiş olursunuz. Unbiased başka yayıncıların haberlerini gösterir, aynı olayın haberlerini bir araya getirir ve yanlılıklarını tahmin eder. Unbiased'ı kişisel ve ticari olmayan amaçlarla kullanabilirsiniz. Hizmeti kötüye kullanmayın: olağan kullanımın ötesinde otomatik veri toplamayın, hizmeti bozmaya veya aşırı yüklemeye çalışmayın ve hukuka aykırı hiçbir şey yapmayın."
+      },
+      {
+        "id": "accounts",
+        "title": "Hesaplar",
+        "body": "Okumak için hesap gerekmez. Hesap listelerinizi, yer imlerinizi ve ayarlarınızı eşitler; ücretli bir plan için de hesap gerekir. Giriş yaptığınız e-postayı ve Apple veya Google hesabınızı güvende tutun; hesabınızla yapılanlardan siz sorumlusunuz. Hesabınızı istediğiniz zaman Ayarlar'dan silebilirsiniz. Bu koşulları ihlal eden bir hesabı askıya alabiliriz; yasa engellemedikçe nedenini size bildiririz."
+      },
+      {
+        "id": "scores",
+        "title": "Yanlılık puanları nedir, ne değildir",
+        "body": "Yanlılık puanları, makalelerin metninden ve her yayın kuruluşu hakkında bilinenlerden, dil modelleri de dahil olmak üzere yazılımla otomatik olarak üretilen tahminlerdir. Yanlış olabilirler. Bir puan, bir metnin seçtiğiniz eksende nasıl okunduğunu tarif eder. Bir yayın kuruluşu, gazeteci ya da başka bir kişi hakkında bir gerçek veya yargı değildir, onların görüşlerine dair bir beyan da değildir. Puanları yardımcı araçlardan biri olarak kullanın ve haberlerin kendisini okuyun. Puanlama yöntemimiz zamanla değişir; eski puanlar onları üreten sürümle birlikte saklanır."
+      },
+      {
+        "id": "publishers",
+        "title": "Başka yayıncıların haberleri",
+        "body": "Haberler yayıncılarına aittir. Başlıkları, kısa alıntıları ve bağlantıları gösteririz; haberin tamamını yayıncının sitesinde, o sitenin kendi koşulları ve gizlilik politikası altında okursunuz. Başka sitelerin içeriğinden sorumlu değiliz. Yayıncıysanız ve bir şeyin değiştirilmesini veya kaldırılmasını istiyorsanız [gizlilik iletişim e-postası] adresine yazın."
+      },
+      {
+        "id": "snippets",
+        "title": "Metinler ve kendi kaynaklarınız",
+        "body": "Puan sekmesine metin yapıştırdığınızda veya adresiyle bir kaynak eklediğinizde, onu bu şekilde kullanma hakkınız olduğunu onaylarsınız. Yapıştırılan metin puanlanır ve gizlilik politikasında yazdığı gibi saklanır; kişisel veri veya gizli bilgi yapıştırmayın. Eklediğiniz kaynaklar diğerleri gibi çekilir, haberleri sizin için gösterilir ve puanlanır. Hukuka aykırı, zararlı veya haber kaynağı olmayan bir kaynağı reddedebilir ya da kaldırabiliriz."
+      },
+      {
+        "id": "plans",
+        "title": "Planlar ve sınırlar",
+        "body": "Ücretsiz, Altın ve Elmas planları hangi yayın kuruluşlarını gördüğünüz, ayda kaç kelime puanlatabileceğiniz ve kaç kendi kaynağınızı ekleyebileceğiniz bakımından farklıdır. Planlar ekranı her zaman güncel sınırları gösterir. Kelime hakkı her ayın başında (UTC) yenilenir; kullanılmayan kelimeler sonraki aya devretmez. Sınırları değiştirebiliriz. Bir değişiklik sahip olduğunuz ücretli planı küçültürse bunu önceden bildiririz ve aboneliğinizi iptal edebilirsiniz."
+      },
+      {
+        "id": "subscriptions",
+        "title": "Abonelikler",
+        "body": "Altın ve Elmas yalnızca iOS ve Android uygulamalarında, App Store ve Google Play üzerinden satılır. Bir abonelik bir ay sürer ve siz iptal edene kadar kendiliğinden birer ay yenilenir. Mağaza, satın almadan önce fiyatı gösterir ve ücreti mağaza hesabınızdan alır; ödemeye mağazanın kendi koşulları da uygulanır.\n\nİptal etmek için App Store veya Google Play'in abonelik ayarlarını açın. Apple'da, sonraki dönem ücretlendirilmesin diye mevcut dönem bitmeden en az 24 saat önce iptal edin. İptal ettikten sonra planınız ödediğiniz dönemin sonuna kadar devam eder.\n\nUnbiased hesabınızı silmek mağaza aboneliğini iptal etmez. Aboneliği mağazadan da iptal edin."
+      },
+      {
+        "id": "refunds",
+        "title": "İadeler",
+        "body": "Ödemeyi Apple ve Google aldığı için iadelere kendi kurallarına göre onlar karar verir ve iadeyi onlar yapar. Aşağıdaki bağlantılardan onlara başvurun.\n\nBu koşullardaki hiçbir şey yasadan doğan haklarınızı ortadan kaldırmaz. AB'de veya Türkiye'de yaşıyorsanız, tüketici mevzuatının size tanıdığı haklar, örneğin cayma hakkı ve ayıplı ya da tanıtıldığı gibi olmayan dijital içerik ve hizmetlere ilişkin haklar saklıdır."
+      },
+      {
+        "id": "changes",
+        "title": "Koşullardaki değişiklikler",
+        "body": "Bu koşulları, örneğin hizmet veya mevzuat değiştiğinde değiştirebiliriz. Önemli bir değişiklik yürürlüğe girmeden önce bunu uygulamada duyururuz. Kabul etmiyorsanız Unbiased'ı kullanmayı bırakabilir ve aboneliğinizi iptal edebilirsiniz; değişiklikten sonra kullanmaya devam etmeniz yeni koşulları kabul ettiğiniz anlamına gelir."
+      },
+      {
+        "id": "contact",
+        "title": "İletişim",
+        "body": "[veri sorumlusunun adı ve adresi]. [gizlilik iletişim e-postası] adresine yazabilir veya Ayarlar'dan geri bildirim gönderebilirsiniz."
       }
     ]
   },
@@ -771,6 +830,8 @@
     "link": "Planları karşılaştır",
     "intro": "Her planın içerdikleri. Bu sınırlar her zaman güncel olanlardır.",
     "notForSale": "Altın ve Elmas henüz satın alınamıyor.",
+    "termsIntro": "Aboneliklerin nasıl yenilendiği, nasıl iptal edileceği ve iadelerin nasıl yapıldığı:",
+    "termsLink": "Hizmet koşulları",
     "current": "Planınız",
     "currentLabel": "{{plan}}, şu anki planınız",
     "outletsAll": "Tüm yayın kuruluşları",

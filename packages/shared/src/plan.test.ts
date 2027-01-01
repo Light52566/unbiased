@@ -1,7 +1,23 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { countSnippetWords } from './plan.ts';
+import { countSnippetWords, PlanUsageSchema } from './plan.ts';
+
+describe('PlanUsageSchema', () => {
+  const usage = {
+    plan: { id: 'gold', snippetWordsPerMonth: 1000, customSources: 0, allSources: true },
+    snippetWords: { used: 0, limit: 1000, resetsAt: '2027-01-01T00:00:00.000Z' },
+    customSources: { used: 0, limit: 0 },
+  };
+
+  it('reads storeSubscription, and takes false from a server that leaves it out', () => {
+    assert.equal(
+      PlanUsageSchema.parse({ ...usage, storeSubscription: true }).storeSubscription,
+      true,
+    );
+    assert.equal(PlanUsageSchema.parse(usage).storeSubscription, false);
+  });
+});
 
 describe('countSnippetWords', () => {
   it('counts words in any language', () => {

@@ -1,6 +1,6 @@
 import type { PlanId } from '@unbiased/shared';
 import { Link } from 'expo-router';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 
@@ -77,9 +77,15 @@ function Button({
  */
 export function Subscribe({
   currentPlan,
+  withoutLinks,
 }: {
   /** The reader's plan from GET /me/usage; undefined when signed out or not loaded. */
   currentPlan: PlanId | undefined;
+  /**
+   * Shown under the message whenever there are no buy buttons, and so none of the privacy and
+   * terms links that go with them.
+   */
+  withoutLinks?: ReactNode;
 }) {
   const { t } = useTranslation();
   const { colors, spacing, fontSize } = useTheme();
@@ -88,26 +94,34 @@ export function Subscribe({
   const text = { color: colors.text, fontSize: fontSize.md };
   const muted = { color: colors.textMuted, fontSize: fontSize.sm };
 
+  let instead: ReactNode = null;
   if (purchases.status === 'unavailable') {
-    return (
+    instead = (
       <Text testID="subscribe-unavailable" style={{ ...text, fontWeight: '600' }}>
         {Platform.OS === 'web' ? t('plans.web') : t('plans.notForSale')}
       </Text>
     );
-  }
-  if (purchases.needsSignIn) return <Text style={text}>{t('plans.signInToBuy')}</Text>;
-  if (purchases.status === 'loading') {
-    return (
+  } else if (purchases.needsSignIn) {
+    instead = <Text style={text}>{t('plans.signInToBuy')}</Text>;
+  } else if (purchases.status === 'loading') {
+    instead = (
       <ActivityIndicator accessibilityLabel={t('plans.storeLoading')} color={colors.primary} />
     );
-  }
-  if (purchases.status === 'error') {
-    return (
+  } else if (purchases.status === 'error') {
+    instead = (
       <View style={{ gap: spacing.sm }}>
         <Text accessibilityRole="alert" style={text}>
           {t('plans.storeError')}
         </Text>
         <Button label={t('plans.retry')} onPress={purchases.retry} />
+      </View>
+    );
+  }
+  if (instead) {
+    return (
+      <View style={{ gap: spacing.md }}>
+        {instead}
+        {withoutLinks}
       </View>
     );
   }
@@ -153,14 +167,23 @@ export function Subscribe({
       ) : null}
       <Text style={muted}>{ios ? t('plans.renewsIos') : t('plans.renewsAndroid')}</Text>
       <Text style={muted}>{ios ? t('plans.cancelIos') : t('plans.cancelAndroid')}</Text>
-      {/* Terms of use go next to the privacy policy once they exist (#321). */}
-      <Link
-        href="/privacy"
-        accessibilityRole="link"
-        style={{ color: colors.primary, fontSize: fontSize.sm }}
-      >
-        {t('privacy.link')}
-      </Link>
+      {/* Apple and Google look for the privacy policy and terms next to the buy buttons. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md }}>
+        <Link
+          href="/privacy"
+          accessibilityRole="link"
+          style={{ color: colors.primary, fontSize: fontSize.sm }}
+        >
+          {t('privacy.link')}
+        </Link>
+        <Link
+          href="/terms"
+          accessibilityRole="link"
+          style={{ color: colors.primary, fontSize: fontSize.sm }}
+        >
+          {t('terms.link')}
+        </Link>
+      </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
         <Button
           label={t('plans.restore')}

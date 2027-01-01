@@ -358,6 +358,7 @@
     "exportError": "Couldn't download your data. Try again.",
     "delete": "Delete my account",
     "deleteConfirm": "Delete your account for good? Your lists, bookmarks, notes and synced settings are erased and every device is signed out. This can't be undone. Download your data first if you want a copy.",
+    "deleteStoreWarning": "Your plan is a subscription from the App Store or Google Play. Deleting your account does not cancel it: cancel it in the store's subscription settings, or it keeps renewing.",
     "deleteForGood": "Yes, delete my account",
     "deleting": "Deleting",
     "cancel": "Cancel",
@@ -423,6 +424,64 @@
       {
         "title": "Your rights under art. 11",
         "body": "You may ask whether your data is processed and request information about it; learn the purpose and whether it is used accordingly; know the third parties it is transferred to in Türkiye or abroad; ask for correction, deletion or destruction and for these to be notified to third parties; object to an outcome against you arising from automated analysis; and claim compensation for damage from unlawful processing. Send requests to [privacy contact email]; they are answered within 30 days. Download my data and Delete my account in Settings work at once."
+      }
+    ]
+  },
+  "terms": {
+    "link": "Terms of service",
+    "title": "Terms of service",
+    "appleRefunds": "Apple: request a refund",
+    "googleRefunds": "Google Play: refunds",
+    "sections": [
+      {
+        "id": "using",
+        "title": "Using Unbiased",
+        "body": "These terms are an agreement between you and [name and address of the data controller] (\"we\"), who run Unbiased. By using the app or the website you accept them. Unbiased shows news stories from other publishers, groups coverage of the same event and estimates its bias. You may use it for your own, non-commercial purposes. Don't misuse it: no automated collection beyond normal use, no attempts to break or overload the service, and nothing unlawful."
+      },
+      {
+        "id": "accounts",
+        "title": "Accounts",
+        "body": "Reading needs no account. An account keeps your lists, bookmarks and settings in sync, and you need one for a paid plan. Keep your sign-in email and your Apple or Google account safe; you are responsible for what is done with your account. You can delete it at any time in Settings. We may suspend an account that breaks these terms, and tell you why unless the law forbids it."
+      },
+      {
+        "id": "scores",
+        "title": "What bias scores are and are not",
+        "body": "Bias scores are automatic estimates, made by software including language models from the text of articles and from what is known about each outlet. They can be wrong. A score describes how a text reads on the axis you chose. It is not a fact or a judgement about an outlet, a journalist or any other person, and not a statement of their views. Use the scores as one aid among others, and read the stories themselves. The way we score changes over time; old scores are kept with the version that made them."
+      },
+      {
+        "id": "publishers",
+        "title": "Other publishers' stories",
+        "body": "Stories belong to their publishers. We show headlines, short extracts and links; you read the full story on the publisher's site, under that site's own terms and privacy policy. We are not responsible for the content of other sites. If you are a publisher and want something changed or removed, write to [privacy contact email]."
+      },
+      {
+        "id": "snippets",
+        "title": "Snippets and your own sources",
+        "body": "When you paste text into Score or add a source by its address, you confirm that you may use it this way. Pasted text is scored and kept as the privacy policy says; don't paste personal data or anything confidential. Sources you add are fetched like the others, and their stories are shown and scored for you. We may refuse or remove a source that is unlawful, harmful or not a news source."
+      },
+      {
+        "id": "plans",
+        "title": "Plans and limits",
+        "body": "Free, Gold and Diamond differ in which outlets you see, how many words a month you can score and how many sources of your own you can add. The plans screen always shows the current limits. The word allowance starts again at the beginning of each month (UTC); unused words don't carry over. We may change the limits. If a change makes a paid plan you hold smaller, we will tell you in advance and you can cancel."
+      },
+      {
+        "id": "subscriptions",
+        "title": "Subscriptions",
+        "body": "Gold and Diamond are sold only in the iOS and Android apps, through the App Store and Google Play. A subscription lasts one month and renews by itself for another month until you cancel it. The store shows the price before you buy and charges your store account; the store's own terms also apply to the payment.\n\nTo cancel, open the subscription settings of the App Store or Google Play. With Apple, cancel at least 24 hours before the current period ends, or the next one is charged. After you cancel, your plan stays until the end of the period you paid for.\n\nDeleting your Unbiased account does not cancel the store subscription. Cancel it in the store as well."
+      },
+      {
+        "id": "refunds",
+        "title": "Refunds",
+        "body": "Apple and Google take the payment, so they decide on and pay refunds under their own rules. Ask them through the links below.\n\nNothing in these terms takes away a right you have by law. If you live in the EU or Türkiye, you keep the rights that consumer law gives you, such as any right of withdrawal and rights about digital content and services that are faulty or not as described."
+      },
+      {
+        "id": "changes",
+        "title": "Changes to these terms",
+        "body": "We may change these terms, for example when the service or the law changes. We will say in the app before a change that matters takes effect. If you don't agree, you can stop using Unbiased and cancel your subscription; using it after the change means you accept the new terms."
+      },
+      {
+        "id": "contact",
+        "title": "Contact",
+        "body": "[name and address of the data controller]. Write to [privacy contact email], or send feedback from Settings."
       }
     ]
   },
@@ -771,6 +830,8 @@
     "link": "Compare plans",
     "intro": "What each plan includes. These limits are always the current ones.",
     "notForSale": "Gold and Diamond can't be bought yet.",
+    "termsIntro": "How subscriptions renew, how to cancel and how refunds work:",
+    "termsLink": "Terms of service",
     "current": "Your plan",
     "currentLabel": "{{plan}}, your current plan",
     "outletsAll": "Every outlet",

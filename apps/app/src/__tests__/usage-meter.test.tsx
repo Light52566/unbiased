@@ -26,6 +26,7 @@ const usage = (words: number, own: number, ownLimit = 5): PlanUsage => ({
   plan: { id: 'gold', snippetWordsPerMonth: 20_000, customSources: ownLimit, allSources: true },
   snippetWords: { used: words, limit: 20_000, resetsAt: '2027-01-01T00:00:00.000Z' },
   customSources: { used: own, limit: ownLimit },
+  storeSubscription: false,
 });
 
 /** A server with sign-in on whose GET /me/usage answers `answer`. */
