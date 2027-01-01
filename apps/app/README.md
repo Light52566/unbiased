@@ -62,9 +62,9 @@ OTA updates that `deploy.yml` publishes to the same channel read them from GitHu
 variables. Both must agree, or an update would point a build at a different API or Sentry
 environment:
 
-| `eas.json` (`build.production.env`) | Value in `eas.json`                 | `deploy.yml` source            |
-| ----------------------------------- | ----------------------------------- | ------------------------------ |
-| `EXPO_PUBLIC_API_URL`               | `https://beta.unbiasednews.app/api` | `${{ vars.PUBLIC_URL }}/api`   |
+| `eas.json` (`build.production.env`) | Value in `eas.json`                 | `deploy.yml` source              |
+| ----------------------------------- | ----------------------------------- | -------------------------------- |
+| `EXPO_PUBLIC_API_URL`               | `https://beta.unbiasednews.app/api` | `${{ vars.PUBLIC_URL }}/api`     |
 | `EXPO_PUBLIC_SENTRY_ENVIRONMENT`    | `beta`                              | `${{ vars.SENTRY_ENVIRONMENT }}` |
 
 Before the first build, the owner checks under **Settings → Secrets and variables → Actions →
