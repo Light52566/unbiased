@@ -51,6 +51,27 @@ Sign in with the Apple account when asked and accept what it offers to create (d
 certificate, provisioning profile, App Store Connect API key). Expo keeps them, so later builds
 come from the Release workflow. The build shows up in TestFlight once Apple has processed it.
 
+`runtimeVersion` is the app `version` (1.1.0 at the time of writing; see `app.json`), so OTA
+updates from the Deploy workflow reach only builds made with that same version. Older builds
+(for example 1.0.0) keep the JavaScript they shipped with until they are rebuilt.
+
+#### Keep `eas.json` in sync with the Deploy workflow
+
+Store builds read their public values from the `production` profile in `eas.json`, but the
+OTA updates that `deploy.yml` publishes to the same channel read them from GitHub repository
+variables. Both must agree, or an update would point a build at a different API or Sentry
+environment:
+
+| `eas.json` (`build.production.env`) | Value in `eas.json`                 | `deploy.yml` source              |
+| ----------------------------------- | ----------------------------------- | -------------------------------- |
+| `EXPO_PUBLIC_API_URL`               | `https://beta.unbiasednews.app/api` | `${{ vars.PUBLIC_URL }}/api`     |
+| `EXPO_PUBLIC_SENTRY_ENVIRONMENT`    | `beta`                              | `${{ vars.SENTRY_ENVIRONMENT }}` |
+
+Before the first build, the owner checks under **Settings → Secrets and variables → Actions →
+Variables** that `PUBLIC_URL` is `https://beta.unbiasednews.app` and `SENTRY_ENVIRONMENT` is
+`beta`. When either changes, change `eas.json` (and `src/__tests__/eas-config.test.ts`) in the
+same PR.
+
 The icon, the Android layers and the splash image are in `assets/images/`.
 
 ## Layout
